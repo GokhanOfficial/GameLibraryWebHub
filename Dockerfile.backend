@@ -1,0 +1,27 @@
+FROM python:3.12-slim
+
+WORKDIR /app
+
+# Install OS deps needed for git clone during build
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends git ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
+
+# Install backend Python dependencies
+COPY backend/requirements.txt .
+RUN pip install --no-cache-dir -r requirements.txt
+
+# Install Heroic Legendary fork (Epic integration)
+# NOTE: Pin to a commit/tag later for reproducible builds.
+RUN git clone --depth 1 https://github.com/Heroic-Games-Launcher/legendary /tmp/legendary \
+    && pip install --no-cache-dir /tmp/legendary \
+    && rm -rf /tmp/legendary
+
+# Copy application code
+COPY backend/ .
+
+# Create data directory for SQLite
+RUN mkdir -p /app/data
+
+# Run Alembic migrations then start the server
+CMD ["sh", "-c", "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port 8000"]
