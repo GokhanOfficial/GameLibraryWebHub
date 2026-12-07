@@ -1,8 +1,10 @@
 import { Link, useSearch } from '@tanstack/react-router'
-import { Moon, Sun } from 'lucide-react'
+import { Moon, Plus, Sun } from 'lucide-react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { LibrarySummary, User } from '@/api/types'
 import { Mark } from '@/components/brand/Mark'
+import { CreateGroupDialog } from '@/components/groups/CreateGroupDialog'
 import { Avatar } from '@/components/member/Avatar'
 import { cssVars, railInitials, railLabel } from '@/lib/members'
 import { usePreferences } from '@/lib/preferences'
@@ -17,6 +19,7 @@ export function Rail({ user, libraries, activeScope }: Props) {
   const { t } = useTranslation()
   const dark = useIsDark()
   const prefs = usePreferences()
+  const [creating, setCreating] = useState(false)
   // Switching library keeps the search text, store chips, sort and view.
   const search = useSearch({ strict: false })
   const carry = { q: search.q, stores: search.stores, sort: search.sort, view: search.view }
@@ -51,6 +54,14 @@ export function Rail({ user, libraries, activeScope }: Props) {
             </Link>
           )
         })}
+        <button type="button" className="rbtn add" aria-label={t('rail.newGroup')} onClick={() => setCreating(true)}>
+          <span className="sq">
+            <Plus size={18} strokeWidth={2.2} aria-hidden="true" />
+          </span>
+          <span className="label" aria-hidden="true">
+            {t('rail.new')}
+          </span>
+        </button>
       </div>
       <span className="grow" />
       <AccountsPopover />
@@ -68,6 +79,7 @@ export function Rail({ user, libraries, activeScope }: Props) {
       <UserMenu user={user} className="rbtn me-btn">
         <Avatar name={user.displayName} hue={user.avatarHue} size={40} decorative />
       </UserMenu>
+      <CreateGroupDialog open={creating} onOpenChange={setCreating} />
     </nav>
   )
 }

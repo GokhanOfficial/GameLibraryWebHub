@@ -1,7 +1,9 @@
-import { useId } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ApiError } from '@/api/client'
 import { Mark } from '@/components/brand/Mark'
+import { Field } from '@/components/ui/fields'
+
+export { Field }
 
 type CardProps = { title: string; lead?: string; children: React.ReactNode }
 
@@ -21,36 +23,6 @@ export function AuthCard({ title, lead, children }: CardProps) {
         {children}
       </section>
     </main>
-  )
-}
-
-type FieldProps = {
-  label: string
-  hint?: string
-  type?: 'text' | 'password'
-  value: string
-  onChange: (v: string) => void
-  autoComplete: string
-  autoFocus?: boolean
-  required?: boolean
-}
-
-export function Field({ label, hint, type = 'text', value, onChange, ...rest }: FieldProps) {
-  const id = useId()
-  return (
-    <div className="field">
-      <label htmlFor={id}>{label}</label>
-      <input
-        id={id}
-        type={type}
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        aria-describedby={hint ? `${id}-hint` : undefined}
-        spellCheck={false}
-        {...rest}
-      />
-      {hint && <small id={`${id}-hint`}>{hint}</small>}
-    </div>
   )
 }
 

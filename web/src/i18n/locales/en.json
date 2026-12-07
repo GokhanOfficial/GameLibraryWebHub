@@ -20,10 +20,22 @@
     "justNow": "just now"
   },
   "store": {
-    "steam": { "name": "Steam", "short": "Steam" },
-    "epic": { "name": "Epic Games Store", "short": "Epic" },
-    "gog": { "name": "GOG", "short": "GOG" },
-    "amazon": { "name": "Amazon Games", "short": "Amazon" }
+    "steam": {
+      "name": "Steam",
+      "short": "Steam"
+    },
+    "epic": {
+      "name": "Epic Games Store",
+      "short": "Epic"
+    },
+    "gog": {
+      "name": "GOG",
+      "short": "GOG"
+    },
+    "amazon": {
+      "name": "Amazon Games",
+      "short": "Amazon"
+    }
   },
   "rail": {
     "libraries": "Libraries",
@@ -32,7 +44,9 @@
     "accounts": "Accounts",
     "theme": "Theme",
     "switchToLight": "Switch to the light theme",
-    "switchToDark": "Switch to the dark theme"
+    "switchToDark": "Switch to the dark theme",
+    "new": "New",
+    "newGroup": "Create a group"
   },
   "user": {
     "menu": "Profile: {{name}}",
@@ -118,18 +132,221 @@
     "syncing": "Syncing",
     "syncingNow": "Syncing now",
     "synced": "Synced {{when}}",
-    "needsReauth": "You need to reconnect",
     "ok": "Working",
     "connect": "Connect",
     "fix": "Fix",
-    "soon": "Account linking is coming soon",
-    "code": {
-      "private_profile": "Profile is private",
-      "empty_fetch": "Last sync returned nothing"
-    },
     "status": {
       "warning": "Needs attention",
       "error": "Last sync failed"
+    },
+    "manage": "Manage accounts",
+    "neverSynced": "Not synced yet",
+    "items_one": "{{count}} game",
+    "items_other": "{{count}} games",
+    "syncNow": "Sync now",
+    "syncIn": "Sync in {{time}}",
+    "syncStarted": "Sync started.",
+    "cooldownToast": "You synced this account a moment ago. Try again when the timer ends.",
+    "reconnect": "Reconnect",
+    "fixPrivate": "Fix it",
+    "linkAnother": "Link another",
+    "notLinked": "No {{store}} account linked yet.",
+    "unlink": "Unlink",
+    "unlinkLabel": "Unlink {{name}}",
+    "unlinked": "{{name}} was unlinked.",
+    "ownKey": "Own API key",
+    "detail": "Details",
+    "unlinkConfirm": {
+      "title": "Unlink {{name}}?",
+      "body": "This removes the {{store}} account from your library and deletes the stored sign-in right away. Games that only this account owned disappear for you and your groups. You can link it again later."
+    },
+    "badge": {
+      "ok": "Working",
+      "warning": "Needs attention",
+      "needs_reauth": "Reconnect needed",
+      "error": "Sync failed"
+    },
+    "codes": {
+      "private_profile": {
+        "title": "Your game list is private.",
+        "help": "Steam only shares your games when \"Game details\" is public. Use \"Fix it\" for two ways to solve this."
+      },
+      "empty_fetch": {
+        "title": "The last sync returned no games.",
+        "help": "Your previous list was kept, so nothing was lost. If your library really changed, sync again later."
+      },
+      "needs_reauth": {
+        "title": "You need to reconnect.",
+        "help": "The store no longer accepts the saved sign-in. Reconnect to keep syncing."
+      },
+      "token_expired": {
+        "title": "You need to reconnect.",
+        "help": "The saved sign-in expired. Reconnect to keep syncing."
+      },
+      "rate_limited": {
+        "title": "The store asked us to slow down.",
+        "help": "The next sync will try again automatically."
+      },
+      "upstream": {
+        "title": "The store sent an unexpected answer.",
+        "help": "This is usually temporary. The next sync will try again."
+      },
+      "warning": {
+        "help": ""
+      },
+      "error": {
+        "help": "The last sync did not finish. It will be retried automatically."
+      }
+    },
+    "page": {
+      "title": "Store accounts",
+      "lead": "Link your Steam, Epic, GOG and Amazon accounts. Your games are synced automatically; your friends only see what you own, never your sign-in.",
+      "error": "Your accounts could not be loaded."
+    },
+    "storeHint": {
+      "steam": "Sign in through Steam's own page. We only learn your public Steam ID.",
+      "epic": "A short guided copy and paste. Takes about a minute.",
+      "gog": "A short guided copy and paste. Takes about a minute.",
+      "amazon": "A short guided copy and paste. Takes about a minute."
+    },
+    "link": {
+      "title": "Link {{store}}",
+      "stepOf": "Step {{n}} of {{total}}",
+      "begin": "Start",
+      "toSteam": "Continue to Steam",
+      "newTab": "(opens in a new tab)",
+      "startOver": "Start over",
+      "linking": "Linking…",
+      "submit": "Link account",
+      "returned": {
+        "ok": "Your {{store}} account is linked. The first sync has started."
+      },
+      "mock": {
+        "signIn": "Sign in",
+        "copyThis": "Copy this",
+        "copyAddress": "Copy the whole address",
+        "steamSite": "Steam sign-in",
+        "backHere": "Back here",
+        "copied": "What you copied",
+        "pasteHere": "This window"
+      },
+      "intro": {
+        "noPassword": "You sign in on {{store}}'s own page. Your password never reaches us.",
+        "steam": {
+          "title": "Sign in with Steam",
+          "body": "You will be sent to Steam to confirm who you are, then brought straight back here.",
+          "point": "We only receive your public Steam ID. Your games must be visible for the sync to work; we will tell you if they are not."
+        },
+        "epic": {
+          "title": "Link Epic Games with a code",
+          "body": "Epic has no sign-in button for apps like this one, so you will sign in on Epic's site and copy a short code back. It takes three small steps.",
+          "point": "The code works once and is exchanged for a sign-in we store encrypted."
+        },
+        "gog": {
+          "title": "Link GOG with a web address",
+          "body": "You will sign in on GOG's site and land on a nearly blank page. You then copy that page's address back here. It takes three small steps.",
+          "point": "The address contains a one-time code that we exchange for an encrypted sign-in."
+        },
+        "amazon": {
+          "title": "Link Amazon Games with a web address",
+          "body": "You will sign in on Amazon and land on a page that may look broken. That is expected: you copy its address back here. It takes three small steps.",
+          "point": "The address contains a one-time code that we exchange for an encrypted sign-in."
+        }
+      },
+      "open": {
+        "title": "Open {{store}}'s sign-in page",
+        "body": "Press the button. {{store}}'s own sign-in page opens in a new tab. Sign in there as you normally would.",
+        "button": "Open {{store}} sign-in",
+        "tip": "Keep this window open. If the tab was blocked, allow pop-ups for this site and press the button again.",
+        "next": "I have signed in",
+        "nextSkip": "Next"
+      },
+      "copy": {
+        "next": "I have copied it"
+      },
+      "hint": {
+        "epic": {
+          "authorization_code": {
+            "copyTitle": "Copy the code",
+            "copyBody": "After you sign in, Epic shows a page of text with an \"authorizationCode\" in it. Copy only the code between the quotes, or press Ctrl+A (Cmd+A on a Mac) to select the whole page and copy all of it. Both work.",
+            "copyTip": "If you see Epic's sign-in page again instead of the text, sign in once more. The text appears right after.",
+            "pasteTitle": "Paste it here",
+            "pasteLabel": "Code or page text",
+            "pasteHint": "Paste the code or the whole page. The code is valid for only a few minutes.",
+            "invalid": "That does not look like Epic's code. Copy the value after \"authorizationCode\" or the whole page and try again."
+          }
+        },
+        "gog": {
+          "redirect_url": {
+            "copyTitle": "Copy the page address",
+            "copyBody": "After you sign in, GOG leaves you on an almost empty page. That is normal. Click the address bar of that tab and copy the full address. It starts with https://embed.gog.com/on_login_success and contains \"code=\".",
+            "copyTip": "Copy the whole address, not just part of it.",
+            "pasteTitle": "Paste the address here",
+            "pasteLabel": "Page address (URL)",
+            "pasteHint": "Paste the full address from the blank page. It works only once and for a few minutes.",
+            "invalid": "That does not look like GOG's address. Copy the full address of the blank page after signing in (it contains \"code=\") and try again."
+          }
+        },
+        "amazon": {
+          "redirect_url": {
+            "copyTitle": "Copy the page address",
+            "copyBody": "After you sign in, Amazon opens a page that may look broken, empty or show an error. Ignore what the page shows. Click the address bar of that tab and copy the full address. It contains \"openid.oa2.authorization_code=\".",
+            "copyTip": "Copy the whole address, not just part of it.",
+            "pasteTitle": "Paste the address here",
+            "pasteLabel": "Page address (URL)",
+            "pasteHint": "Paste the full address, even if the page looked like an error. It works only once and for a few minutes.",
+            "invalid": "That does not look like Amazon's address. Copy the full address of the page after signing in (it contains \"authorization_code=\") and try again."
+          }
+        }
+      },
+      "done": {
+        "title": "{{name}} is linked",
+        "body": "We are syncing your games now. This can take a minute; the new games will appear in your library on their own."
+      },
+      "errors": {
+        "generic": "Linking did not work. Please try again.",
+        "invalid_input": "That does not look like what we expected. Check what you copied and try again.",
+        "link_expired": "This sign-in took too long and expired. Start over to get a fresh page.",
+        "account_linked_elsewhere": "This {{store}} account is already linked to another user on this instance. An account can belong to only one user.",
+        "cancelled": "The sign-in was cancelled. You can try again whenever you like.",
+        "steam_failed": "Steam could not confirm your sign-in. Please try again.",
+        "unknown": "Linking did not work. Please try again."
+      }
+    },
+    "steamHelp": {
+      "open": "Privacy & API key",
+      "title": "Steam: show your games ({{name}})",
+      "lead": "Steam only shares a library with this app when your game details are public, or when you give your own Web API key.",
+      "leadPrivate": "Steam says this account's game details are private, so we could not read your games. Pick whichever fix suits you.",
+      "mock": {
+        "profile": "My profile",
+        "gameDetails": "Game details",
+        "friends": "Friends list",
+        "public": "Public",
+        "friendsOnly": "Friends only"
+      },
+      "public": {
+        "title": "Make game details public",
+        "s1": "Open Steam, go to your profile and choose Edit Profile.",
+        "s2": "Open Privacy Settings.",
+        "s3": "Set \"Game details\" to Public. Tick \"Always keep my total playtime private\" if you like; it does not matter here.",
+        "s4": "Wait a minute, then sync again.",
+        "syncAgain": "Sync again"
+      },
+      "key": {
+        "title": "Use your own Steam Web API key",
+        "body": "A key registered by this Steam account can read its own library even when game details are private. It is stored encrypted and used only for this account.",
+        "label": "Steam Web API key",
+        "replaceLabel": "Replace the key",
+        "hint": "32 letters and digits. Never share this key with anyone else.",
+        "format": "A Steam Web API key is 32 letters and digits.",
+        "save": "Save key",
+        "saved": "The API key was saved.",
+        "get": "Get a key on steamcommunity.com",
+        "isSet": "Your own API key is set",
+        "remove": "Remove key",
+        "removed": "The API key was removed."
+      }
     }
   },
   "auth": {
@@ -175,11 +392,340 @@
     "rate_limited": "Too many attempts. Try again in a few minutes.",
     "already_setup": "This instance is already set up.",
     "unknown": "Something went wrong.",
-    "network": "Could not reach the server."
+    "network": "Could not reach the server.",
+    "forbidden": "You are not allowed to do that.",
+    "not_found": "That does not exist any more.",
+    "internal": "The server had a problem. Try again in a moment.",
+    "csrf_invalid": "Your session looks out of date. Reload the page and try again.",
+    "cross_origin": "The request was blocked. Reload the page and try again.",
+    "username_taken": "That username is already taken.",
+    "already_set_up": "This instance is already set up.",
+    "current_password_invalid": "The current password is not correct.",
+    "password_too_short": "The password must be at least 10 characters.",
+    "password_too_long": "The password must be at most 256 bytes.",
+    "password_invalid": "The password contains characters that are not allowed.",
+    "username_length": "The username must be 3 to 32 characters.",
+    "username_chars": "The username may only contain letters, digits, \"_\", \".\" and \"-\".",
+    "display_name_length": "The display name must be 1 to 64 characters.",
+    "display_name_chars": "The display name contains characters that are not allowed.",
+    "group_name_length": "The group name must be 1 to 64 characters.",
+    "group_name_chars": "The group name contains characters that are not allowed.",
+    "avatar_hue_invalid": "That color is not valid.",
+    "default_group_invalid": "You can only pick a group you belong to.",
+    "locale_invalid": "That language is not supported.",
+    "theme_invalid": "That theme is not supported.",
+    "user_not_found": "No active user has that username.",
+    "already_member": "That person is already in this group.",
+    "already_owner": "That person already owns this group.",
+    "member_not_found": "That person is not a member of this group.",
+    "owner_must_transfer": "Make another member the owner before you leave.",
+    "invite_invalid": "This invite link does not work any more.",
+    "invite_max_uses_invalid": "The number of uses must be between 1 and 50.",
+    "invite_expiry_invalid": "The expiry must be between 1 hour and 30 days.",
+    "instance_invite": "This link creates new accounts, so there is nothing to accept.",
+    "last_admin": "You can't remove the last administrator. Make someone else an admin first.",
+    "cannot_disable_self": "You can't disable your own account.",
+    "cannot_delete_self": "You can't delete your own account.",
+    "role_invalid": "That role is not valid.",
+    "unknown_setting": "That setting does not exist.",
+    "setting_invalid": "That value is not valid for this setting.",
+    "setting_locked": "This setting is set in the server environment and cannot be changed here.",
+    "cooldown": "Try again in a few minutes.",
+    "steam_key_invalid": "Steam did not accept this API key. Check that you copied all of it."
   },
   "notFound": {
     "title": "Page not found",
     "lead": "This page does not exist.",
     "home": "Go home"
+  },
+  "common": {
+    "close": "Close",
+    "cancel": "Cancel",
+    "dismiss": "Dismiss",
+    "working": "Working…",
+    "saving": "Saving…",
+    "save": "Save",
+    "copy": "Copy",
+    "copied": "Copied",
+    "back": "Back",
+    "done": "Done",
+    "retry": "Try again",
+    "loading": "Loading…",
+    "you": "(you)"
+  },
+  "page": {
+    "toLibrary": "GeekGameLibrary, go to your library"
+  },
+  "confirm": {
+    "typePhrase": "Type \"{{phrase}}\" to confirm"
+  },
+  "menu": {
+    "settings": "Settings",
+    "groups": "Groups",
+    "admin": "Admin"
+  },
+  "invites": {
+    "uses": "Number of uses",
+    "usesHintGroup": "How many people can join with this link (1 to 50).",
+    "usesHintInstance": "1 is best for a single newcomer (1 to 50).",
+    "usesRange": "Enter a whole number from 1 to 50.",
+    "validFor": "Valid for",
+    "days_one": "{{count}} day",
+    "days_other": "{{count}} days",
+    "create": "Create invite link",
+    "none": "No invite links yet.",
+    "loadError": "Invites could not be loaded.",
+    "status": {
+      "active": "Active",
+      "used": "Used up",
+      "expired": "Expired",
+      "revoked": "Revoked"
+    },
+    "used": "{{used}} of {{max}} used",
+    "expiresOn": "Expires {{date}}",
+    "expiredOn": "Expired {{date}}",
+    "createdBy": "Created by {{name}} on {{date}}",
+    "revoke": "Revoke",
+    "revoked": "The invite link was revoked.",
+    "revokeConfirm": {
+      "title": "Revoke this invite link?",
+      "body": "Anyone who still has the link will no longer be able to use it. People who already joined stay."
+    },
+    "reveal": {
+      "title": "Copy your invite link now",
+      "once": "You won't see this link again. For safety, we only show it once. If you lose it, revoke it and create a new one.",
+      "label": "Invite link",
+      "meta": "Works for up to {{count}} people until {{date}}.",
+      "done": "I have copied it"
+    }
+  },
+  "groups": {
+    "page": {
+      "title": "Groups",
+      "lead": "Groups pool your libraries so friends can see who owns what. Open one to manage its members and invite links.",
+      "emptyTitle": "You are not in a group yet",
+      "emptyBody": "Create one and invite your friends, or ask a friend for an invite link.",
+      "error": "Your groups could not be loaded."
+    },
+    "back": "All groups",
+    "notFound": "This group does not exist, or you are not a member.",
+    "members_one": "{{count}} member",
+    "members_other": "{{count}} members",
+    "since": "Joined {{date}}",
+    "role": {
+      "owner": "Owner",
+      "member": "Member"
+    },
+    "default": "Default",
+    "openLibrary": "Open library",
+    "manage": "Manage",
+    "view": "View",
+    "created": "{{name}} was created.",
+    "renamed": "The group was renamed.",
+    "create": {
+      "open": "New group",
+      "title": "Create a group",
+      "lead": "You become its owner. Add friends by username or share an invite link afterwards.",
+      "name": "Group name",
+      "nameHint": "Up to 64 characters.",
+      "submit": "Create group"
+    },
+    "rename": {
+      "title": "Group name"
+    },
+    "members": {
+      "title": "Members",
+      "lead": "Everyone here sees the pooled library. Only owners can change who is in the group.",
+      "addLabel": "Add a member by username",
+      "addHint": "They need an account on this instance already. For newcomers, use an invite link below.",
+      "add": "Add member",
+      "added": "{{name}} was added.",
+      "joined": "Joined {{date}}",
+      "makeOwner": "Make owner",
+      "remove": "Remove",
+      "removed": "{{name}} was removed.",
+      "transferred": "{{name}} is the new owner.",
+      "removeConfirm": {
+        "title": "Remove {{name}}?",
+        "body": "They will no longer see {{group}}'s pooled library, and the group stops seeing their games."
+      },
+      "transferConfirm": {
+        "title": "Make {{name}} the owner?",
+        "body": "{{name}} will be able to rename, delete and manage {{group}}. You stay a member but lose these rights.",
+        "confirm": "Transfer ownership"
+      }
+    },
+    "invites": {
+      "title": "Invite links",
+      "lead": "Share a link so people can join, even if they do not have an account yet. Links expire and can be revoked."
+    },
+    "danger": {
+      "title": "Leave or delete"
+    },
+    "leave": {
+      "title": "Leave this group",
+      "body": "You will no longer see the pooled library, and the group stops seeing your games.",
+      "ownerBody": "You are the owner. To leave, make another member the owner first.",
+      "button": "Leave group",
+      "confirmTitle": "Leave {{group}}?",
+      "confirmBody": "You can only rejoin if the owner adds you again or sends a new invite.",
+      "left": "You left {{group}}."
+    },
+    "delete": {
+      "title": "Delete this group",
+      "body": "The group and its invite links are deleted for everyone. Nobody's own library or store accounts are affected.",
+      "button": "Delete group",
+      "confirmTitle": "Delete {{group}}?",
+      "confirmBody": "This cannot be undone. All members lose access to the pooled library.",
+      "deleted": "{{group}} was deleted."
+    }
+  },
+  "settings": {
+    "title": "Settings",
+    "lead": "Your profile, preferences and sign-in security.",
+    "profile": {
+      "title": "Profile",
+      "lead": "How you appear to your friends.",
+      "saved": "Profile saved.",
+      "nameHint": "Shown to your friends in groups.",
+      "color": "Your color",
+      "colorOption": "Color {{n}}",
+      "colorSlider": "Fine-tune your color",
+      "colorHint": "Your color marks your games and avatar in every group."
+    },
+    "prefs": {
+      "title": "Preferences",
+      "defaultGroup": "Default library",
+      "defaultGroupHint": "The library you land on after signing in.",
+      "defaultMine": "My library",
+      "defaultSaved": "Default library saved."
+    },
+    "password": {
+      "title": "Password",
+      "lead": "Changing it signs you out everywhere else.",
+      "current": "Current password",
+      "new": "New password",
+      "confirm": "Repeat the new password",
+      "hint": "At least {{count}} characters.",
+      "mismatch": "The two passwords do not match.",
+      "submit": "Change password",
+      "changed": "Password changed. Your other sessions were signed out."
+    },
+    "sessions": {
+      "title": "Active sessions",
+      "lead": "Places where you are signed in. Revoke any you do not recognise.",
+      "error": "Sessions could not be loaded.",
+      "current": "This device",
+      "browserOn": "{{browser}} on {{os}}",
+      "unknownDevice": "Unknown device",
+      "lastSeen": "Active {{when}}",
+      "signedIn": "Signed in {{date}}",
+      "revoke": "Revoke",
+      "revoked": "The session was revoked."
+    }
+  },
+  "admin": {
+    "title": "Admin",
+    "lead": "Manage people, invites, runtime settings and store syncing for this instance.",
+    "tabs": {
+      "users": "Users",
+      "invites": "Invites",
+      "settings": "Settings",
+      "sync": "Sync"
+    },
+    "users": {
+      "title": "Users",
+      "lead": "Everyone with an account on this instance.",
+      "error": "Users could not be loaded.",
+      "role": {
+        "admin": "Admin"
+      },
+      "disabled": "Disabled",
+      "groups_one": "{{count}} group",
+      "groups_other": "{{count}} groups",
+      "joined": "Joined {{date}}",
+      "invitedBy": "Invited by {{name}}",
+      "makeAdmin": "Make admin",
+      "makeUser": "Make regular user",
+      "promoted": "{{name}} is now an admin.",
+      "demoted": "{{name}} is now a regular user.",
+      "disable": "Disable",
+      "enable": "Enable",
+      "disabledToast": "{{name}} was disabled and signed out.",
+      "enabledToast": "{{name}} can sign in again.",
+      "delete": "Delete",
+      "deletedToast": "{{name}} was deleted.",
+      "disableConfirm": {
+        "title": "Disable {{name}}?",
+        "body": "They are signed out everywhere and cannot sign in until you enable them again. Their data is kept."
+      },
+      "deleteConfirm": {
+        "title": "Delete {{name}}?",
+        "body": "This deletes the account, its store sign-ins and its ownership data right away. Groups they own pass to the longest-standing member, or are deleted if nobody else is in them."
+      }
+    },
+    "invites": {
+      "title": "Instance invites",
+      "lead": "Links that let someone create an account on this instance (D8). Each link shows its address only once."
+    },
+    "settings": {
+      "title": "Runtime settings",
+      "lead": "Values set in the server's configuration or environment are locked here. Secrets are never shown, only whether they are set.",
+      "error": "Settings could not be loaded.",
+      "locked": "Locked",
+      "lockedNote": "{{source}}. Change it there and restart the server.",
+      "source": {
+        "env": "Set in the server environment",
+        "db": "Changed here",
+        "default": "Default value"
+      },
+      "secretSet": "Set",
+      "secretUnset": "Not set",
+      "secretNote": "Secrets come from the server environment only.",
+      "reset": "Reset to default",
+      "saved": "{{name}} saved.",
+      "resetDone": "{{name}} was reset to its default.",
+      "keys": {
+        "sync": {
+          "interval": {
+            "label": "Sync interval",
+            "desc": "How often every store account is synced automatically (D14).",
+            "hint": "A duration like 12h or 90m, between 15m and 720h.",
+            "invalid": "Enter a duration like 12h or 90m (between 15m and 720h)."
+          }
+        },
+        "igdb": {
+          "client_id": {
+            "label": "IGDB client ID",
+            "desc": "Twitch client ID used to look up game metadata."
+          },
+          "client_secret": {
+            "label": "IGDB client secret",
+            "desc": "Twitch client secret for IGDB."
+          }
+        },
+        "steam": {
+          "api_key": {
+            "label": "Steam Web API key",
+            "desc": "The instance-wide key used to read public Steam libraries."
+          }
+        }
+      }
+    },
+    "sync": {
+      "title": "Sync overview",
+      "lead": "Every linked store account on this instance, problems first.",
+      "refresh": "Refresh",
+      "error": "The sync overview could not be loaded.",
+      "none": "No store accounts are linked yet.",
+      "summary_one": "{{count}} account, {{problems}} need attention.",
+      "summary_other": "{{count}} accounts, {{problems}} need attention.",
+      "user": "User",
+      "store": "Store",
+      "status": "Status",
+      "last": "Last sync",
+      "items": "Games",
+      "errorCol": "Problem"
+    }
   }
 }

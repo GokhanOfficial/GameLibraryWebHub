@@ -11,7 +11,13 @@ import { librariesQuery, meQuery, setupStatusQuery } from '@/api/queries'
 import { NotFound } from '@/components/auth/NotFound'
 import { AppShell } from '@/components/shell/AppShell'
 import { defaultScope } from '@/lib/scope'
-import { parseSearch, stringifySearch, validateLibrarySearch } from '@/lib/search'
+import {
+  parseSearch,
+  stringifySearch,
+  validateAccountsSearch,
+  validateAdminSearch,
+  validateLibrarySearch,
+} from '@/lib/search'
 
 type RouterContext = { queryClient: QueryClient }
 
@@ -59,6 +65,43 @@ const libraryRoute = createRoute({
   component: lazyRouteComponent(() => import('./routes/library'), 'LibraryRoute'),
 })
 
+const accountsRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: '/accounts',
+  validateSearch: validateAccountsSearch,
+  component: lazyRouteComponent(() => import('./routes/accounts'), 'AccountsRoute'),
+})
+
+const groupsRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: '/groups',
+  component: lazyRouteComponent(() => import('./routes/groups'), 'GroupsRoute'),
+})
+
+const groupRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: '/groups/$id',
+  component: lazyRouteComponent(() => import('./routes/groups'), 'GroupRoute'),
+})
+
+const settingsRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: '/settings',
+  component: lazyRouteComponent(() => import('./routes/settings'), 'SettingsRoute'),
+})
+
+// Admin only: other roles are sent home before the admin chunk is even requested.
+const adminRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: '/admin',
+  validateSearch: validateAdminSearch,
+  beforeLoad: async ({ context: { queryClient } }) => {
+    const me = await queryClient.ensureQueryData(meQuery)
+    if (me?.user.role !== 'admin') throw redirect({ to: '/' })
+  },
+  component: lazyRouteComponent(() => import('./routes/admin'), 'AdminRoute'),
+})
+
 const setupRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/setup',
@@ -87,7 +130,7 @@ const inviteRoute = createRoute({
 })
 
 const routeTree = rootRoute.addChildren([
-  appRoute.addChildren([indexRoute, libraryRoute]),
+  appRoute.addChildren([indexRoute, libraryRoute, accountsRoute, groupsRoute, groupRoute, settingsRoute, adminRoute]),
   setupRoute,
   loginRoute,
   inviteRoute,

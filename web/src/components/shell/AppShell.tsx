@@ -1,5 +1,6 @@
 import { Outlet, useParams } from '@tanstack/react-router'
 import { useLibraries, useMe } from '@/api/queries'
+import { ToastProvider } from '@/components/ui/toast'
 import { cssVars } from '@/lib/members'
 import { useApplyUserPreferences } from '@/lib/preferences'
 import { Rail } from './Rail'
@@ -10,7 +11,11 @@ export function AppShell() {
   const libraries = useLibraries().data
   const { scope } = useParams({ strict: false })
   if (!me) return null
-  return <Shell user={me.user} libraries={libraries ?? []} scope={scope ?? null} />
+  return (
+    <ToastProvider>
+      <Shell user={me.user} libraries={libraries ?? []} scope={scope ?? null} />
+    </ToastProvider>
+  )
 }
 
 type ShellProps = {

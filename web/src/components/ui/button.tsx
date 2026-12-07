@@ -13,6 +13,8 @@ const buttonVariants = cva(
         outline: "border-line bg-surface text-ink hover:border-ink",
         ghost: "border-transparent bg-transparent text-ink hover:bg-surface-2",
         warn: "border-warn bg-warn text-white hover:opacity-90",
+        danger: "border-destructive bg-destructive text-white hover:opacity-90 dark:text-[#17191d]",
+        "danger-outline": "border-line bg-surface text-destructive hover:border-destructive",
       },
       size: {
         default: "h-[42px] px-[18px] text-sm",

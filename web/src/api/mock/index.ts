@@ -2,7 +2,10 @@
 // Only imported when VITE_MOCK_API=1 (see main.tsx); production bundles exclude it.
 //
 // Flags via ?mock=<flag> (kept in sessionStorage): `setup` (fresh instance), `anon`
-// (signed out), `large` (3000 games), `empty` (no groups, no games).
+// (signed out), `large` (3000 games), `empty` (no groups, no games), `user` (signed in
+// as a regular user, no admin), `steamfail` (Steam link returns an error), `envsync`
+// (sync.interval locked by the environment). Groups, invites, admin and linking
+// routes live in community.ts.
 import type {
   AccountStatus,
   DetailOwner,
@@ -18,6 +21,8 @@ import type {
   UserPatch,
 } from '../types'
 import { STORES } from '../types'
+import { communityRoutes, STEAM_PENDING_KEY } from './community'
+import { err, notFound, type Body, type Result, type Route } from './http'
 import {
   generateLargeFixture,
   ME_ID,
@@ -33,10 +38,6 @@ const HOUR = 3_600_000
 const SESSION_KEY = 'ggl.mock.session'
 const FLAG_KEY = 'ggl.mock.flag'
 
-type Body = Record<string, unknown>
-type RouteCtx = { params: string[]; query: URLSearchParams; body: Body }
-type Result = { status?: number; json?: unknown; headers?: Record<string, string> }
-type Route = [method: string, pattern: RegExp, handler: (ctx: RouteCtx) => Result | Promise<Result>]
 
 function readFlag(): string {
   try {
@@ -87,7 +88,7 @@ function storeUrl(store: Store, game: MockGame): string {
 export function installMockApi(): void {
   const flag = readFlag()
   const games: MockGame[] = flag === 'large' ? generateLargeFixture(3000) : MOCK_GAMES
-  const groups = flag === 'empty' ? [] : MOCK_GROUPS
+  const groups = flag === 'empty' ? [] : structuredClone(MOCK_GROUPS)
   const hidden = new Set<number>()
   const now = Date.now()
 
@@ -95,7 +96,7 @@ export function installMockApi(): void {
     id: ME_ID,
     username: 'deniz',
     displayName: 'Deniz',
-    role: 'admin',
+    role: flag === 'user' ? 'user' : 'admin',
     locale: null,
     theme: 'system',
     avatarHue: 70,
@@ -120,25 +121,76 @@ export function installMockApi(): void {
     }
   }
 
-  const accounts: StoreAccount[] = MOCK_ACCOUNT_SEED.map((a, i) => ({
-    id: i + 1,
-    store: a.store,
-    displayName: a.displayName,
-    status: (a.ok ? 'ok' : 'needs_reauth') as AccountStatus,
-    statusCode: a.ok ? null : 'token_expired',
-    lastError: null,
-    lastSyncAt: new Date(now - a.hoursAgo * HOUR).toISOString(),
-    lastSuccessAt: a.ok ? new Date(now - a.hoursAgo * HOUR).toISOString() : null,
-    syncing: false,
-    itemCount: a.items,
-    manualSyncAvailableAt: null,
-    hasOwnApiKey: false,
-  }))
+  const accounts: StoreAccount[] = MOCK_ACCOUNT_SEED.map((a, i) => {
+    const status: AccountStatus = a.ok ? 'ok' : (a.status ?? 'needs_reauth')
+    return {
+      id: i + 1,
+      store: a.store,
+      displayName: a.displayName,
+      status,
+      statusCode: a.ok ? null : (a.code ?? 'token_expired'),
+      lastError: null,
+      lastSyncAt: new Date(now - a.hoursAgo * HOUR).toISOString(),
+      lastSuccessAt: a.ok ? new Date(now - a.hoursAgo * HOUR).toISOString() : null,
+      syncing: false,
+      itemCount: a.items,
+      manualSyncAvailableAt: null,
+      hasOwnApiKey: a.hasOwnApiKey ?? false,
+    }
+  })
+  let accountSeq = accounts.length + 1
+
+  // Coming back from the fake Steam redirect: the new account exists on the next page load.
+  try {
+    if (sessionStorage.getItem(STEAM_PENDING_KEY) === '1') {
+      sessionStorage.removeItem(STEAM_PENDING_KEY)
+      accounts.push({
+        id: accountSeq++,
+        store: 'steam',
+        displayName: 'deniz_new',
+        status: 'ok',
+        statusCode: null,
+        lastError: null,
+        lastSyncAt: null,
+        lastSuccessAt: null,
+        syncing: true,
+        itemCount: 0,
+        manualSyncAvailableAt: null,
+        hasOwnApiKey: false,
+      })
+      const fresh = accounts[accounts.length - 1]
+      setTimeout(() => {
+        if (!fresh) return
+        fresh.syncing = false
+        fresh.itemCount = 9
+        fresh.lastSyncAt = new Date().toISOString()
+        fresh.lastSuccessAt = fresh.lastSyncAt
+      }, 2500)
+    }
+  } catch {
+    // storage unavailable
+  }
+
+  /** Fake sync: shows the syncing state for a moment, then reports success. */
+  function simulateSync(acc: StoreAccount) {
+    acc.syncing = true
+    setTimeout(() => {
+      acc.syncing = false
+      if (acc.status === 'ok') {
+        acc.lastSyncAt = new Date().toISOString()
+        acc.lastSuccessAt = acc.lastSyncAt
+        if (acc.itemCount === 0) acc.itemCount = 12
+      }
+      acc.manualSyncAvailableAt = new Date(Date.now() + 5 * 60_000).toISOString()
+    }, 1600)
+  }
+
+  const myGroups = () => groups.filter((g) => g.memberIds.includes(ME_ID))
 
   const scopeMembers = (scope: string): number[] | null => {
     if (scope === 'me') return [ME_ID]
     const id = Number(/^group-(\d+)$/.exec(scope)?.[1])
-    return groups.find((g) => g.id === id)?.memberIds ?? null
+    return myGroups().find((g) => g.id === id)?.memberIds ?? null
   }
 
   const gamesIn = (memberIds: number[]) =>
@@ -175,7 +227,7 @@ export function installMockApi(): void {
     const ids = scopeMembers(scope)
     if (!ids) return null
     const list = gamesIn(ids)
-    const group = groups.find((g) => `group-${g.id}` === scope)
+    const group = myGroups().find((g) => `group-${g.id}` === scope)
     return {
       scope,
       kind: group ? 'group' : 'personal',
@@ -193,9 +245,6 @@ export function installMockApi(): void {
       gameCount: list.length,
     }
   }
-
-  const notFound = (): Result => ({ status: 404, json: err('not_found', 'Not found') })
-  const err = (code: string, message: string) => ({ error: { code, message } })
 
   const routes: Route[] = [
     ['GET', /^\/setup\/status$/, () => ({ json: { needsSetup } })],
@@ -242,7 +291,20 @@ export function installMockApi(): void {
       'PATCH',
       /^\/me$/,
       ({ body }) => {
-        Object.assign(me, body as UserPatch)
+        const patch = body as UserPatch
+        if (patch.defaultGroupId !== undefined && patch.defaultGroupId !== null) {
+          if (!myGroups().some((g) => g.id === patch.defaultGroupId)) {
+            return { status: 400, json: err('default_group_invalid', 'Pick a group you belong to.') }
+          }
+        }
+        if (typeof patch.displayName === 'string') {
+          const name = patch.displayName.trim()
+          if (name.length < 1 || name.length > 64) {
+            return { status: 400, json: err('display_name_length', 'Display name must be 1 to 64 characters.') }
+          }
+          patch.displayName = name
+        }
+        Object.assign(me, patch)
         return { json: me }
       },
     ],
@@ -250,7 +312,7 @@ export function installMockApi(): void {
       'GET',
       /^\/libraries$/,
       () => ({
-        json: ['me', ...groups.map((g) => `group-${g.id}`)]
+        json: ['me', ...myGroups().map((g) => `group-${g.id}`)]
           .map(summaryOf)
           .filter((s): s is LibrarySummary => s !== null),
       }),
@@ -359,15 +421,7 @@ export function installMockApi(): void {
         if (acc.manualSyncAvailableAt && Date.parse(acc.manualSyncAvailableAt) > Date.now()) {
           return { status: 429, json: err('cooldown', 'Try again later'), headers: { 'Retry-After': '120' } }
         }
-        acc.syncing = true
-        setTimeout(() => {
-          acc.syncing = false
-          if (acc.status === 'ok') {
-            acc.lastSyncAt = new Date().toISOString()
-            acc.lastSuccessAt = acc.lastSyncAt
-          }
-          acc.manualSyncAvailableAt = new Date(Date.now() + 5 * 60_000).toISOString()
-        }, 1600)
+        simulateSync(acc)
         return { status: 202 }
       },
     ],
@@ -401,6 +455,18 @@ export function installMockApi(): void {
       () => ({ status: 204 }),
     ],
   ]
+
+  routes.push(
+    ...communityRoutes({
+      me,
+      groups,
+      accounts,
+      flag,
+      setSession,
+      simulateSync,
+      nextAccountId: () => accountSeq++,
+    }),
+  )
 
   const PUBLIC = /^\/(setup|auth\/login|auth\/me|invites\/)/
   const realFetch = window.fetch.bind(window)

@@ -122,3 +122,114 @@ export type UserPatch = Partial<
 >
 
 export type ApiErrorBody = { error: { code: string; message: string } }
+
+// ---- Store account linking ----
+
+export type LinkMode = 'redirect' | 'paste'
+
+export type LinkStart = {
+  flowId: string
+  mode: LinkMode
+  url: string
+  /** i18n key for paste instructions, e.g. "epic.authorization_code". */
+  pasteHint: string | null
+}
+
+export type LinkCompleteBody = { flowId: string; input: string }
+
+// ---- Groups and invites ----
+
+export type GroupRole = 'owner' | 'member'
+
+export type GroupMember = {
+  userId: number
+  displayName: string
+  avatarHue: number
+  role: GroupRole
+  joinedAt: string
+}
+
+export type Group = {
+  id: number
+  name: string
+  /** My role in this group. */
+  role: GroupRole
+  memberCount: number
+  createdAt: string
+  joinedAt: string
+  /** Present on single-group responses only. */
+  members?: GroupMember[]
+}
+
+export type InviteStatus = 'active' | 'expired' | 'revoked' | 'used'
+
+export type Invite = {
+  id: number
+  status: InviteStatus
+  maxUses: number
+  useCount: number
+  expiresAt: string
+  revokedAt: string | null
+  createdAt: string
+  createdBy: string
+}
+
+export type InviteCreateBody = { maxUses: number; expiresInHours: number }
+/** The URL is returned once, at creation. */
+export type InviteCreated = { url: string; invite: Invite }
+
+// ---- Sessions and admin ----
+
+export type SessionInfo = {
+  id: number
+  createdAt: string
+  lastSeenAt: string
+  expiresAt: string
+  userAgent: string
+  current: boolean
+}
+
+export type PasswordChangeBody = { currentPassword: string; newPassword: string }
+
+export type AdminUser = {
+  id: number
+  username: string
+  displayName: string
+  role: 'admin' | 'user'
+  avatarHue: number
+  invitedBy: number | null
+  createdAt: string
+  disabled: boolean
+  disabledAt: string | null
+  groupCount: number
+}
+
+export type AdminUserPatch = { role?: 'admin' | 'user'; disabled?: boolean }
+
+export type SettingSource = 'env' | 'db' | 'default'
+
+/** A plain value, or `{set}` for secrets (the secret itself is never sent). */
+export type SettingValue = string | number | boolean | null | { set: boolean }
+
+export type SettingEntry = { value: SettingValue; locked: boolean; source: SettingSource }
+export type AdminSettings = Record<string, SettingEntry>
+
+/**
+ * One row of the admin sync overview. docs/api.md only says "accounts with
+ * status"; this shape follows StoreAccount plus the owner. See the F5b report.
+ */
+export type AdminSyncAccount = {
+  id: number
+  userId: number
+  username: string
+  displayName: string
+  store: Store
+  accountName: string
+  status: AccountStatus
+  statusCode: string | null
+  lastError: string | null
+  lastSyncAt: string | null
+  lastSuccessAt: string | null
+  syncing: boolean
+  itemCount: number
+}

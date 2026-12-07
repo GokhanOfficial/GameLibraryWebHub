@@ -12,6 +12,8 @@
 @import "./styles/library.css" layer(components);
 @import "./styles/detail.css" layer(components);
 @import "./styles/auth.css" layer(components);
+@import "./styles/pages.css" layer(components);
+@import "./styles/dialog.css" layer(components);
 
 @custom-variant dark (&:is(.dark *));
 

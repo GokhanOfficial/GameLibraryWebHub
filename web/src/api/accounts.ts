@@ -1,0 +1,90 @@
+// Store account actions: link flows, sync, unlink, Steam API key.
+import { useMutation, useQueryClient, type QueryClient } from '@tanstack/react-query'
+import { ApiError, del, post, put } from './client'
+import { keys } from './queries'
+import type { LinkCompleteBody, LinkStart, Store, StoreAccount } from './types'
+
+/** Account changes alter library contents, so every library view is refetched. */
+export function invalidateLibraries(qc: QueryClient) {
+  void qc.invalidateQueries({ queryKey: keys.libraries })
+  void qc.invalidateQueries({ queryKey: ['library'] })
+  void qc.invalidateQueries({ queryKey: ['recent'] })
+  void qc.invalidateQueries({ queryKey: ['game'] })
+}
+
+/** Begins a link flow. Nothing is stored client-side; the flow id comes back to `useCompleteLink`. */
+export function useStartLink() {
+  return useMutation({
+    mutationFn: (store: Store) => post<LinkStart>(`/accounts/link/${store}`),
+  })
+}
+
+export function useCompleteLink() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: ({ store, ...body }: LinkCompleteBody & { store: Store }) =>
+      post<StoreAccount>(`/accounts/link/${store}/complete`, body),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: keys.accounts })
+      invalidateLibraries(qc)
+    },
+  })
+}
+
+/** Manual sync for one account. Shows the syncing state at once and honours a 429 cooldown. */
+export function useSyncAccount() {
+  const qc = useQueryClient()
+  const patchAccount = (id: number, patch: Partial<StoreAccount>) =>
+    qc.setQueryData<StoreAccount[]>(keys.accounts, (prev) =>
+      prev?.map((a) => (a.id === id ? { ...a, ...patch } : a)),
+    )
+  return useMutation({
+    mutationFn: (id: number) => post<void>(`/accounts/${id}/sync`),
+    onMutate: async (id) => {
+      await qc.cancelQueries({ queryKey: keys.accounts })
+      const prev = qc.getQueryData<StoreAccount[]>(keys.accounts)
+      patchAccount(id, { syncing: true })
+      return { prev }
+    },
+    onError: (err, id, ctx) => {
+      if (ctx?.prev) qc.setQueryData(keys.accounts, ctx.prev)
+      if (err instanceof ApiError && err.status === 429 && err.retryAfter) {
+        patchAccount(id, {
+          manualSyncAvailableAt: new Date(Date.now() + err.retryAfter * 1000).toISOString(),
+        })
+      }
+    },
+    onSettled: () => {
+      void qc.invalidateQueries({ queryKey: keys.accounts })
+      invalidateLibraries(qc)
+    },
+  })
+}
+
+export function useUnlinkAccount() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (id: number) => del<void>(`/accounts/${id}`),
+    onSuccess: (_void, id) => {
+      qc.setQueryData<StoreAccount[]>(keys.accounts, (prev) => prev?.filter((a) => a.id !== id))
+      invalidateLibraries(qc)
+    },
+    onSettled: () => void qc.invalidateQueries({ queryKey: keys.accounts }),
+  })
+}
+
+export function useSetSteamApiKey(id: number) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (apiKey: string) => put<void>(`/accounts/${id}/steam-api-key`, { apiKey }),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: keys.accounts }),
+  })
+}
+
+export function useRemoveSteamApiKey(id: number) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: () => del<void>(`/accounts/${id}/steam-api-key`),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: keys.accounts }),
+  })
+}

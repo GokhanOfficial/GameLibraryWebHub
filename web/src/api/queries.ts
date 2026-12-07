@@ -31,6 +31,14 @@ export const keys = {
   game: (id: number, scope: string) => ['game', id, scope] as const,
   accounts: ['accounts'] as const,
   invite: (token: string) => ['invite', token] as const,
+  groups: ['groups'] as const,
+  group: (id: number) => ['group', id] as const,
+  groupInvites: (id: number) => ['group', id, 'invites'] as const,
+  sessions: ['sessions'] as const,
+  adminUsers: ['admin', 'users'] as const,
+  adminInvites: ['admin', 'invites'] as const,
+  adminSettings: ['admin', 'settings'] as const,
+  adminSync: ['admin', 'sync'] as const,
 }
 
 /** The signed-in user, or null when there is no session. */

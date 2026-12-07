@@ -1,3 +1,4 @@
+import { Link, useRouterState } from '@tanstack/react-router'
 import { RefreshCw } from 'lucide-react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -7,6 +8,7 @@ import { StoreGlyph } from '@/components/store/StoreGlyph'
 import { Button } from '@/components/ui/button'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { MOBILE_QUERY, useMediaQuery } from '@/hooks/use-media-query'
+import { accountProblem } from '@/lib/accounts'
 import { formatAgo } from '@/lib/format'
 
 function hasAccountIssue(accounts: StoreAccount[] | undefined): boolean {
@@ -21,12 +23,13 @@ export function AccountsPopover() {
   const { data: accounts } = useAccounts()
   const sync = useSyncAccounts()
   const issue = hasAccountIssue(accounts)
+  const onPage = useRouterState({ select: (s) => s.location.pathname.startsWith('/accounts') })
   const syncing = sync.isPending || Boolean(accounts?.some((a) => a.syncing))
 
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
-        <button type="button" className="rbtn" aria-haspopup="dialog" aria-label={issue ? t('accounts.triggerIssue') : t('accounts.title')}>
+        <button type="button" className="rbtn" aria-haspopup="dialog" aria-current={onPage ? 'page' : undefined} aria-label={issue ? t('accounts.triggerIssue') : t('accounts.title')}>
           <span className="sq">
             <RefreshCw size={18} strokeWidth={1.9} aria-hidden="true" />
           </span>
@@ -51,6 +54,7 @@ export function AccountsPopover() {
                 key={a.id}
                 account={a}
                 showName={accounts.filter((x) => x.store === a.store).length > 1}
+                onNavigate={() => setOpen(false)}
               />
             ))}
           </ul>
@@ -65,23 +69,30 @@ export function AccountsPopover() {
           <RefreshCw size={16} strokeWidth={2} aria-hidden="true" />
           {syncing ? t('accounts.syncing') : t('accounts.sync')}
         </Button>
+        <Link to="/accounts" search={{}} className="flyout-link" onClick={() => setOpen(false)}>
+          {t('accounts.manage')}
+        </Link>
       </PopoverContent>
     </Popover>
   )
 }
 
-function AccountRow({ account: a, showName }: { account: StoreAccount; showName: boolean }) {
+function AccountRow({
+  account: a,
+  showName,
+  onNavigate,
+}: {
+  account: StoreAccount
+  showName: boolean
+  onNavigate: () => void
+}) {
   const { t, i18n } = useTranslation()
   const locale = i18n.resolvedLanguage ?? 'en'
   const ok = a.status === 'ok'
   let status: string
   if (a.syncing) status = t('accounts.syncingNow')
   else if (ok) status = t('accounts.synced', { when: formatAgo(a.lastSuccessAt ?? a.lastSyncAt, t, locale) })
-  else if (a.status === 'needs_reauth') status = t('accounts.needsReauth')
-  else
-    status = t(`accounts.code.${a.statusCode ?? a.status}`, {
-      defaultValue: t(`accounts.status.${a.status}`),
-    })
+  else status = accountProblem(t, a)?.title ?? ''
 
   return (
     <li className={ok || a.syncing ? '' : 'bad'}>
@@ -100,10 +111,20 @@ function AccountRow({ account: a, showName }: { account: StoreAccount; showName:
           {ok ? '✓' : ''}
         </span>
       ) : (
-        // Account linking arrives in a later phase; the entry point is a placeholder.
-        <button type="button" className="fix" disabled title={t('accounts.soon')}>
+        <Link
+          to="/accounts"
+          search={
+            a.status === 'needs_reauth'
+              ? { link: a.store }
+              : a.store === 'steam' && a.statusCode === 'private_profile'
+                ? { fix: a.id }
+                : {}
+          }
+          className="fix"
+          onClick={onNavigate}
+        >
           {a.status === 'needs_reauth' ? t('accounts.connect') : t('accounts.fix')}
-        </button>
+        </Link>
       )}
     </li>
   )

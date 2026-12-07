@@ -7,6 +7,26 @@ export function formatPlaytime(minutes: number | null, t: TFunction, locale: str
   return t('time.hours', { count: hours, formatted: hours.toLocaleString(locale) })
 }
 
+/** Calendar date, e.g. "Mar 4, 2026". */
+export function formatDate(iso: string | null, locale: string): string {
+  if (!iso) return '—'
+  return new Intl.DateTimeFormat(locale, { dateStyle: 'medium' }).format(new Date(iso))
+}
+
+/** Date and time, used for tooltips on relative times. */
+export function formatDateTime(iso: string | null, locale: string): string {
+  if (!iso) return '—'
+  return new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(iso))
+}
+
+/** "4:32" for a number of milliseconds. */
+export function formatCountdown(ms: number): string {
+  const total = Math.max(0, Math.ceil(ms / 1000))
+  const m = Math.floor(total / 60)
+  const s = total % 60
+  return `${m}:${String(s).padStart(2, '0')}`
+}
+
 /** Short relative time, e.g. "2 hours ago", "yesterday". */
 export function formatAgo(
   iso: string | null,

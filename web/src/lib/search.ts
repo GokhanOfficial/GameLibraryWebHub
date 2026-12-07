@@ -44,6 +44,32 @@ export function validateLibrarySearch(raw: Record<string, unknown>): LibrarySear
   return out
 }
 
+/**
+ * `/accounts` search params. `linked` and `error` are written by the backend when
+ * Steam's OpenID returns; `link` opens the link wizard for a store and `fix` opens
+ * the Steam help for an account.
+ */
+export type AccountsSearch = { linked?: Store; error?: string; link?: Store; fix?: number }
+
+export function validateAccountsSearch(raw: Record<string, unknown>): AccountsSearch {
+  const out: AccountsSearch = {}
+  if (typeof raw.linked === 'string' && isStore(raw.linked)) out.linked = raw.linked
+  if (typeof raw.error === 'string' && /^[a-z0-9_]{1,64}$/.test(raw.error)) out.error = raw.error
+  if (typeof raw.link === 'string' && isStore(raw.link)) out.link = raw.link
+  const fix = Number(raw.fix)
+  if (Number.isInteger(fix) && fix > 0) out.fix = fix
+  return out
+}
+
+export type AdminTab = 'users' | 'invites' | 'settings' | 'sync'
+export const ADMIN_TABS: readonly AdminTab[] = ['users', 'invites', 'settings', 'sync']
+export type AdminSearch = { tab?: Exclude<AdminTab, 'users'> }
+
+export function validateAdminSearch(raw: Record<string, unknown>): AdminSearch {
+  const tab = typeof raw.tab === 'string' ? raw.tab : ''
+  return tab === 'invites' || tab === 'settings' || tab === 'sync' ? { tab } : {}
+}
+
 /** Flat `k=v` query strings; arrays are comma separated (no JSON in URLs). */
 export function parseSearch(search: string): Record<string, unknown> {
   const out: Record<string, unknown> = {}

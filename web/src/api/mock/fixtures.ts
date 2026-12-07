@@ -9,15 +9,39 @@ export const MOCK_MEMBERS: MockMember[] = [
   { id: 3, username: 'zeynep', displayName: 'Zeynep', hue: 5 },
   { id: 4, username: 'mert', displayName: 'Mert', hue: 160 },
   { id: 5, username: 'ece', displayName: 'Ece', hue: 300 },
+  // Owns no games; shows up in the admin user list as a disabled account.
+  { id: 6, username: 'can', displayName: 'Can', hue: 200 },
 ]
 
 export const ME_ID = 1
 
-export type MockGroup = { id: number; name: string; memberIds: number[] }
+export type MockGroup = {
+  id: number
+  name: string
+  ownerId: number
+  memberIds: number[]
+  createdAt: string
+  /** ISO join time per member id. */
+  joinedAt: Record<number, string>
+}
 
 export const MOCK_GROUPS: MockGroup[] = [
-  { id: 1, name: 'Cuma Gecesi', memberIds: [1, 2, 3, 4] },
-  { id: 2, name: 'Ev', memberIds: [1, 5] },
+  {
+    id: 1,
+    name: 'Cuma Gecesi',
+    ownerId: 1,
+    memberIds: [1, 2, 3, 4],
+    createdAt: '2026-02-14T18:00:00Z',
+    joinedAt: { 1: '2026-02-14T18:00:00Z', 2: '2026-02-14T18:20:00Z', 3: '2026-02-15T09:05:00Z', 4: '2026-03-02T21:40:00Z' },
+  },
+  {
+    id: 2,
+    name: 'Ev',
+    ownerId: 5,
+    memberIds: [1, 5],
+    createdAt: '2026-04-09T10:00:00Z',
+    joinedAt: { 5: '2026-04-09T10:00:00Z', 1: '2026-04-09T10:30:00Z' },
+  },
 ]
 
 /** [userId, store, steam playtime in minutes] */
@@ -126,9 +150,32 @@ export function generateLargeFixture(count: number): MockGame[] {
   return games
 }
 
-export const MOCK_ACCOUNT_SEED = [
-  { store: 'steam' as const, displayName: 'deniz_tr', ok: true, hoursAgo: 2, items: 14 },
-  { store: 'epic' as const, displayName: 'deniz', ok: false, hoursAgo: 90, items: 6 },
-  { store: 'gog' as const, displayName: 'deniz.tr', ok: true, hoursAgo: 5, items: 8 },
-  { store: 'amazon' as const, displayName: 'd***@example.com', ok: true, hoursAgo: 26, items: 3 },
+export type AccountSeed = {
+  store: Store
+  displayName: string
+  ok: boolean
+  hoursAgo: number
+  items: number
+  /** Overrides the default non-ok state (needs_reauth / token_expired). */
+  status?: 'warning' | 'needs_reauth' | 'error'
+  code?: string
+  hasOwnApiKey?: boolean
+}
+
+export const MOCK_ACCOUNT_SEED: AccountSeed[] = [
+  { store: 'steam', displayName: 'deniz_tr', ok: true, hoursAgo: 2, items: 14 },
+  { store: 'epic', displayName: 'deniz', ok: false, hoursAgo: 90, items: 6 },
+  { store: 'gog', displayName: 'deniz.tr', ok: true, hoursAgo: 5, items: 8 },
+  { store: 'amazon', displayName: 'd***@example.com', ok: true, hoursAgo: 26, items: 3 },
+  { store: 'steam', displayName: 'deniz_alt', ok: false, hoursAgo: 7, items: 0, status: 'warning', code: 'private_profile' },
+]
+
+/** Other people's accounts, only visible in the admin sync overview. */
+export const MOCK_OTHER_ACCOUNTS: (AccountSeed & { userId: number })[] = [
+  { userId: 2, store: 'steam', displayName: 'ali_steam', ok: true, hoursAgo: 3, items: 11 },
+  { userId: 2, store: 'gog', displayName: 'ali.gog', ok: true, hoursAgo: 8, items: 2 },
+  { userId: 3, store: 'steam', displayName: 'zeynep42', ok: true, hoursAgo: 1, items: 12 },
+  { userId: 3, store: 'epic', displayName: 'zeynep', ok: false, hoursAgo: 12, items: 4, status: 'warning', code: 'empty_fetch' },
+  { userId: 4, store: 'steam', displayName: 'mert_k', ok: false, hoursAgo: 30, items: 9, status: 'error', code: 'upstream' },
+  { userId: 5, store: 'steam', displayName: 'ece.plays', ok: true, hoursAgo: 4, items: 7, hasOwnApiKey: true },
 ]
