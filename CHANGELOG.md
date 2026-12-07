@@ -31,10 +31,12 @@ First public release of GeekGameLibrary.
 - **Sync engine & matching:**
   - Automatic background sync every 12 hours by default (configurable from 15m to 720h) and manual sync with a 5-minute per-account cooldown.
   - Sync safety: failed or empty fetches never delete existing ownership data; items missing from a non-empty fetch are purged after a 30-day grace period.
-  - Cross-store game matching by normalized title.
+  - Cross-store game matching through IGDB `external_games` (Steam, GOG and Amazon ids), with normalized-title fallback and a background backfill that resumes after restarts.
+  - IGDB metadata (cover, genres, description) with store artwork as the fallback, refreshed every 30 days.
 - **Library & UI ("Vitrin"):**
   - Personal and pooled group libraries with cover grid and list views, virtualized scrolling, recently played strip, search, sorting (A–Z, recently played, playtime), ownership filters (*All*, *I own it*, *I don't own it*, *Everyone owns it*), store filters, owner filters, and keyboard navigation.
   - Game detail panel with ownership breakdown, launcher links for owned games, store page links, and per-game *Hide from my groups* toggle.
   - Signed, uncached `/img/...` image proxy with host allowlist, size/timeout caps, and immutable cache headers.
   - English and Turkish localization, light/dark/system themes, and responsive mobile layout.
-- **Admin panel:** Users management (promote/demote, disable/enable, delete), instance and group invite overview/revocation, runtime settings (`sync.interval`, locked env/file status, secret presence indicators), and system-wide sync health overview.
+- **Admin panel:** Users management (promote/demote, disable/enable, delete), instance and group invite overview/revocation, runtime settings (`sync.interval`, locked env/file status, secret presence indicators), system-wide sync health overview, and a Matching tab to search, merge and split games (manual decisions are locked).
+- **Upstream watch:** A weekly workflow opens an issue when a file the store connectors were ported from changes upstream.

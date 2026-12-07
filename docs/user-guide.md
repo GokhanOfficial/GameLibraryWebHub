@@ -252,4 +252,12 @@ Shows every linked store account across all users, sorted with problem accounts 
 
 ### Cross-store game matching (merge / split)
 
-In v0.1.0, GeekGameLibrary matches products across stores automatically using normalized titles (handling casing, punctuation, accents, Roman numerals, and common packaging editions like GOTY/Deluxe while keeping distinct remasters/sequels separate). Manual admin **merge and split** tools are designed in the architecture and API contract and are planned for a follow-up release.
+GeekGameLibrary matches products across stores automatically. With IGDB configured it first uses IGDB's store ids, then falls back to normalized titles (handling casing, punctuation, accents, Roman numerals, and common packaging editions like GOTY/Deluxe while keeping distinct remasters/sequels separate).
+
+When a match is wrong, open **Admin → Matching**:
+
+- **Search** for a game by title to see the store products attached to it.
+- **Merge:** select two or more games that are really the same game, pick the one to keep, and confirm. Their store products move into it, and anyone who hid one of the merged games keeps it hidden.
+- **Split:** detach a single store product into a game of its own, for example when two different editions were joined.
+
+Merged and split products are locked, so later syncs and IGDB lookups never undo a manual decision.

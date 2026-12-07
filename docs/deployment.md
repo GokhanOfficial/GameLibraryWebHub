@@ -9,7 +9,7 @@ GeekGameLibrary is designed to run as a single self-hosted Docker container behi
 - **Persistent storage:** A Docker volume or bind mount for `/data`, which holds the SQLite database (`/data/ggl.db`).
 - **Optional external credentials:**
   - A [Steam Web API key](#steam-web-api-key) (`GGL_STEAM_API_KEY`) to sync public Steam profiles automatically.
-  - [IGDB / Twitch credentials](#igdb-credentials) (`GGL_IGDB_CLIENT_ID`, `GGL_IGDB_CLIENT_SECRET`), reserved for upcoming IGDB metadata and matching.
+  - [IGDB / Twitch credentials](#igdb-credentials) (`GGL_IGDB_CLIENT_ID`, `GGL_IGDB_CLIENT_SECRET`), for cross-store matching and game metadata.
 
 ## Docker Compose deployment
 
@@ -86,8 +86,8 @@ Configuration follows strict precedence: **environment variable > YAML config fi
 | `GGL_SETUP_TOKEN` | *(empty)* | No | *(env only)* | Optional secret required on `POST /api/v1/setup` to prevent strangers from claiming a fresh public instance. Generate with `openssl rand -base64 24`. |
 | `GGL_STEAM_API_KEY` | *(empty)* | No | *(env only)* | Instance-wide Steam Web API key used to sync public Steam libraries. Without it, Steam accounts can only sync with a per-account key. |
 | `GGL_SYNC_INTERVAL` | `12h` | No | `sync_interval` | Automatic sync period per store account (Go duration, `15m` to `720h`). Leave unset in env/file if you want to edit it live in **Admin → Settings**. |
-| `GGL_IGDB_CLIENT_ID` | *(empty)* | No | *(env only)* | Twitch application client ID for IGDB (displayed in **Admin → Settings**; active IGDB matching is not yet enabled in v0.1.0). |
-| `GGL_IGDB_CLIENT_SECRET` | *(empty)* | No | *(env only)* | Twitch application client secret for IGDB (secret, shown only as Set/Not set; active IGDB matching is not yet enabled in v0.1.0). |
+| `GGL_IGDB_CLIENT_ID` | *(empty)* | No | *(env only)* | Twitch application client ID for IGDB. Enables IGDB matching and metadata; without it, matching uses titles only. |
+| `GGL_IGDB_CLIENT_SECRET` | *(empty)* | No | *(env only)* | Twitch application client secret for IGDB (shown only as Set/Not set in **Admin → Settings**). |
 
 ## Secrets handling
 
@@ -132,6 +132,16 @@ If the app sits behind a reverse proxy and `GGL_TRUSTED_PROXIES` is empty:
 - The server logs a startup warning whenever `GGL_BASE_URL` is `https://` and `GGL_TRUSTED_PROXIES` is empty.
 
 Set `GGL_TRUSTED_PROXIES` to the exact IP address or Docker subnet of the proxy as seen by the container (for example `172.16.0.0/12`, `10.0.0.0/8`, or the single host bridge IP like `172.17.0.1`). Only list proxies that **overwrite or append reliably to `X-Forwarded-For`** — GeekGameLibrary reads the right-most address in `X-Forwarded-For` that is not itself a trusted proxy.
+
+### Behind Cloudflare
+
+When Cloudflare proxies the site and another reverse proxy (Traefik, nginx) sits between Cloudflare and the container, `X-Forwarded-For` ends with a Cloudflare edge address. Add [Cloudflare's IP ranges](https://www.cloudflare.com/ips/) to `GGL_TRUSTED_PROXIES` next to your own proxy's address so the app skips them and finds the visitor:
+
+```env
+GGL_TRUSTED_PROXIES=10.0.0.0/24,173.245.48.0/20,103.21.244.0/22,...,2c0f:f248::/32
+```
+
+This keeps working if someone reaches your origin directly, because your proxy then reports their real address. Use `GGL_TRUST_CF_CONNECTING_IP` instead only when the origin accepts traffic exclusively from Cloudflare.
 
 ### `GGL_TRUST_CF_CONNECTING_IP`
 
@@ -303,9 +313,11 @@ If `GGL_STEAM_API_KEY` is not set, GeekGameLibrary logs a warning at startup. Us
 
 ## IGDB credentials
 
-GeekGameLibrary recognizes `GGL_IGDB_CLIENT_ID` and `GGL_IGDB_CLIENT_SECRET` in the environment and reports their status in **Admin → Settings**.
+With `GGL_IGDB_CLIENT_ID` and `GGL_IGDB_CLIENT_SECRET` set, a background job looks up every store product in IGDB's `external_games` and attaches it to the canonical IGDB game, so the same game bought on two stores shows up once. Cover art, genres and descriptions then come from IGDB, with store artwork as the fallback. The job resumes where it stopped after a restart, refreshes metadata every 30 days, and re-checks products IGDB did not know after 30 days.
 
-> **v0.1.0 note:** Cross-store matching currently uses normalized title matching; active IGDB metadata fetching and `external_games` matching are planned for a follow-up release. You do not need IGDB credentials to run v0.1.0, though you can register them in advance.
+How well a store maps depends on IGDB's data: Steam and GOG ids match well, Amazon only partly, and Epic products are matched by title (IGDB keys Epic by offer ids the Epic library API does not return). When an automatic match is wrong, fix it in **Admin → Matching**: merge games that belong together or split a store product into its own game. Manual decisions lock the product and are never overwritten.
+
+Without IGDB credentials everything works, but matching uses normalized titles only and metadata comes from the stores. The job logs one line at startup saying so.
 
 To create Twitch/IGDB client credentials:
 

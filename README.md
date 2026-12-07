@@ -8,11 +8,11 @@ GeekGameLibrary is built for **seeing** who owns what — never for sharing acco
 
 - **Invite-only accounts and groups:** Local username/password accounts (argon2id, server-side sessions, CSRF protection, rate limiting). Create groups of friends to pool libraries, share expiring group invite links, and switch between your personal library and any group.
 - **Four store connectors:** Link one or more accounts per store for Steam (OpenID 2.0 + Web API, with per-account API key fallback for private profiles), Epic Games Store, GOG, and Amazon Games.
-- **Unified library:** Games owned across multiple stores are deduplicated automatically by normalized title, with cover grid and list views, search, sorting (A–Z, recently played, playtime), keyboard navigation, and a recently played strip.
+- **Unified library:** Games owned across multiple stores are deduplicated automatically (IGDB ids, then normalized titles), with cover grid and list views, search, sorting (A–Z, recently played, playtime), keyboard navigation, and a recently played strip.
 - **Pooled group view:** Filter by *I own it*, *I don't own it*, or *Everyone owns it*, as well as by store and owner. Owned games include launcher links; games you do not own show who has them and link to the store page.
 - **Per-game privacy:** Hide individual games you own from group views without removing them from your personal library.
 - **Safe syncing:** Automatic periodic sync (every 12 hours by default) plus manual sync with a 5-minute cooldown. Failed or empty fetches never delete existing ownership data.
-- **Admin panel:** Manage users, instance and group invites, runtime settings, and a system-wide sync health overview.
+- **Admin panel:** Manage users, instance and group invites, runtime settings, a system-wide sync health overview, and game matching (search, merge, split).
 - **UI & localization:** English and Turkish interface, light/dark/system themes, and responsive mobile layout.
 
 ## How it works
@@ -21,7 +21,7 @@ GeekGameLibrary ships as a **single static Go binary** (`CGO_ENABLED=0`) with th
 
 - **Encryption at rest:** Store refresh tokens, per-account Steam API keys, and in-flight link state are encrypted with AES-256-GCM using a subkey derived via HKDF-SHA256 from `GGL_MASTER_KEY`.
 - **Signed image proxy:** Artwork is never saved to disk. The server rewrites image URLs to HMAC-signed `/img/...` URLs, fetches only from an allowlist of store and IGDB CDN hosts with size and timeout caps, and sends immutable cache headers.
-- **Cross-store matching:** Store products are matched onto canonical games by normalized title in v0.1.0 (configuration hooks for IGDB credentials are present for upcoming IGDB matching).
+- **Cross-store matching:** With IGDB credentials, store products are matched onto canonical games through IGDB's store ids, and covers, genres and descriptions come from IGDB. Without them, or when IGDB does not know a product, matching falls back to normalized titles. Admins can merge and split games by hand; manual decisions are never overwritten.
 
 ## Quick start (Docker Compose)
 
@@ -44,6 +44,7 @@ GeekGameLibrary ships as a **single static Go binary** (`CGO_ENABLED=0`) with th
    - `GGL_TRUSTED_PROXIES` — the IP or CIDR of your reverse proxy (for example `172.16.0.0/12`) so login rate limiting tracks real client IPs.
    - `GGL_SETUP_TOKEN` *(optional, recommended)* — generate with `openssl rand -base64 24` to protect first-run admin setup on a publicly reachable server.
    - `GGL_STEAM_API_KEY` *(optional)* — instance-wide Steam Web API key for syncing public Steam libraries.
+   - `GGL_IGDB_CLIENT_ID` and `GGL_IGDB_CLIENT_SECRET` *(optional, recommended)* — Twitch application credentials for IGDB matching and metadata.
 
 3. Start the container behind a TLS-terminating reverse proxy:
 
