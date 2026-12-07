@@ -16,6 +16,7 @@ import (
 	"net/url"
 	"os"
 	"strings"
+	"time"
 
 	"gopkg.in/yaml.v3"
 )
@@ -31,6 +32,10 @@ const (
 	// EnvTrustedProxies lists reverse-proxy addresses (comma-separated IPs or
 	// CIDRs) whose X-Forwarded-For / CF-Connecting-IP headers are honored.
 	EnvTrustedProxies = "GGL_TRUSTED_PROXIES"
+	// EnvSteamAPIKey is the instance-wide Steam Web API key (secret: env only).
+	EnvSteamAPIKey = "GGL_STEAM_API_KEY" //nolint:gosec // G101: variable name, not a credential
+	// EnvSyncInterval is how often each store account syncs, e.g. "12h".
+	EnvSyncInterval = "GGL_SYNC_INTERVAL"
 )
 
 // Setting identifiers, shared by the YAML file keys and Source lookups.
@@ -42,6 +47,15 @@ const (
 	SettingLogFormat = "log_format"
 	// SettingTrustedProxies is the trusted reverse-proxy list.
 	SettingTrustedProxies = "trusted_proxies"
+	// SettingSyncInterval is the per-account sync period.
+	SettingSyncInterval = "sync_interval"
+)
+
+// Sync interval bounds. The default matches decision D14.
+const (
+	DefaultSyncInterval = 12 * time.Hour
+	MinSyncInterval     = 5 * time.Minute
+	MaxSyncInterval     = 30 * 24 * time.Hour
 )
 
 // MasterKeyLen is the required decoded length of the master key in bytes.
@@ -73,7 +87,15 @@ type Config struct {
 	// forwarding headers. Empty (the default) trusts no one.
 	TrustedProxies []netip.Prefix
 
+	// SteamAPIKey is the instance-wide Steam Web API key. It is a secret and
+	// is never printed or logged. Empty means only accounts with their own
+	// key can sync.
+	SteamAPIKey string
+	// SyncInterval is the period between automatic syncs of one account.
+	SyncInterval time.Duration
+
 	trustedProxiesRaw string
+	syncIntervalRaw   string
 
 	sources map[string]Source
 }
@@ -102,6 +124,7 @@ type fileConfig struct {
 	LogFormat *string `yaml:"log_format"`
 	// TrustedProxies uses the same comma-separated form as the environment.
 	TrustedProxies *string `yaml:"trusted_proxies"`
+	SyncInterval   *string `yaml:"sync_interval"`
 }
 
 // Load builds the configuration. getenv is os.Getenv in production. An empty
@@ -132,6 +155,8 @@ func Load(getenv func(string) string, opts Options) (Config, error) {
 	apply(EnvBaseURL, SettingBaseURL, &cfg.BaseURL)
 	apply(EnvLogFormat, SettingLogFormat, &cfg.LogFormat)
 	apply(EnvTrustedProxies, SettingTrustedProxies, &cfg.trustedProxiesRaw)
+	apply(EnvSyncInterval, SettingSyncInterval, &cfg.syncIntervalRaw)
+	cfg.SteamAPIKey = strings.TrimSpace(getenv(EnvSteamAPIKey))
 
 	if err := cfg.validate(); err != nil {
 		return Config{}, err
@@ -141,6 +166,9 @@ func Load(getenv func(string) string, opts Options) (Config, error) {
 		return Config{}, err
 	}
 	cfg.TrustedProxies = proxies
+	if cfg.SyncInterval, err = parseSyncInterval(cfg.syncIntervalRaw); err != nil {
+		return Config{}, err
+	}
 
 	if raw := strings.TrimSpace(getenv(EnvMasterKey)); raw != "" || opts.RequireMasterKey {
 		key, err := parseMasterKey(raw)
@@ -176,6 +204,7 @@ func (c *Config) applyFile(path string) error {
 	set(SettingBaseURL, fc.BaseURL, &c.BaseURL)
 	set(SettingLogFormat, fc.LogFormat, &c.LogFormat)
 	set(SettingTrustedProxies, fc.TrustedProxies, &c.trustedProxiesRaw)
+	set(SettingSyncInterval, fc.SyncInterval, &c.syncIntervalRaw)
 	return nil
 }
 
@@ -192,6 +221,17 @@ func (c Config) validate() error {
 		}
 	}
 	return nil
+}
+
+func parseSyncInterval(raw string) (time.Duration, error) {
+	if strings.TrimSpace(raw) == "" {
+		return DefaultSyncInterval, nil
+	}
+	d, err := time.ParseDuration(strings.TrimSpace(raw))
+	if err != nil || d < MinSyncInterval || d > MaxSyncInterval {
+		return 0, fmt.Errorf("%s must be a duration between %s and %s, for example 12h", EnvSyncInterval, MinSyncInterval, MaxSyncInterval)
+	}
+	return d, nil
 }
 
 // parseTrustedProxies parses a comma-separated list of IPs and CIDRs. A bare

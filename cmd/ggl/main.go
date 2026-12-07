@@ -49,6 +49,8 @@ func run(args []string, getenv func(string) string, stdout, stderr io.Writer) in
 		return serve(getenv, stderr)
 	case "healthcheck":
 		return healthcheck(getenv, stderr)
+	case "dev-seed": // hidden: gated by GGL_DEV_SEED=1, see devseed.go
+		return devSeed(getenv, stdout, stderr)
 	case "version", "--version", "-v":
 		fmt.Fprintln(stdout, "ggl", version)
 		return 0
@@ -134,6 +136,10 @@ func runServer(ctx context.Context, cfg config.Config, getenv func(string) strin
 	if err != nil {
 		return fmt.Errorf("configuration error: %w", err)
 	}
+	store, err := newStoreServices(conn, cfg, keys, log)
+	if err != nil {
+		return err
+	}
 
 	handler := httpapi.NewHandler(httpapi.Deps{
 		DB:       conn,
@@ -148,6 +154,7 @@ func runServer(ctx context.Context, cfg config.Config, getenv func(string) strin
 		Invites:  invites.New(invites.Deps{DB: conn, Auth: authSvc, Limiter: limiter, BaseURL: cfg.BaseURL}),
 		Users:    users.New(conn, nil),
 		Settings: settingsSvc,
+		Store:    store.deps,
 	})
 	srv := httpapi.NewServer(cfg.Listen, handler, log)
 
@@ -172,6 +179,7 @@ func runServer(ctx context.Context, cfg config.Config, getenv func(string) strin
 	}()
 	janitor := auth.NewJanitor(conn, limiter, nil, log)
 	bg.Go(func() { janitor.Run(bgCtx, auth.DefaultJanitorInterval) })
+	store.start(bgCtx, &bg)
 
 	errc := make(chan error, 1)
 	go func() { errc <- srv.Serve(ln) }()

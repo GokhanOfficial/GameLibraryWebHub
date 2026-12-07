@@ -1,0 +1,734 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+// Package library builds the personal and group library views.
+//
+// Visibility (docs/architecture.md): a game is in a group's library when at
+// least one active member owns it through a non-missing ownership and that
+// member has not hidden it. Hiding only removes the hiding member from the
+// owners of that game; the game stays while someone else owns it un-hidden.
+// A personal library ignores hidden games. Only the requester sees their own
+// account names and launch links.
+package library
+
+import (
+	"context"
+	"crypto/sha256"
+	"database/sql"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/url"
+	"slices"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/GokhanOfficial/GeekGameLibrary/internal/db/sqlc"
+	"github.com/GokhanOfficial/GeekGameLibrary/internal/imgproxy"
+	"github.com/GokhanOfficial/GeekGameLibrary/internal/stores"
+)
+
+// ErrNotFound covers unknown scopes, groups the caller is not in, and games
+// that are not visible in the scope. Callers cannot tell these apart.
+var ErrNotFound = errors.New("library: not found")
+
+// MaxRecent is the length limit of the recently played list.
+const MaxRecent = 20
+
+// Scope identifies a library: the caller's own or one of their groups.
+type Scope struct {
+	Group   bool
+	GroupID int64
+}
+
+// ParseScope reads "me" or "group-{id}".
+func ParseScope(s string) (Scope, bool) {
+	if s == "me" {
+		return Scope{}, true
+	}
+	rest, ok := strings.CutPrefix(s, "group-")
+	if !ok {
+		return Scope{}, false
+	}
+	id, err := strconv.ParseInt(rest, 10, 64)
+	if err != nil || id < 1 || strconv.FormatInt(id, 10) != rest {
+		return Scope{}, false
+	}
+	return Scope{Group: true, GroupID: id}, true
+}
+
+func (s Scope) String() string {
+	if s.Group {
+		return "group-" + strconv.FormatInt(s.GroupID, 10)
+	}
+	return "me"
+}
+
+// API types (docs/api.md).
+
+type Member struct {
+	UserID      int64  `json:"userId"`
+	DisplayName string `json:"displayName"`
+	AvatarHue   int64  `json:"avatarHue"`
+	GameCount   int64  `json:"gameCount"`
+}
+
+type Summary struct {
+	Scope     string   `json:"scope"`
+	Kind      string   `json:"kind"`
+	GroupID   *int64   `json:"groupId"`
+	Name      string   `json:"name"`
+	Members   []Member `json:"members"`
+	GameCount int64    `json:"gameCount"`
+}
+
+type CardOwner struct {
+	UserID int64    `json:"userId"`
+	Stores []string `json:"stores"`
+}
+
+type Card struct {
+	ID              int64       `json:"id"`
+	Title           string      `json:"title"`
+	SortTitle       string      `json:"sortTitle"`
+	CoverURL        *string     `json:"coverUrl"`
+	HeroURL         *string     `json:"heroUrl"`
+	Owners          []CardOwner `json:"owners"`
+	Mine            bool        `json:"mine"`
+	MyStores        []string    `json:"myStores"`
+	PlaytimeMinutes *int64      `json:"playtimeMinutes"`
+	LastPlayedAt    *time.Time  `json:"lastPlayedAt"`
+	Genres          []string    `json:"genres"`
+	ReleaseYear     *int64      `json:"releaseYear"`
+}
+
+type Snapshot struct {
+	Summary     Summary   `json:"summary"`
+	Games       []Card    `json:"games"`
+	GeneratedAt time.Time `json:"generatedAt"`
+	// ETag identifies the content (everything but GeneratedAt).
+	ETag string `json:"-"`
+}
+
+type RecentPlay struct {
+	GameID       int64     `json:"gameId"`
+	Title        string    `json:"title"`
+	HeroURL      *string   `json:"heroUrl"`
+	UserID       int64     `json:"userId"`
+	LastPlayedAt time.Time `json:"lastPlayedAt"`
+}
+
+type OwnerEntry struct {
+	Store           string     `json:"store"`
+	AccountName     *string    `json:"accountName"`
+	PlaytimeMinutes *int64     `json:"playtimeMinutes"`
+	LastPlayedAt    *time.Time `json:"lastPlayedAt"`
+	LaunchURL       *string    `json:"launchUrl"`
+}
+
+type DetailOwner struct {
+	UserID      int64        `json:"userId"`
+	DisplayName string       `json:"displayName"`
+	AvatarHue   int64        `json:"avatarHue"`
+	Entries     []OwnerEntry `json:"entries"`
+}
+
+type StoreLink struct {
+	Store string `json:"store"`
+	URL   string `json:"url"`
+}
+
+// Detail is GameDetail: the card fields plus the extras. Owners shadows the
+// card's shorter owners list, as in docs/api.md.
+type Detail struct {
+	ID              int64         `json:"id"`
+	Title           string        `json:"title"`
+	SortTitle       string        `json:"sortTitle"`
+	CoverURL        *string       `json:"coverUrl"`
+	HeroURL         *string       `json:"heroUrl"`
+	Owners          []DetailOwner `json:"owners"`
+	Mine            bool          `json:"mine"`
+	MyStores        []string      `json:"myStores"`
+	PlaytimeMinutes *int64        `json:"playtimeMinutes"`
+	LastPlayedAt    *time.Time    `json:"lastPlayedAt"`
+	Genres          []string      `json:"genres"`
+	ReleaseYear     *int64        `json:"releaseYear"`
+	Summary         *string       `json:"summary"`
+	ReleaseDate     *string       `json:"releaseDate"`
+	StoreLinks      []StoreLink   `json:"storeLinks"`
+	HiddenByMe      bool          `json:"hiddenByMe"`
+}
+
+// Service reads libraries.
+type Service struct {
+	db     *sql.DB
+	q      *sqlc.Queries
+	signer *imgproxy.Signer
+	now    func() time.Time
+}
+
+// New returns a Service. now may be nil.
+func New(db *sql.DB, signer *imgproxy.Signer, now func() time.Time) *Service {
+	if now == nil {
+		now = time.Now
+	}
+	return &Service{db: db, q: sqlc.New(db), signer: signer, now: now}
+}
+
+// ownRow is one non-missing ownership of a game by a member.
+type ownRow struct {
+	game, user int64
+	store      string
+	playtime   sql.NullInt64
+	lastPlayed sql.NullInt64
+	hidden     bool
+	// Detail-only fields.
+	accountName, launchRef, storeURL string
+}
+
+type scopeData struct {
+	name    string
+	members []sqlc.LibGroupMembersRow
+	rows    []ownRow
+}
+
+func (s *Service) loadRows(ctx context.Context, userID int64, sc Scope) (scopeData, error) {
+	var d scopeData
+	if !sc.Group {
+		me, err := s.q.LibUserBrief(ctx, userID)
+		if err != nil {
+			return d, fmt.Errorf("library: user: %w", err)
+		}
+		d.members = []sqlc.LibGroupMembersRow{{ID: me.ID, DisplayName: me.DisplayName, AvatarHue: me.AvatarHue}}
+		rows, err := s.q.LibPersonalRows(ctx, userID)
+		if err != nil {
+			return d, fmt.Errorf("library: rows: %w", err)
+		}
+		d.rows = make([]ownRow, len(rows))
+		for i, r := range rows {
+			d.rows[i] = ownRow{game: r.GameID.Int64, user: r.UserID, store: r.Store, playtime: r.PlaytimeMinutes, lastPlayed: r.LastPlayedAt}
+		}
+		return d, nil
+	}
+	g, err := s.q.LibGroupName(ctx, sqlc.LibGroupNameParams{ID: sc.GroupID, UserID: userID})
+	if errors.Is(err, sql.ErrNoRows) {
+		return d, ErrNotFound
+	}
+	if err != nil {
+		return d, fmt.Errorf("library: group: %w", err)
+	}
+	d.name = g.Name
+	if d.members, err = s.q.LibGroupMembers(ctx, sc.GroupID); err != nil {
+		return d, fmt.Errorf("library: members: %w", err)
+	}
+	rows, err := s.q.LibGroupRows(ctx, sc.GroupID)
+	if err != nil {
+		return d, fmt.Errorf("library: rows: %w", err)
+	}
+	d.rows = make([]ownRow, len(rows))
+	for i, r := range rows {
+		d.rows[i] = ownRow{game: r.GameID.Int64, user: r.UserID, store: r.Store, playtime: r.PlaytimeMinutes, lastPlayed: r.LastPlayedAt, hidden: r.Hidden != 0}
+	}
+	return d, nil
+}
+
+// agg accumulates the visible owners of one game.
+type agg struct {
+	owners     map[int64]map[string]bool // visible owners and their stores
+	mine       map[string]bool           // the viewer's stores, hidden or not
+	playtime   int64
+	hasPlay    bool
+	lastPlayed int64
+	hasLast    bool
+}
+
+func newAgg() *agg { return &agg{owners: map[int64]map[string]bool{}, mine: map[string]bool{}} }
+
+func (a *agg) add(r ownRow, viewer int64) {
+	if r.user == viewer {
+		a.mine[r.store] = true
+	}
+	if r.hidden {
+		return
+	}
+	if a.owners[r.user] == nil {
+		a.owners[r.user] = map[string]bool{}
+	}
+	a.owners[r.user][r.store] = true
+	if r.playtime.Valid {
+		a.playtime += r.playtime.Int64
+		a.hasPlay = true
+	}
+	if r.lastPlayed.Valid && r.lastPlayed.Int64 > 0 && (!a.hasLast || r.lastPlayed.Int64 > a.lastPlayed) {
+		a.lastPlayed, a.hasLast = r.lastPlayed.Int64, true
+	}
+}
+
+func (a *agg) visible() bool { return len(a.owners) > 0 }
+
+// storeList returns the set in display order.
+func storeList(set map[string]bool) []string {
+	out := make([]string, 0, len(set))
+	for _, st := range stores.All {
+		if set[string(st)] {
+			out = append(out, string(st))
+		}
+	}
+	return out
+}
+
+func (s *Service) card(g sqlc.Game, a *agg, order map[int64]int) Card {
+	c := Card{
+		ID: g.ID, Title: g.Title, SortTitle: g.SortTitle,
+		CoverURL: s.img(g.CoverUrl), HeroURL: s.img(g.HeroUrl),
+		Mine: len(a.mine) > 0, MyStores: storeList(a.mine),
+		Genres: parseGenres(g.Genres), ReleaseYear: releaseYear(g.ReleaseDate),
+	}
+	uids := make([]int64, 0, len(a.owners))
+	for u := range a.owners {
+		uids = append(uids, u)
+	}
+	sort.Slice(uids, func(i, j int) bool {
+		oi, oj := order[uids[i]], order[uids[j]]
+		if oi != oj {
+			return oi < oj
+		}
+		return uids[i] < uids[j]
+	})
+	c.Owners = make([]CardOwner, 0, len(uids))
+	for _, u := range uids {
+		c.Owners = append(c.Owners, CardOwner{UserID: u, Stores: storeList(a.owners[u])})
+	}
+	if a.hasPlay {
+		p := a.playtime
+		c.PlaytimeMinutes = &p
+	}
+	if a.hasLast {
+		t := time.Unix(a.lastPlayed, 0).UTC()
+		c.LastPlayedAt = &t
+	}
+	return c
+}
+
+func (s *Service) img(n sql.NullString) *string {
+	if !n.Valid {
+		return nil
+	}
+	return s.signer.OptionalURL(n.String)
+}
+
+func parseGenres(raw string) []string {
+	out := []string{}
+	if raw != "" {
+		_ = json.Unmarshal([]byte(raw), &out)
+	}
+	if out == nil {
+		out = []string{}
+	}
+	return out
+}
+
+func releaseYear(n sql.NullString) *int64 {
+	if !n.Valid || len(n.String) < 4 {
+		return nil
+	}
+	y, err := strconv.ParseInt(n.String[:4], 10, 64)
+	if err != nil || y < 1950 || y > 2200 {
+		return nil
+	}
+	return &y
+}
+
+func memberOrder(members []sqlc.LibGroupMembersRow) map[int64]int {
+	m := make(map[int64]int, len(members))
+	for i, mm := range members {
+		m[mm.ID] = i
+	}
+	return m
+}
+
+// Snapshot returns the whole library of a scope for the caller.
+func (s *Service) Snapshot(ctx context.Context, userID int64, sc Scope) (*Snapshot, error) {
+	d, err := s.loadRows(ctx, userID, sc)
+	if err != nil {
+		return nil, err
+	}
+	var games []sqlc.Game
+	if sc.Group {
+		games, err = s.q.LibGroupGames(ctx, sc.GroupID)
+	} else {
+		games, err = s.q.LibPersonalGames(ctx, userID)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("library: games: %w", err)
+	}
+	byID := make(map[int64]sqlc.Game, len(games))
+	for _, g := range games {
+		byID[g.ID] = g
+	}
+
+	aggs := make(map[int64]*agg, len(games))
+	perMember := map[int64]map[int64]struct{}{}
+	for _, r := range d.rows {
+		a := aggs[r.game]
+		if a == nil {
+			a = newAgg()
+			aggs[r.game] = a
+		}
+		a.add(r, userID)
+		if !r.hidden {
+			if perMember[r.user] == nil {
+				perMember[r.user] = map[int64]struct{}{}
+			}
+			perMember[r.user][r.game] = struct{}{}
+		}
+	}
+
+	order := memberOrder(d.members)
+	cards := make([]Card, 0, len(aggs))
+	for id, a := range aggs {
+		g, ok := byID[id]
+		if !ok || !a.visible() {
+			continue // hidden by everyone who owns it, or the game vanished between queries
+		}
+		cards = append(cards, s.card(g, a, order))
+	}
+	slices.SortFunc(cards, func(x, y Card) int {
+		if c := strings.Compare(strings.ToLower(x.SortTitle), strings.ToLower(y.SortTitle)); c != 0 {
+			return c
+		}
+		return int(x.ID - y.ID)
+	})
+
+	sum := s.summary(sc, d, userID)
+	for i := range sum.Members {
+		sum.Members[i].GameCount = int64(len(perMember[sum.Members[i].UserID]))
+	}
+	sum.GameCount = int64(len(cards))
+	snap := &Snapshot{Summary: sum, Games: cards, GeneratedAt: s.now().UTC()}
+	snap.ETag, err = etag(snap)
+	return snap, err
+}
+
+func (s *Service) summary(sc Scope, d scopeData, _ int64) Summary {
+	sum := Summary{Scope: sc.String(), Kind: "personal", Name: d.name, Members: make([]Member, 0, len(d.members))}
+	if sc.Group {
+		sum.Kind = "group"
+		id := sc.GroupID
+		sum.GroupID = &id
+	}
+	for _, m := range d.members {
+		sum.Members = append(sum.Members, Member{UserID: m.ID, DisplayName: m.DisplayName, AvatarHue: m.AvatarHue})
+	}
+	return sum
+}
+
+func etag(snap *Snapshot) (string, error) {
+	h := sha256.New()
+	if err := json.NewEncoder(h).Encode(struct {
+		S Summary `json:"s"`
+		G []Card  `json:"g"`
+	}{snap.Summary, snap.Games}); err != nil {
+		return "", fmt.Errorf("library: etag: %w", err)
+	}
+	return hex.EncodeToString(h.Sum(nil)[:16]), nil
+}
+
+// Recent lists the latest plays in the scope, one per game, newest first.
+func (s *Service) Recent(ctx context.Context, userID int64, sc Scope) ([]RecentPlay, error) {
+	d, err := s.loadRows(ctx, userID, sc)
+	if err != nil {
+		return nil, err
+	}
+	type play struct {
+		game, user, at int64
+	}
+	best := map[int64]play{}
+	for _, r := range d.rows {
+		if r.hidden || !r.lastPlayed.Valid || r.lastPlayed.Int64 <= 0 {
+			continue
+		}
+		p, ok := best[r.game]
+		if !ok || r.lastPlayed.Int64 > p.at || (r.lastPlayed.Int64 == p.at && r.user < p.user) {
+			best[r.game] = play{r.game, r.user, r.lastPlayed.Int64}
+		}
+	}
+	plays := make([]play, 0, len(best))
+	for _, p := range best {
+		plays = append(plays, p)
+	}
+	slices.SortFunc(plays, func(a, b play) int {
+		if a.at != b.at {
+			return int(b.at - a.at)
+		}
+		return int(a.game - b.game)
+	})
+	if len(plays) > MaxRecent {
+		plays = plays[:MaxRecent]
+	}
+	out := make([]RecentPlay, 0, len(plays))
+	if len(plays) == 0 {
+		return out, nil
+	}
+	ids := make([]int64, len(plays))
+	for i, p := range plays {
+		ids[i] = p.game
+	}
+	games, err := s.q.LibGamesByIDs(ctx, ids)
+	if err != nil {
+		return nil, fmt.Errorf("library: recent games: %w", err)
+	}
+	byID := make(map[int64]sqlc.Game, len(games))
+	for _, g := range games {
+		byID[g.ID] = g
+	}
+	for _, p := range plays {
+		g, ok := byID[p.game]
+		if !ok {
+			continue
+		}
+		out = append(out, RecentPlay{GameID: g.ID, Title: g.Title, HeroURL: s.img(g.HeroUrl), UserID: p.user, LastPlayedAt: time.Unix(p.at, 0).UTC()})
+	}
+	return out, nil
+}
+
+// List returns the library switcher: the personal library first, then the
+// caller's groups in join order.
+func (s *Service) List(ctx context.Context, userID int64) ([]Summary, error) {
+	me, err := s.q.LibUserBrief(ctx, userID)
+	if err != nil {
+		return nil, fmt.Errorf("library: user: %w", err)
+	}
+	personal, err := s.q.LibPersonalGameCount(ctx, userID)
+	if err != nil {
+		return nil, fmt.Errorf("library: count: %w", err)
+	}
+	out := []Summary{{
+		Scope: "me", Kind: "personal", Members: []Member{{UserID: me.ID, DisplayName: me.DisplayName, AvatarHue: me.AvatarHue, GameCount: personal}},
+		GameCount: personal,
+	}}
+
+	groups, err := s.q.LibMyGroups(ctx, userID)
+	if err != nil {
+		return nil, fmt.Errorf("library: groups: %w", err)
+	}
+	if len(groups) == 0 {
+		return out, nil
+	}
+	members, err := s.q.LibMembersOfMyGroups(ctx, userID)
+	if err != nil {
+		return nil, fmt.Errorf("library: members: %w", err)
+	}
+	memberCounts, err := s.q.LibMemberGameCounts(ctx, userID)
+	if err != nil {
+		return nil, fmt.Errorf("library: member counts: %w", err)
+	}
+	groupCounts, err := s.q.LibGroupGameCounts(ctx, userID)
+	if err != nil {
+		return nil, fmt.Errorf("library: group counts: %w", err)
+	}
+	type key struct{ group, user int64 }
+	mc := make(map[key]int64, len(memberCounts))
+	for _, c := range memberCounts {
+		mc[key{c.GroupID, c.UserID}] = c.Games
+	}
+	gc := make(map[int64]int64, len(groupCounts))
+	for _, c := range groupCounts {
+		gc[c.GroupID] = c.Games
+	}
+	byGroup := map[int64][]Member{}
+	for _, m := range members {
+		byGroup[m.GroupID] = append(byGroup[m.GroupID], Member{
+			UserID: m.UserID, DisplayName: m.DisplayName, AvatarHue: m.AvatarHue, GameCount: mc[key{m.GroupID, m.UserID}],
+		})
+	}
+	for _, g := range groups {
+		id := g.ID
+		ms := byGroup[id]
+		if ms == nil {
+			ms = []Member{}
+		}
+		out = append(out, Summary{Scope: Scope{Group: true, GroupID: id}.String(), Kind: "group", GroupID: &id, Name: g.Name, Members: ms, GameCount: gc[id]})
+	}
+	return out, nil
+}
+
+// Game returns one game as seen from a scope.
+func (s *Service) Game(ctx context.Context, userID int64, sc Scope, gameID int64) (*Detail, error) {
+	d, err := s.loadScopeMeta(ctx, userID, sc)
+	if err != nil {
+		return nil, err
+	}
+	g, err := s.q.LibGetGame(ctx, gameID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, fmt.Errorf("library: game: %w", err)
+	}
+
+	var rows []ownRow
+	if sc.Group {
+		es, err := s.q.LibGroupEntries(ctx, sqlc.LibGroupEntriesParams{GroupID: sc.GroupID, GameID: sql.NullInt64{Int64: gameID, Valid: true}})
+		if err != nil {
+			return nil, fmt.Errorf("library: entries: %w", err)
+		}
+		for _, e := range es {
+			rows = append(rows, ownRow{game: gameID, user: e.UserID, store: e.Store, playtime: e.PlaytimeMinutes, lastPlayed: e.LastPlayedAt,
+				hidden: e.Hidden != 0, accountName: e.AccountName, launchRef: e.LaunchRef.String, storeURL: e.StoreUrl.String})
+		}
+	} else {
+		es, err := s.q.LibPersonalEntries(ctx, sqlc.LibPersonalEntriesParams{UserID: userID, GameID: sql.NullInt64{Int64: gameID, Valid: true}})
+		if err != nil {
+			return nil, fmt.Errorf("library: entries: %w", err)
+		}
+		for _, e := range es {
+			rows = append(rows, ownRow{game: gameID, user: e.UserID, store: e.Store, playtime: e.PlaytimeMinutes, lastPlayed: e.LastPlayedAt,
+				accountName: e.AccountName, launchRef: e.LaunchRef.String, storeURL: e.StoreUrl.String})
+		}
+	}
+
+	a := newAgg()
+	for _, r := range rows {
+		a.add(r, userID)
+	}
+	if !a.visible() {
+		return nil, ErrNotFound
+	}
+	order := memberOrder(d.members)
+	card := s.card(g, a, order)
+	det := &Detail{
+		ID: card.ID, Title: card.Title, SortTitle: card.SortTitle, CoverURL: card.CoverURL, HeroURL: card.HeroURL,
+		Mine: card.Mine, MyStores: card.MyStores, PlaytimeMinutes: card.PlaytimeMinutes, LastPlayedAt: card.LastPlayedAt,
+		Genres: card.Genres, ReleaseYear: card.ReleaseYear,
+		StoreLinks: []StoreLink{}, Owners: []DetailOwner{},
+	}
+	if g.Summary.Valid {
+		det.Summary = &g.Summary.String
+	}
+	if g.ReleaseDate.Valid {
+		det.ReleaseDate = &g.ReleaseDate.String
+	}
+
+	info := map[int64]sqlc.LibGroupMembersRow{}
+	for _, m := range d.members {
+		info[m.ID] = m
+	}
+	entries := map[int64][]OwnerEntry{}
+	linkByStore := map[string]string{}
+	for _, r := range rows {
+		if r.hidden {
+			continue
+		}
+		e := OwnerEntry{Store: r.store}
+		if r.playtime.Valid {
+			p := r.playtime.Int64
+			e.PlaytimeMinutes = &p
+		}
+		if r.lastPlayed.Valid && r.lastPlayed.Int64 > 0 {
+			t := time.Unix(r.lastPlayed.Int64, 0).UTC()
+			e.LastPlayedAt = &t
+		}
+		if r.user == userID {
+			name := r.accountName
+			e.AccountName = &name
+			if lu := safeLaunchURL(r.launchRef); lu != "" {
+				e.LaunchURL = &lu
+			}
+		}
+		entries[r.user] = append(entries[r.user], e)
+		if _, ok := linkByStore[r.store]; !ok {
+			if u := safeHTTPS(r.storeURL); u != "" {
+				linkByStore[r.store] = u
+			}
+		}
+	}
+	for _, co := range card.Owners {
+		m := info[co.UserID]
+		det.Owners = append(det.Owners, DetailOwner{UserID: co.UserID, DisplayName: m.DisplayName, AvatarHue: m.AvatarHue, Entries: entries[co.UserID]})
+	}
+	for _, st := range stores.All {
+		if u, ok := linkByStore[string(st)]; ok {
+			det.StoreLinks = append(det.StoreLinks, StoreLink{Store: string(st), URL: u})
+		}
+	}
+	n, err := s.q.LibIsHidden(ctx, sqlc.LibIsHiddenParams{UserID: userID, GameID: gameID})
+	if err != nil {
+		return nil, fmt.Errorf("library: hidden: %w", err)
+	}
+	det.HiddenByMe = n > 0
+	return det, nil
+}
+
+// loadScopeMeta checks membership and loads the member list without rows.
+func (s *Service) loadScopeMeta(ctx context.Context, userID int64, sc Scope) (scopeData, error) {
+	var d scopeData
+	if !sc.Group {
+		me, err := s.q.LibUserBrief(ctx, userID)
+		if err != nil {
+			return d, fmt.Errorf("library: user: %w", err)
+		}
+		d.members = []sqlc.LibGroupMembersRow{{ID: me.ID, DisplayName: me.DisplayName, AvatarHue: me.AvatarHue}}
+		return d, nil
+	}
+	g, err := s.q.LibGroupName(ctx, sqlc.LibGroupNameParams{ID: sc.GroupID, UserID: userID})
+	if errors.Is(err, sql.ErrNoRows) {
+		return d, ErrNotFound
+	}
+	if err != nil {
+		return d, fmt.Errorf("library: group: %w", err)
+	}
+	d.name = g.Name
+	if d.members, err = s.q.LibGroupMembers(ctx, sc.GroupID); err != nil {
+		return d, fmt.Errorf("library: members: %w", err)
+	}
+	return d, nil
+}
+
+// launchSchemes are the URI schemes store launchers register. Anything else
+// stored in launch_ref is not offered as a link.
+var launchSchemes = map[string]bool{
+	"steam": true, "goggalaxy": true, "com.epicgames.launcher": true, "amazongames": true,
+}
+
+func safeLaunchURL(ref string) string {
+	u, err := url.Parse(strings.TrimSpace(ref))
+	if err != nil || !launchSchemes[strings.ToLower(u.Scheme)] || len(ref) > 2048 {
+		return ""
+	}
+	return strings.TrimSpace(ref)
+}
+
+func safeHTTPS(ref string) string {
+	u, err := url.Parse(strings.TrimSpace(ref))
+	if err != nil || u.Scheme != "https" || u.Host == "" || len(ref) > 2048 {
+		return ""
+	}
+	return strings.TrimSpace(ref)
+}
+
+// Hide removes the caller from the owners of the game in group views. The
+// caller must own the game.
+func (s *Service) Hide(ctx context.Context, userID, gameID int64) error {
+	n, err := s.q.LibOwnsGame(ctx, sqlc.LibOwnsGameParams{UserID: userID, GameID: sql.NullInt64{Int64: gameID, Valid: true}})
+	if err != nil {
+		return fmt.Errorf("library: owns: %w", err)
+	}
+	if n == 0 {
+		return ErrNotFound
+	}
+	if err := s.q.LibHideGame(ctx, sqlc.LibHideGameParams{UserID: userID, GameID: gameID, CreatedAt: s.now().Unix()}); err != nil {
+		return fmt.Errorf("library: hide: %w", err)
+	}
+	return nil
+}
+
+// Unhide reverses Hide. It is idempotent.
+func (s *Service) Unhide(ctx context.Context, userID, gameID int64) error {
+	if err := s.q.LibUnhideGame(ctx, sqlc.LibUnhideGameParams{UserID: userID, GameID: gameID}); err != nil {
+		return fmt.Errorf("library: unhide: %w", err)
+	}
+	return nil
+}
