@@ -24,7 +24,7 @@ Run from the repository root. Go 1.27 (auto-fetched via the `toolchain` line), N
 - `make build`: `npm ci && npm run build` in `web/`, then a static `bin/ggl` with the SPA embedded.
 - `make run`: backend on `:8080`, data in `./data`; needs `GGL_MASTER_KEY` (`openssl rand -base64 32`).
 - `make web-dev`: Vite dev server proxying `/api`, `/img`, `/healthz` to `127.0.0.1:8080` (run `make run` alongside).
-- `docker build -t ggl:dev .`: full image build (not on the `tritron` live server).
+- `docker build -t ggl:dev .`: full image build (never on a production host: deployments only pull published images).
 
 ## Friction log
 
