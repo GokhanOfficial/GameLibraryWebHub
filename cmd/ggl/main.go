@@ -22,7 +22,11 @@ import (
 	"github.com/GokhanOfficial/GeekGameLibrary/internal/config"
 	"github.com/GokhanOfficial/GeekGameLibrary/internal/crypto"
 	"github.com/GokhanOfficial/GeekGameLibrary/internal/db"
+	"github.com/GokhanOfficial/GeekGameLibrary/internal/groups"
 	"github.com/GokhanOfficial/GeekGameLibrary/internal/httpapi"
+	"github.com/GokhanOfficial/GeekGameLibrary/internal/invites"
+	"github.com/GokhanOfficial/GeekGameLibrary/internal/settings"
+	"github.com/GokhanOfficial/GeekGameLibrary/internal/users"
 	"github.com/GokhanOfficial/GeekGameLibrary/web"
 )
 
@@ -89,14 +93,14 @@ func serve(getenv func(string) string, stderr io.Writer) int {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	if err := runServer(ctx, cfg, log); err != nil {
+	if err := runServer(ctx, cfg, getenv, log); err != nil {
 		log.Error("fatal", "err", err)
 		return 1
 	}
 	return 0
 }
 
-func runServer(ctx context.Context, cfg config.Config, log *slog.Logger) error {
+func runServer(ctx context.Context, cfg config.Config, getenv func(string) string, log *slog.Logger) error {
 	conn, err := db.Open(ctx, cfg.DataDir)
 	if err != nil {
 		return err
@@ -125,14 +129,25 @@ func runServer(ctx context.Context, cfg config.Config, log *slog.Logger) error {
 		sessionOpts.TrustedOrigins = []string{u.Scheme + "://" + u.Host}
 	}
 
+	authSvc := auth.NewService(auth.ServiceDeps{DB: conn, Hasher: hasher, Limiter: limiter, Log: log})
+	settingsSvc, err := settings.New(conn, getenv, nil)
+	if err != nil {
+		return fmt.Errorf("configuration error: %w", err)
+	}
+
 	handler := httpapi.NewHandler(httpapi.Deps{
 		DB:       conn,
 		Log:      log,
 		Dist:     web.Dist(),
 		BaseURL:  cfg.BaseURL,
-		Auth:     auth.NewService(auth.ServiceDeps{DB: conn, Hasher: hasher, Limiter: limiter, Log: log}),
+		Auth:     authSvc,
 		Sessions: auth.NewSessions(conn, keys.CSRF, sessionOpts),
 		ClientIP: auth.NewClientIP(cfg.TrustedProxies),
+		Groups:   groups.New(conn, nil),
+		// Invalid invite attempts share the login limiter's per-IP budget.
+		Invites:  invites.New(invites.Deps{DB: conn, Auth: authSvc, Limiter: limiter, BaseURL: cfg.BaseURL}),
+		Users:    users.New(conn, nil),
+		Settings: settingsSvc,
 	})
 	srv := httpapi.NewServer(cfg.Listen, handler, log)
 

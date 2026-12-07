@@ -134,36 +134,71 @@ type LinkStart = {
 
 ## Groups and invites
 
+Responses are objects with a named envelope (`{"groups": [...]}`, `{"group": {...}}`, `{"invites": [...]}`, `{"users": [...]}`), like `/auth/sessions`. Non-members get `404 not_found` for every group resource; members who are not the owner get `403 forbidden` for owner actions.
+
 | Method | Path | Notes |
 |---|---|---|
-| GET | `/groups` | my groups with my role |
-| POST | `/groups` | `{name}`; creator becomes owner |
-| GET | `/groups/{id}` | members with roles |
-| PATCH | `/groups/{id}` | owner: `{name}` |
-| DELETE | `/groups/{id}` | owner only |
-| POST | `/groups/{id}/members` | owner: `{username}` adds an existing user |
-| DELETE | `/groups/{id}/members/{userId}` | owner removes, or a member leaves (own id); the owner must transfer first |
-| POST | `/groups/{id}/owner` | owner: `{userId}` transfers ownership |
-| GET | `/groups/{id}/invites` | owner |
-| POST | `/groups/{id}/invites` | owner: `{maxUses, expiresInHours}` returns `{url}` once |
-| DELETE | `/groups/{id}/invites/{inviteId}` | owner |
-| GET | `/invites/{token}` | public: `{kind, groupName, valid}` |
-| POST | `/invites/{token}/accept` | signed in: join the invite's group |
-| POST | `/invites/{token}/signup` | `{username, displayName, password}`; creates the account, joins the group for group invites, signs in |
+| GET | `/groups` | `{groups: Group[]}`, join order, each with my role and `memberCount` |
+| POST | `/groups` | `{name}` (1 to 64 chars); creator becomes owner; 201 `{group}` |
+| GET | `/groups/{id}` | `{group}` with `members`; members only |
+| PATCH | `/groups/{id}` | owner: `{name}`; returns `{group}` |
+| DELETE | `/groups/{id}` | owner only; 204 |
+| POST | `/groups/{id}/members` | owner: `{username}` adds an existing, enabled user; 201 `{group}`; `user_not_found` 404, `already_member` 409 |
+| DELETE | `/groups/{id}/members/{userId}` | owner removes, or any member leaves (own id); the owner gets `owner_must_transfer` 409 unless alone, in which case the group is deleted; 204 |
+| POST | `/groups/{id}/owner` | owner: `{userId}` transfers ownership to a member; the old owner stays a member; returns `{group}`; `member_not_found` 404, `already_owner` 409 |
+| GET | `/groups/{id}/invites` | owner: `{invites: Invite[]}` (never tokens) |
+| POST | `/groups/{id}/invites` | owner: `{maxUses (1-50), expiresInHours (1-720)}`; 201 `{url, invite}`; the URL is shown once |
+| DELETE | `/groups/{id}/invites/{inviteId}` | owner; idempotent; 204 |
+| GET | `/invites/{token}` | public: `{kind, groupName, valid}`; every invalid link is `{null, null, false}` |
+| POST | `/invites/{token}/accept` | signed in: join the invite's group, 200 `{group: {id, name}}`; instance invites give `instance_invite` 409 |
+| POST | `/invites/{token}/signup` | `{username, displayName, password}`; creates the account (`invitedBy` recorded), joins the group for group invites, signs in; 201 `{user, csrfToken}` |
 
-A user's first joined group becomes their `defaultGroupId` when it is null.
+```ts
+type Group = {
+  id: number; name: string; role: "owner" | "member";   // my role
+  memberCount: number; createdAt: string; joinedAt: string;
+  members?: { userId: number; displayName: string; avatarHue: number;
+              role: "owner" | "member"; joinedAt: string }[];  // GET/POST/PATCH single group
+};
+type Invite = {
+  id: number; status: "active" | "expired" | "revoked" | "used";
+  maxUses: number; useCount: number; expiresAt: string;
+  revokedAt: string | null; createdAt: string; createdBy: string;
+};
+```
+
+Invite URLs are `GGL_BASE_URL` + `/invite/<token>` (the path alone when no base URL is configured). A dead link (unknown, expired, revoked, used up) is `404 invite_invalid` on accept and signup. Failed attempts count against the per-IP budget shared with login (`429 rate_limited`).
+
+Default group (D4): a user's first joined group becomes `defaultGroupId` when it is null. When they leave, are removed from, or lose (group deleted) their default group, it moves to their earliest-joined remaining group, or null. `PATCH /me` accepts `defaultGroupId` (a group I belong to, or null); anything else is `400 default_group_invalid`.
 
 ## Admin
 
+All admin routes need the admin role (`403 forbidden` otherwise).
+
 | Method | Path | Notes |
 |---|---|---|
-| GET | `/admin/users` | |
-| PATCH | `/admin/users/{id}` | `{role?, disabled?}`; cannot demote or disable the last admin |
-| DELETE | `/admin/users/{id}` | |
-| GET / POST | `/admin/invites` | instance invites; POST returns `{url}` once |
-| DELETE | `/admin/invites/{id}` | |
-| GET | `/admin/settings` | `{key: {value, locked, source}}` |
-| PATCH | `/admin/settings` | unlocked keys only |
+| GET | `/admin/users` | `{users: AdminUser[]}` |
+| PATCH | `/admin/users/{id}` | `{role?, disabled?}`; `last_admin` 409 for the last enabled admin (demote or disable), `cannot_disable_self` 409; disabling revokes the user's sessions |
+| DELETE | `/admin/users/{id}` | 204; `cannot_delete_self` / `last_admin` 409; groups they own pass to the longest-standing other member, or are deleted when nobody else is in them |
+| GET / POST | `/admin/invites` | instance invites (`{invites}`); POST `{maxUses, expiresInHours}` returns 201 `{url, invite}` once |
+| DELETE | `/admin/invites/{id}` | 204 |
+| GET | `/admin/settings` | `{[key]: {value, locked, source}}`; `source` is `env`, `db` or `default` |
+| PATCH | `/admin/settings` | `{[key]: value \| null}`; null resets to the default; unknown key `unknown_setting` 400, invalid value `setting_invalid` 400, env-set or env-only key `setting_locked` 409; all-or-nothing |
+
+```ts
+type AdminUser = {
+  id: number; username: string; displayName: string; role: "admin" | "user";
+  avatarHue: number; invitedBy: number | null; createdAt: string;
+  disabled: boolean; disabledAt: string | null; groupCount: number;
+};
+```
+
+Settings keys: `sync.interval` (duration string such as `"12h"`, 15m to 720h, editable, env `GGL_SYNC_INTERVAL`), `igdb.client_id` (env only), `steam.api_key` and `igdb.client_secret` (secrets, env only; value is `{"set": boolean}`, never the secret). Env-only keys are always `locked`.
+
+Sync and catalog routes:
+
+| Method | Path | Notes |
+|---|---|---|
 | GET | `/admin/sync` | accounts with status, for the sync overview |
 | POST | `/admin/games/merge` | `{targetId, sourceIds}`; locks the moved products |
 | POST | `/admin/products/{id}/split` | moves a product to a new canonical game and locks it |

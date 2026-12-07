@@ -303,6 +303,10 @@ type ProfileUpdate struct {
 	Locale      *string
 	Theme       *string
 	AvatarHue   *int64
+	// DefaultGroupSet with a nil DefaultGroupID clears the default group;
+	// otherwise the user must be a member of that group.
+	DefaultGroupSet bool
+	DefaultGroupID  *int64
 }
 
 // UpdateProfile applies a partial profile update and returns the new user.
@@ -353,12 +357,35 @@ func (s *Service) UpdateProfile(ctx context.Context, userID int64, up ProfileUpd
 		if err := q.UpdateUserProfile(ctx, p); err != nil {
 			return fmt.Errorf("auth: update profile: %w", err)
 		}
+		if up.DefaultGroupSet {
+			return setDefaultGroup(ctx, q, u.ID, up.DefaultGroupID)
+		}
 		return nil
 	})
 	if err != nil {
 		return sqlc.User{}, err
 	}
 	return s.User(ctx, userID)
+}
+
+// setDefaultGroup validates membership and stores the user's default group.
+// A missing group and a group the user is not in are indistinguishable.
+func setDefaultGroup(ctx context.Context, q *sqlc.Queries, userID int64, groupID *int64) error {
+	var v sql.NullInt64
+	if groupID != nil {
+		_, err := q.GetMembership(ctx, sqlc.GetMembershipParams{GroupID: *groupID, UserID: userID})
+		if errors.Is(err, sql.ErrNoRows) {
+			return &ValidationError{"defaultGroupId", "default_group_invalid", "Choose a group you belong to."}
+		}
+		if err != nil {
+			return fmt.Errorf("auth: check membership: %w", err)
+		}
+		v = sql.NullInt64{Int64: *groupID, Valid: true}
+	}
+	if err := q.SetUserDefaultGroup(ctx, sqlc.SetUserDefaultGroupParams{DefaultGroupID: v, ID: userID}); err != nil {
+		return fmt.Errorf("auth: set default group: %w", err)
+	}
+	return nil
 }
 
 // inTx runs fn in a write transaction (the driver begins IMMEDIATE).

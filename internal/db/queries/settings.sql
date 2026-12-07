@@ -7,3 +7,9 @@ VALUES (?, ?, ?)
 ON CONFLICT (key) DO UPDATE SET
     value = excluded.value,
     updated_at = excluded.updated_at;
+
+-- name: ListSettings :many
+SELECT key, value FROM settings ORDER BY key;
+
+-- name: DeleteSetting :exec
+DELETE FROM settings WHERE key = ?;

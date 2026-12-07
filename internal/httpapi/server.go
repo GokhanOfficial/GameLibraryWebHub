@@ -13,6 +13,10 @@ import (
 	"time"
 
 	"github.com/GokhanOfficial/GeekGameLibrary/internal/auth"
+	"github.com/GokhanOfficial/GeekGameLibrary/internal/groups"
+	"github.com/GokhanOfficial/GeekGameLibrary/internal/invites"
+	"github.com/GokhanOfficial/GeekGameLibrary/internal/settings"
+	"github.com/GokhanOfficial/GeekGameLibrary/internal/users"
 )
 
 // Deps are the collaborators the HTTP layer needs.
@@ -25,6 +29,11 @@ type Deps struct {
 	Auth     *auth.Service
 	Sessions *auth.Sessions
 	ClientIP *auth.ClientIP
+
+	Groups   *groups.Service
+	Invites  *invites.Service
+	Users    *users.Service
+	Settings *settings.Service
 }
 
 // NewHandler builds the full HTTP handler tree.
@@ -37,7 +46,11 @@ func NewHandler(d Deps) http.Handler {
 	// API routes get session loading, CSRF and origin checks, and no-store.
 	api := http.NewServeMux()
 	api.HandleFunc("/api/v1/", apiNotFound)
-	(&authAPI{svc: d.Auth, sessions: d.Sessions, clientIP: d.ClientIP, secure: hsts, log: d.Log}).register(api)
+	authH := &authAPI{svc: d.Auth, sessions: d.Sessions, clientIP: d.ClientIP, secure: hsts, log: d.Log}
+	authH.register(api)
+	(&groupsAPI{groups: d.Groups, invites: d.Invites, log: d.Log}).register(api)
+	(&invitesAPI{svc: d.Invites, auth: authH, log: d.Log}).register(api)
+	(&adminAPI{users: d.Users, invites: d.Invites, settings: d.Settings, log: d.Log}).register(api)
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", healthz(d.DB))

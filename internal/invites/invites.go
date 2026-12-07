@@ -1,0 +1,482 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+// Package invites implements instance and group invite links (D8). A link
+// carries a random 32-byte token; only its SHA-256 is stored, and the URL is
+// returned exactly once, at creation. Consuming an invite is a guarded UPDATE
+// inside the same transaction as the membership or user insert, so concurrent
+// uses can never exceed max_uses and a failed insert never spends a use.
+package invites
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"database/sql"
+	"encoding/base64"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/GokhanOfficial/GeekGameLibrary/internal/apierr"
+	"github.com/GokhanOfficial/GeekGameLibrary/internal/auth"
+	"github.com/GokhanOfficial/GeekGameLibrary/internal/db/sqlc"
+	"github.com/GokhanOfficial/GeekGameLibrary/internal/groups"
+)
+
+// Invite kinds.
+const (
+	KindInstance = "instance"
+	KindGroup    = "group"
+)
+
+// Invite statuses as listed to owners and admins.
+const (
+	StatusActive  = "active"
+	StatusExpired = "expired"
+	StatusRevoked = "revoked"
+	StatusUsed    = "used"
+)
+
+// Creation limits.
+const (
+	MaxUsesLimit        = 50
+	MaxExpiryHoursLimit = 720
+	tokenBytes          = 32
+	tokenLen            = 43 // unpadded base64url of 32 bytes
+)
+
+// Deps are the collaborators of Service.
+type Deps struct {
+	DB      *sql.DB
+	Auth    *auth.Service
+	Limiter *auth.LoginLimiter // invalid-invite attempts count as failures per client IP
+	BaseURL string             // public URL; links are relative paths when empty
+	Now     func() time.Time
+}
+
+// Service implements invite operations.
+type Service struct {
+	db      *sql.DB
+	q       *sqlc.Queries
+	auth    *auth.Service
+	limiter *auth.LoginLimiter
+	baseURL string
+	now     func() time.Time
+}
+
+// New returns a Service.
+func New(d Deps) *Service {
+	if d.Now == nil {
+		d.Now = time.Now
+	}
+	return &Service{
+		db: d.DB, q: sqlc.New(d.DB), auth: d.Auth, limiter: d.Limiter,
+		baseURL: strings.TrimRight(d.BaseURL, "/"), now: d.Now,
+	}
+}
+
+// CreateInput is the creation request.
+type CreateInput struct {
+	MaxUses        int
+	ExpiresInHours int
+}
+
+// Invite is an invite as listed. It never contains the token.
+type Invite struct {
+	ID        int64
+	Status    string
+	MaxUses   int64
+	UseCount  int64
+	ExpiresAt time.Time
+	RevokedAt *time.Time
+	CreatedAt time.Time
+	CreatedBy string // creator's display name; empty when the creator was deleted
+}
+
+// Created is a new invite plus its one-time URL.
+type Created struct {
+	Invite Invite
+	URL    string
+}
+
+func validate(in CreateInput) error {
+	if in.MaxUses < 1 || in.MaxUses > MaxUsesLimit {
+		return &auth.ValidationError{Field: "maxUses", Code: "invite_max_uses_invalid", Message: "Max uses must be between 1 and 50."}
+	}
+	if in.ExpiresInHours < 1 || in.ExpiresInHours > MaxExpiryHoursLimit {
+		return &auth.ValidationError{Field: "expiresInHours", Code: "invite_expiry_invalid", Message: "Expiry must be between 1 and 720 hours."}
+	}
+	return nil
+}
+
+func hashToken(token string) []byte {
+	sum := sha256.Sum256([]byte(token))
+	return sum[:]
+}
+
+func newToken() (string, error) {
+	raw := make([]byte, tokenBytes)
+	if _, err := rand.Read(raw); err != nil {
+		return "", fmt.Errorf("invites: token: %w", err)
+	}
+	return base64.RawURLEncoding.EncodeToString(raw), nil
+}
+
+func (s *Service) url(token string) string { return s.baseURL + "/invite/" + token }
+
+// CreateGroupInvite creates an invite to the group (owner only).
+func (s *Service) CreateGroupInvite(ctx context.Context, actorID, groupID int64, in CreateInput) (Created, error) {
+	if err := validate(in); err != nil {
+		return Created{}, err
+	}
+	return s.create(ctx, actorID, in, KindGroup, sql.NullInt64{Int64: groupID, Valid: true}, func(q *sqlc.Queries) error {
+		return requireGroupOwner(ctx, q, actorID, groupID)
+	})
+}
+
+// CreateInstanceInvite creates an instance sign-up invite. The caller must
+// already be authorized as an admin.
+func (s *Service) CreateInstanceInvite(ctx context.Context, actorID int64, in CreateInput) (Created, error) {
+	if err := validate(in); err != nil {
+		return Created{}, err
+	}
+	return s.create(ctx, actorID, in, KindInstance, sql.NullInt64{}, nil)
+}
+
+func (s *Service) create(ctx context.Context, actorID int64, in CreateInput, kind string, groupID sql.NullInt64, check func(*sqlc.Queries) error) (Created, error) {
+	token, err := newToken()
+	if err != nil {
+		return Created{}, err
+	}
+	now := s.now()
+	expires := now.Add(time.Duration(in.ExpiresInHours) * time.Hour)
+	var (
+		id      int64
+		creator string
+	)
+	err = s.inTx(ctx, func(q *sqlc.Queries) error {
+		if check != nil {
+			if err := check(q); err != nil {
+				return err
+			}
+		}
+		var err error
+		id, err = q.CreateInvite(ctx, sqlc.CreateInviteParams{
+			TokenHash: hashToken(token), Kind: kind, GroupID: groupID,
+			CreatedBy: sql.NullInt64{Int64: actorID, Valid: true},
+			MaxUses:   int64(in.MaxUses), ExpiresAt: expires.Unix(), CreatedAt: now.Unix(),
+		})
+		if err != nil {
+			return fmt.Errorf("invites: create: %w", err)
+		}
+		u, err := q.GetUserByID(ctx, actorID)
+		if err != nil {
+			return fmt.Errorf("invites: load creator: %w", err)
+		}
+		creator = u.DisplayName
+		return nil
+	})
+	if err != nil {
+		return Created{}, err
+	}
+	return Created{
+		Invite: Invite{
+			ID: id, Status: StatusActive, MaxUses: int64(in.MaxUses),
+			ExpiresAt: time.Unix(expires.Unix(), 0).UTC(), CreatedAt: time.Unix(now.Unix(), 0).UTC(),
+			CreatedBy: creator,
+		},
+		URL: s.url(token),
+	}, nil
+}
+
+func requireGroupOwner(ctx context.Context, q *sqlc.Queries, userID, groupID int64) error {
+	mem, err := q.GetMembership(ctx, sqlc.GetMembershipParams{GroupID: groupID, UserID: userID})
+	if errors.Is(err, sql.ErrNoRows) {
+		return apierr.ErrNotFound()
+	}
+	if err != nil {
+		return fmt.Errorf("invites: membership: %w", err)
+	}
+	if mem.Role != groups.RoleOwner {
+		return apierr.Forbidden("forbidden", "Only the group owner can do this.")
+	}
+	return nil
+}
+
+// ListGroupInvites lists a group's invites, newest first (owner only).
+func (s *Service) ListGroupInvites(ctx context.Context, actorID, groupID int64) ([]Invite, error) {
+	if err := requireGroupOwner(ctx, s.q, actorID, groupID); err != nil {
+		return nil, err
+	}
+	rows, err := s.q.ListGroupInvites(ctx, sql.NullInt64{Int64: groupID, Valid: true})
+	if err != nil {
+		return nil, fmt.Errorf("invites: list: %w", err)
+	}
+	out := make([]Invite, 0, len(rows))
+	now := s.now().Unix()
+	for _, r := range rows {
+		out = append(out, toInvite(now, r.ID, r.MaxUses, r.UseCount, r.ExpiresAt, r.RevokedAt, r.CreatedAt, r.CreatorName))
+	}
+	return out, nil
+}
+
+// ListInstanceInvites lists instance invites, newest first.
+func (s *Service) ListInstanceInvites(ctx context.Context) ([]Invite, error) {
+	rows, err := s.q.ListInstanceInvites(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("invites: list: %w", err)
+	}
+	out := make([]Invite, 0, len(rows))
+	now := s.now().Unix()
+	for _, r := range rows {
+		out = append(out, toInvite(now, r.ID, r.MaxUses, r.UseCount, r.ExpiresAt, r.RevokedAt, r.CreatedAt, r.CreatorName))
+	}
+	return out, nil
+}
+
+func toInvite(now, id, maxUses, useCount, expiresAt int64, revokedAt sql.NullInt64, createdAt int64, creator sql.NullString) Invite {
+	inv := Invite{
+		ID: id, MaxUses: maxUses, UseCount: useCount,
+		ExpiresAt: time.Unix(expiresAt, 0).UTC(), CreatedAt: time.Unix(createdAt, 0).UTC(),
+		CreatedBy: creator.String,
+	}
+	switch {
+	case revokedAt.Valid:
+		t := time.Unix(revokedAt.Int64, 0).UTC()
+		inv.RevokedAt = &t
+		inv.Status = StatusRevoked
+	case useCount >= maxUses:
+		inv.Status = StatusUsed
+	case expiresAt <= now:
+		inv.Status = StatusExpired
+	default:
+		inv.Status = StatusActive
+	}
+	return inv
+}
+
+// RevokeGroupInvite revokes one of the group's invites (owner only). Revoking
+// twice is fine.
+func (s *Service) RevokeGroupInvite(ctx context.Context, actorID, groupID, inviteID int64) error {
+	return s.inTx(ctx, func(q *sqlc.Queries) error {
+		if err := requireGroupOwner(ctx, q, actorID, groupID); err != nil {
+			return err
+		}
+		n, err := q.RevokeGroupInvite(ctx, sqlc.RevokeGroupInviteParams{
+			RevokedAt: sql.NullInt64{Int64: s.now().Unix(), Valid: true}, ID: inviteID,
+			GroupID: sql.NullInt64{Int64: groupID, Valid: true},
+		})
+		if err != nil {
+			return fmt.Errorf("invites: revoke: %w", err)
+		}
+		if n == 0 {
+			return apierr.ErrNotFound()
+		}
+		return nil
+	})
+}
+
+// RevokeInstanceInvite revokes an instance invite.
+func (s *Service) RevokeInstanceInvite(ctx context.Context, inviteID int64) error {
+	n, err := s.q.RevokeInstanceInvite(ctx, sqlc.RevokeInstanceInviteParams{
+		RevokedAt: sql.NullInt64{Int64: s.now().Unix(), Valid: true}, ID: inviteID,
+	})
+	if err != nil {
+		return fmt.Errorf("invites: revoke: %w", err)
+	}
+	if n == 0 {
+		return apierr.ErrNotFound()
+	}
+	return nil
+}
+
+// Preview is the public view of an invite link. An invalid link (unknown,
+// malformed, expired, revoked or used up) is the zero value: it reveals
+// nothing about why.
+type Preview struct {
+	Kind      string
+	GroupName string
+	Valid     bool
+}
+
+// Preview describes a link without consuming it.
+func (s *Service) Preview(ctx context.Context, token string) (Preview, error) {
+	row, ok, err := s.find(ctx, s.q, token)
+	if err != nil {
+		return Preview{}, err
+	}
+	if !ok || !row.valid(s.now()) {
+		return Preview{}, nil
+	}
+	return Preview{Kind: row.Kind, GroupName: row.GroupName.String, Valid: true}, nil
+}
+
+type inviteRow sqlc.GetInviteByTokenHashRow
+
+func (r inviteRow) valid(now time.Time) bool {
+	return !r.RevokedAt.Valid && r.UseCount < r.MaxUses && r.ExpiresAt > now.Unix()
+}
+
+func (s *Service) find(ctx context.Context, q *sqlc.Queries, token string) (inviteRow, bool, error) {
+	if len(token) != tokenLen {
+		return inviteRow{}, false, nil
+	}
+	row, err := q.GetInviteByTokenHash(ctx, hashToken(token))
+	if errors.Is(err, sql.ErrNoRows) {
+		return inviteRow{}, false, nil
+	}
+	if err != nil {
+		return inviteRow{}, false, fmt.Errorf("invites: lookup: %w", err)
+	}
+	return inviteRow(row), true, nil
+}
+
+func errInvalid() error {
+	return apierr.NotFound("invite_invalid", "This invite link is invalid or has expired.")
+}
+
+// consume spends one use inside tx. Zero rows means another request won the
+// race (or the invite lapsed): the link is invalid.
+func (s *Service) consume(ctx context.Context, q *sqlc.Queries, id int64) error {
+	n, err := q.ConsumeInvite(ctx, sqlc.ConsumeInviteParams{ID: id, ExpiresAt: s.now().Unix()})
+	if err != nil {
+		return fmt.Errorf("invites: consume: %w", err)
+	}
+	if n == 0 {
+		return errInvalid()
+	}
+	return nil
+}
+
+func (s *Service) allow(ip string) error {
+	if retry, ok := s.limiter.Allow(ip, ""); !ok {
+		return &auth.RateLimitedError{RetryAfter: retry}
+	}
+	return nil
+}
+
+// failed records an invalid-invite attempt against the client IP.
+func (s *Service) failed(ip string, err error) error {
+	if apierr.Is(err, "invite_invalid") {
+		s.limiter.Fail(ip, "")
+	}
+	return err
+}
+
+// Joined is the group a user joined through an invite.
+type Joined struct {
+	GroupID   int64
+	GroupName string
+}
+
+// Accept lets a signed-in user join the invite's group. Instance invites are
+// for new accounts only. Invalid-link attempts are rate-limited per client IP.
+func (s *Service) Accept(ctx context.Context, ip string, userID int64, token string) (Joined, error) {
+	if err := s.allow(ip); err != nil {
+		return Joined{}, err
+	}
+	var out Joined
+	err := s.inTx(ctx, func(q *sqlc.Queries) error {
+		row, ok, err := s.find(ctx, q, token)
+		if err != nil {
+			return err
+		}
+		if !ok || !row.valid(s.now()) {
+			return errInvalid()
+		}
+		if row.Kind != KindGroup {
+			return apierr.Conflict("instance_invite", "This invite creates new accounts; sign out to use it.")
+		}
+		if err := s.consume(ctx, q, row.ID); err != nil {
+			return err
+		}
+		if err := groups.Join(ctx, q, row.GroupID.Int64, userID, groups.RoleMember, s.now()); err != nil {
+			return err
+		}
+		out = Joined{GroupID: row.GroupID.Int64, GroupName: row.GroupName.String}
+		return nil
+	})
+	if err != nil {
+		return Joined{}, s.failed(ip, err)
+	}
+	return out, nil
+}
+
+// SignupInput is the account form submitted with an invite.
+type SignupInput struct {
+	Username    string
+	DisplayName string
+	Password    string
+}
+
+// Signup creates an account from an invite and, for group invites, joins the
+// group. Everything (use count, user, membership) commits or rolls back
+// together, so a taken username never spends a use. The invite is checked
+// before the password is hashed so invalid links cannot force hashing work.
+func (s *Service) Signup(ctx context.Context, ip, token string, in SignupInput) (sqlc.User, error) {
+	if err := s.allow(ip); err != nil {
+		return sqlc.User{}, err
+	}
+	pre, ok, err := s.find(ctx, s.q, token)
+	if err != nil {
+		return sqlc.User{}, err
+	}
+	if !ok || !pre.valid(s.now()) {
+		return sqlc.User{}, s.failed(ip, errInvalid())
+	}
+	nu := auth.NewUser{Username: in.Username, DisplayName: in.DisplayName, Password: in.Password, Role: auth.RoleUser}
+	if pre.CreatedBy.Valid {
+		nu.InvitedBy = &pre.CreatedBy.Int64
+	}
+	params, err := s.auth.PrepareUser(ctx, nu)
+	if err != nil {
+		return sqlc.User{}, err
+	}
+	var user sqlc.User
+	err = s.inTx(ctx, func(q *sqlc.Queries) error {
+		row, ok, err := s.find(ctx, q, token)
+		if err != nil {
+			return err
+		}
+		if !ok || !row.valid(s.now()) {
+			return errInvalid()
+		}
+		if err := s.consume(ctx, q, row.ID); err != nil {
+			return err
+		}
+		id, err := auth.InsertUser(ctx, q, params)
+		if err != nil {
+			return err
+		}
+		if row.Kind == KindGroup {
+			if err := groups.Join(ctx, q, row.GroupID.Int64, id, groups.RoleMember, s.now()); err != nil {
+				return err
+			}
+		}
+		user, err = q.GetUserByID(ctx, id)
+		if err != nil {
+			return fmt.Errorf("invites: load user: %w", err)
+		}
+		return nil
+	})
+	if err != nil {
+		return sqlc.User{}, s.failed(ip, err)
+	}
+	return user, nil
+}
+
+func (s *Service) inTx(ctx context.Context, fn func(q *sqlc.Queries) error) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("invites: begin: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	if err := fn(s.q.WithTx(tx)); err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("invites: commit: %w", err)
+	}
+	return nil
+}

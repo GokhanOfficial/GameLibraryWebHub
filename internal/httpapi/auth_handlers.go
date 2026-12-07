@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
-	"math"
 	"net/http"
 	"strconv"
 	"time"
@@ -214,6 +213,8 @@ func (a *authAPI) patchMe(w http.ResponseWriter, r *http.Request) {
 		Locale      json.RawMessage `json:"locale"` // absent, null or a string
 		Theme       *string         `json:"theme"`
 		AvatarHue   *int64          `json:"avatarHue"`
+		// DefaultGroupID: absent, null (clear) or a group id I belong to.
+		DefaultGroupID json.RawMessage `json:"defaultGroupId"`
 	}
 	if !decode(w, r, &in) {
 		return
@@ -230,6 +231,17 @@ func (a *authAPI) patchMe(w http.ResponseWriter, r *http.Request) {
 			up.Locale = &loc
 		}
 	}
+	if in.DefaultGroupID != nil {
+		up.DefaultGroupSet = true
+		if string(in.DefaultGroupID) != "null" {
+			var gid int64
+			if err := json.Unmarshal(in.DefaultGroupID, &gid); err != nil {
+				WriteError(w, http.StatusBadRequest, "default_group_invalid", "Choose a group you belong to.")
+				return
+			}
+			up.DefaultGroupID = &gid
+		}
+	}
 	p, _ := auth.PrincipalFrom(r.Context())
 	u, err := a.svc.UpdateProfile(r.Context(), p.UserID, up)
 	if err != nil {
@@ -239,29 +251,6 @@ func (a *authAPI) patchMe(w http.ResponseWriter, r *http.Request) {
 	WriteJSON(w, http.StatusOK, map[string]any{"user": toUserJSON(u)})
 }
 
-// fail maps service errors to responses. Unknown errors are logged and
-// reported as a generic 500 without detail.
 func (a *authAPI) fail(w http.ResponseWriter, r *http.Request, err error) {
-	var (
-		ve *auth.ValidationError
-		rl *auth.RateLimitedError
-	)
-	switch {
-	case errors.As(err, &ve):
-		WriteError(w, http.StatusBadRequest, ve.Code, ve.Message)
-	case errors.As(err, &rl):
-		w.Header().Set("Retry-After", strconv.Itoa(int(math.Ceil(rl.RetryAfter.Seconds()))))
-		WriteError(w, http.StatusTooManyRequests, "rate_limited", "Too many attempts. Try again later.")
-	case errors.Is(err, auth.ErrInvalidCredentials):
-		WriteError(w, http.StatusUnauthorized, "invalid_credentials", "Wrong username or password.")
-	case errors.Is(err, auth.ErrAlreadySetUp):
-		WriteError(w, http.StatusConflict, "already_set_up", "This instance is already set up.")
-	case errors.Is(err, auth.ErrUsernameTaken):
-		WriteError(w, http.StatusConflict, "username_taken", "That username is already taken.")
-	case errors.Is(err, auth.ErrNotFound):
-		WriteError(w, http.StatusNotFound, "not_found", "The requested resource was not found.")
-	default:
-		a.log.ErrorContext(r.Context(), "request failed", "path", r.URL.Path, "err", err)
-		WriteError(w, http.StatusInternalServerError, "internal", "Internal server error.")
-	}
+	failRequest(a.log, w, r, err)
 }

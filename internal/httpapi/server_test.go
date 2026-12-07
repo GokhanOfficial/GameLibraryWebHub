@@ -18,6 +18,10 @@ import (
 
 	"github.com/GokhanOfficial/GeekGameLibrary/internal/auth"
 	"github.com/GokhanOfficial/GeekGameLibrary/internal/db"
+	"github.com/GokhanOfficial/GeekGameLibrary/internal/groups"
+	"github.com/GokhanOfficial/GeekGameLibrary/internal/invites"
+	"github.com/GokhanOfficial/GeekGameLibrary/internal/settings"
+	"github.com/GokhanOfficial/GeekGameLibrary/internal/users"
 )
 
 func newTestServer(t *testing.T, dist fs.FS) (*httptest.Server, *sql.DB) {
@@ -49,11 +53,20 @@ func newTestServerWith(t *testing.T, dist fs.FS, baseURL string) (*httptest.Serv
 	if baseURL != "" {
 		origins = []string{baseURL}
 	}
+	authSvc := auth.NewService(auth.ServiceDeps{DB: conn, Hasher: hasher, Limiter: limiter, Log: log})
+	settingsSvc, err := settings.New(conn, func(string) string { return "" }, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
 	srv := httptest.NewServer(NewHandler(Deps{
 		DB: conn, Log: log, Dist: dist, BaseURL: baseURL,
-		Auth:     auth.NewService(auth.ServiceDeps{DB: conn, Hasher: hasher, Limiter: limiter, Log: log}),
+		Auth:     authSvc,
 		Sessions: auth.NewSessions(conn, bytes.Repeat([]byte{9}, 32), auth.SessionOptions{Secure: secure, TrustedOrigins: origins, Log: log}),
 		ClientIP: auth.NewClientIP(nil),
+		Groups:   groups.New(conn, nil),
+		Invites:  invites.New(invites.Deps{DB: conn, Auth: authSvc, Limiter: limiter, BaseURL: baseURL}),
+		Users:    users.New(conn, nil),
+		Settings: settingsSvc,
 	}))
 	t.Cleanup(srv.Close)
 	return srv, conn
