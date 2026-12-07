@@ -3,6 +3,7 @@
 package httpapi
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -15,18 +16,45 @@ import (
 	"testing"
 	"testing/fstest"
 
+	"github.com/GokhanOfficial/GeekGameLibrary/internal/auth"
 	"github.com/GokhanOfficial/GeekGameLibrary/internal/db"
 )
 
 func newTestServer(t *testing.T, dist fs.FS) (*httptest.Server, *sql.DB) {
 	t.Helper()
-	conn, err := db.Open(context.Background(), t.TempDir())
+	return newTestServerWith(t, dist, "https://ggl.example.com")
+}
+
+// newTestServerWith builds the full handler with auth wired against a fresh,
+// migrated database and fast password hashing.
+func newTestServerWith(t *testing.T, dist fs.FS, baseURL string) (*httptest.Server, *sql.DB) {
+	t.Helper()
+	ctx := context.Background()
+	conn, err := db.Open(ctx, t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = conn.Close() })
+	if _, err := db.Migrate(ctx, conn); err != nil {
+		t.Fatal(err)
+	}
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
-	srv := httptest.NewServer(NewHandler(Deps{DB: conn, Log: log, Dist: dist, BaseURL: "https://ggl.example.com"}))
+	hasher, err := auth.NewHasher(auth.Params{Memory: 64, Iterations: 1, Parallelism: 1, SaltLen: 16, KeyLen: 32}, 4)
+	if err != nil {
+		t.Fatal(err)
+	}
+	limiter := auth.NewLoginLimiter(auth.DefaultLimiterConfig)
+	secure := strings.HasPrefix(baseURL, "https://")
+	var origins []string
+	if baseURL != "" {
+		origins = []string{baseURL}
+	}
+	srv := httptest.NewServer(NewHandler(Deps{
+		DB: conn, Log: log, Dist: dist, BaseURL: baseURL,
+		Auth:     auth.NewService(auth.ServiceDeps{DB: conn, Hasher: hasher, Limiter: limiter, Log: log}),
+		Sessions: auth.NewSessions(conn, bytes.Repeat([]byte{9}, 32), auth.SessionOptions{Secure: secure, TrustedOrigins: origins, Log: log}),
+		ClientIP: auth.NewClientIP(nil),
+	}))
 	t.Cleanup(srv.Close)
 	return srv, conn
 }

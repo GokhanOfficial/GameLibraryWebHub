@@ -20,7 +20,7 @@ Go binary ─┬─ httpapi ── auth, users, invites, groups, library, accoun
 cmd/ggl/                 main package: flags, config load, wiring, graceful shutdown
 internal/
   config/                config file + env loading, validation, lock tracking for the admin panel
-  crypto/                AES-256-GCM sealing, HKDF subkeys (token encryption, image signing)
+  crypto/                AES-256-GCM sealing, HKDF subkeys (token encryption, image signing, CSRF)
   db/
     migrations/          goose SQL migrations (embedded)
     queries/             sqlc query files
@@ -34,6 +34,7 @@ internal/
   matching/              IGDB client, normalization, match/merge/split
   imgproxy/              URL signing, allowlist, streaming fetch
   httpapi/               router, middleware, handlers, error mapping
+  httpjson/              shared JSON response/decoding helpers and the error shape
 web/                     Vite + React app; `web/embed.go` embeds `web/dist`
 docs/                    decisions, architecture, roadmap, legacy notes
 .github/workflows/       CI, image publish, upstream watch
@@ -107,7 +108,11 @@ IGDB is rate-limited to 4 requests per second; lookups are batched.
 ## HTTP API
 
 - JSON under `/api/v1`. Errors use one shape: `{"error": {"code": "...", "message": "..."}}`. Internal error text never reaches clients.
-- Session cookie `ggl_session`. CSRF uses a double-submit token: `ggl_csrf` cookie plus `X-CSRF-Token` header on unsafe methods.
+- Session cookie `ggl_session` (HttpOnly, SameSite=Lax, Path=/, Secure when `GGL_BASE_URL` is https) holds 32 random bytes; the `sessions` row stores only their SHA-256. Sessions last 30 days, sliding; `last_seen_at`/`expires_at` are written at most once per 10 minutes. Lookups reject expired sessions and disabled users and read the role on every request. Password change revokes the user's other sessions.
+- CSRF: the token is `base64url(HMAC-SHA256(csrfKey, session token hash))`, so it is stateless and bound to one session. It is sent in the non-HttpOnly `ggl_csrf` cookie and in `/auth/me`; with a session, unsafe methods must echo it in `X-CSRF-Token` (constant-time compare). In addition, every unsafe API request from a cross-origin browser context is rejected using `Sec-Fetch-Site` / `Origin` (Go's `http.CrossOriginProtection`, with the `GGL_BASE_URL` origin trusted); this is the only CSRF defense for anonymous endpoints (login, setup). JSON bodies require `Content-Type: application/json`, are capped at 64 KiB and reject unknown fields.
+- Passwords: argon2id, PHC string, m=19 MiB, t=2, p=1 (OWASP baseline; about 40 ms on one arm64 core), at most 2 hashes at once. Unknown usernames are verified against a dummy hash to equalize timing; hashes are upgraded on login when parameters change. Passwords are 10 characters to 256 bytes; usernames 3 to 32 of `[A-Za-z0-9_.-]`.
+- Login rate limiting is in memory, per client IP (IPv6 by /64; 20 free failures) and per username (5 free failures). Each further failure locks the key for 30 s doubling up to 15 min; responses are 429 with `Retry-After`. Forwarding headers (`CF-Connecting-IP`, `X-Forwarded-For`) are honored only from `GGL_TRUSTED_PROXIES`.
+- An hourly janitor deletes expired `sessions` and `pending_auth` rows.
 - The SPA is served from the embedded `web/dist`, with an `index.html` fallback for client routes.
 - `/healthz` returns liveness; the binary has a `healthcheck` subcommand for container health checks without curl.
 
@@ -124,6 +129,7 @@ Order of precedence: environment > config file > admin-panel setting > default. 
 | Master key | `GGL_MASTER_KEY` | Required. 32 random bytes, base64. Startup fails without a valid key. |
 | Public base URL | `GGL_BASE_URL` | Needed for Steam OpenID return URLs and cookies. |
 | Data dir | `GGL_DATA_DIR` | Default `/data`. |
+| Trusted proxies | `GGL_TRUSTED_PROXIES` | Comma-separated IPs/CIDRs of reverse proxies whose `X-Forwarded-For` / `CF-Connecting-IP` are trusted for the client IP. Default: none. List only proxies that overwrite these headers. |
 | Steam Web API key | `GGL_STEAM_API_KEY` | Instance-wide key. |
 | IGDB credentials | `GGL_IGDB_CLIENT_ID`, `GGL_IGDB_CLIENT_SECRET` | Twitch application. |
 | Sync interval | `GGL_SYNC_INTERVAL` | Default `12h`. |

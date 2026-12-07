@@ -142,3 +142,47 @@ func TestStringRedactsKey(t *testing.T) {
 		t.Fatal("String leaks key")
 	}
 }
+
+func TestTrustedProxies(t *testing.T) {
+	cfg, err := Load(env(map[string]string{EnvTrustedProxies: " 10.0.0.0/8, 192.168.1.5 ,fd00::/8"}), Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"10.0.0.0/8", "192.168.1.5/32", "fd00::/8"}
+	if len(cfg.TrustedProxies) != len(want) {
+		t.Fatalf("got %v", cfg.TrustedProxies)
+	}
+	for i, w := range want {
+		if cfg.TrustedProxies[i].String() != w {
+			t.Errorf("proxy %d = %s, want %s", i, cfg.TrustedProxies[i], w)
+		}
+	}
+	if cfg.Source(SettingTrustedProxies) != SourceEnv {
+		t.Error("source should be env")
+	}
+
+	def, err := Load(env(nil), Options{})
+	if err != nil || len(def.TrustedProxies) != 0 {
+		t.Fatalf("default must trust no proxy: %v %v", def.TrustedProxies, err)
+	}
+
+	for _, bad := range []string{"nonsense", "10.0.0.0/33", "10.0.0.0/8,,"} {
+		if _, err := Load(env(map[string]string{EnvTrustedProxies: bad}), Options{}); err == nil {
+			t.Errorf("%q should fail", bad)
+		}
+	}
+}
+
+func TestTrustedProxiesFromFile(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "ggl.yaml")
+	if err := os.WriteFile(path, []byte("trusted_proxies: \"172.16.0.0/12\"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := Load(env(map[string]string{EnvConfig: path}), Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(cfg.TrustedProxies) != 1 || cfg.TrustedProxies[0].String() != "172.16.0.0/12" || cfg.Source(SettingTrustedProxies) != SourceFile {
+		t.Fatalf("got %v", cfg.TrustedProxies)
+	}
+}

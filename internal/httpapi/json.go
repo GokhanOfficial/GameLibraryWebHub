@@ -3,31 +3,22 @@
 package httpapi
 
 import (
-	"encoding/json"
-	"log/slog"
 	"net/http"
+
+	"github.com/GokhanOfficial/GeekGameLibrary/internal/httpjson"
 )
 
-type errorBody struct {
-	Error errorDetail `json:"error"`
-}
-
-type errorDetail struct {
-	Code    string `json:"code"`
-	Message string `json:"message"`
-}
-
 // WriteJSON writes v as a JSON response with the given status.
-func WriteJSON(w http.ResponseWriter, status int, v any) {
-	w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	w.WriteHeader(status)
-	if err := json.NewEncoder(w).Encode(v); err != nil {
-		slog.Debug("write json response", "err", err)
-	}
-}
+func WriteJSON(w http.ResponseWriter, status int, v any) { httpjson.Write(w, status, v) }
 
 // WriteError writes the API's single error shape. message must be safe to show
 // to clients: never pass raw internal error text.
 func WriteError(w http.ResponseWriter, status int, code, message string) {
-	WriteJSON(w, status, errorBody{Error: errorDetail{Code: code, Message: message}})
+	httpjson.Error(w, status, code, message)
+}
+
+// decode reads a JSON request body (size-limited, unknown fields rejected) and
+// writes the error response itself when it returns false.
+func decode(w http.ResponseWriter, r *http.Request, dst any) bool {
+	return httpjson.DecodeOrError(w, r, dst, httpjson.MaxBodyBytes)
 }

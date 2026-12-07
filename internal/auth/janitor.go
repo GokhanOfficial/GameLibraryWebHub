@@ -1,0 +1,76 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package auth
+
+import (
+	"context"
+	"database/sql"
+	"fmt"
+	"log/slog"
+	"time"
+
+	"github.com/GokhanOfficial/GeekGameLibrary/internal/db/sqlc"
+)
+
+// DefaultJanitorInterval is how often expired rows are purged.
+const DefaultJanitorInterval = time.Hour
+
+// Janitor periodically deletes expired sessions and pending_auth rows and
+// sweeps idle rate-limiter entries. Expired rows are already rejected on read;
+// this only keeps the tables small.
+type Janitor struct {
+	q       *sqlc.Queries
+	limiter *LoginLimiter
+	now     func() time.Time
+	log     *slog.Logger
+}
+
+// NewJanitor returns a Janitor. limiter, now and log may be nil.
+func NewJanitor(db *sql.DB, limiter *LoginLimiter, now func() time.Time, log *slog.Logger) *Janitor {
+	if now == nil {
+		now = time.Now
+	}
+	if log == nil {
+		log = slog.Default()
+	}
+	return &Janitor{q: sqlc.New(db), limiter: limiter, now: now, log: log}
+}
+
+// RunOnce performs one cleanup pass.
+func (j *Janitor) RunOnce(ctx context.Context) error {
+	now := j.now().Unix()
+	sessions, err := j.q.DeleteExpiredSessions(ctx, now)
+	if err != nil {
+		return fmt.Errorf("auth: delete expired sessions: %w", err)
+	}
+	pending, err := j.q.DeleteExpiredPendingAuth(ctx, now)
+	if err != nil {
+		return fmt.Errorf("auth: delete expired pending auth: %w", err)
+	}
+	if j.limiter != nil {
+		j.limiter.Sweep()
+	}
+	if sessions > 0 || pending > 0 {
+		j.log.InfoContext(ctx, "purged expired auth rows", "sessions", sessions, "pending_auth", pending)
+	}
+	return nil
+}
+
+// Run cleans up immediately and then every interval until ctx is done.
+func (j *Janitor) Run(ctx context.Context, interval time.Duration) {
+	if interval <= 0 {
+		interval = DefaultJanitorInterval
+	}
+	t := time.NewTicker(interval)
+	defer t.Stop()
+	for {
+		if err := j.RunOnce(ctx); err != nil && ctx.Err() == nil {
+			j.log.WarnContext(ctx, "auth janitor", "err", err)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+	}
+}

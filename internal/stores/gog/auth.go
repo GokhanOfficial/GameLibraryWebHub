@@ -45,7 +45,7 @@ type credentials struct {
 
 func (c credentials) marshal() ([]byte, error) {
 	c.V = credentialsVersion
-	return json.Marshal(c)
+	return json.Marshal(c) //nolint:gosec // G117: credentials blob is sealed by the caller before storage
 }
 
 func parseCredentials(blob []byte) (credentials, error) {

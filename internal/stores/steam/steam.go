@@ -160,7 +160,7 @@ func WithAPIKey(creds []byte, key string) ([]byte, error) {
 	}
 	cr.V = credentialsVersion
 	cr.APIKey = strings.TrimSpace(key)
-	return json.Marshal(cr)
+	return json.Marshal(cr) //nolint:gosec // G117: sealed by the caller
 }
 
 // invalidKeyError matches both ErrInvalidAPIKey and stores.ErrNeedsReauth.

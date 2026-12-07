@@ -11,6 +11,8 @@ import (
 	"net/http"
 	"net/url"
 	"time"
+
+	"github.com/GokhanOfficial/GeekGameLibrary/internal/auth"
 )
 
 // Deps are the collaborators the HTTP layer needs.
@@ -19,22 +21,31 @@ type Deps struct {
 	Log     *slog.Logger
 	Dist    fs.FS  // built SPA; may be empty or missing index.html
 	BaseURL string // public URL; enables HSTS when https
+
+	Auth     *auth.Service
+	Sessions *auth.Sessions
+	ClientIP *auth.ClientIP
 }
 
 // NewHandler builds the full HTTP handler tree.
 func NewHandler(d Deps) http.Handler {
-	mux := http.NewServeMux()
-	mux.HandleFunc("GET /healthz", healthz(d.DB))
-	mux.HandleFunc("/api/v1/", apiNotFound)
-	mux.HandleFunc("/img/", func(w http.ResponseWriter, r *http.Request) {
-		http.NotFound(w, r) // image proxy arrives in a later phase
-	})
-	mux.Handle("/", spaHandler(d.Dist))
-
 	hsts := false
 	if u, err := url.Parse(d.BaseURL); err == nil && u.Scheme == "https" {
 		hsts = true
 	}
+
+	// API routes get session loading, CSRF and origin checks, and no-store.
+	api := http.NewServeMux()
+	api.HandleFunc("/api/v1/", apiNotFound)
+	(&authAPI{svc: d.Auth, sessions: d.Sessions, clientIP: d.ClientIP, secure: hsts, log: d.Log}).register(api)
+
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /healthz", healthz(d.DB))
+	mux.Handle("/api/v1/", noStore(d.Sessions.Middleware(api)))
+	mux.HandleFunc("/img/", func(w http.ResponseWriter, r *http.Request) {
+		http.NotFound(w, r) // image proxy arrives in a later phase
+	})
+	mux.Handle("/", spaHandler(d.Dist))
 
 	var h http.Handler = mux
 	h = securityHeaders(hsts, h)
@@ -70,7 +81,13 @@ func healthz(conn *sql.DB) http.HandlerFunc {
 	}
 }
 
+func noStore(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		next.ServeHTTP(w, r)
+	})
+}
+
 func apiNotFound(w http.ResponseWriter, _ *http.Request) {
-	w.Header().Set("Cache-Control", "no-store")
 	WriteError(w, http.StatusNotFound, "not_found", "The requested resource was not found.")
 }

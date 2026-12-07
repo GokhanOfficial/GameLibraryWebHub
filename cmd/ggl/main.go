@@ -11,12 +11,16 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"os/signal"
+	"sync"
 	"syscall"
 	"time"
 
+	"github.com/GokhanOfficial/GeekGameLibrary/internal/auth"
 	"github.com/GokhanOfficial/GeekGameLibrary/internal/config"
+	"github.com/GokhanOfficial/GeekGameLibrary/internal/crypto"
 	"github.com/GokhanOfficial/GeekGameLibrary/internal/db"
 	"github.com/GokhanOfficial/GeekGameLibrary/internal/httpapi"
 	"github.com/GokhanOfficial/GeekGameLibrary/web"
@@ -104,11 +108,31 @@ func runServer(ctx context.Context, cfg config.Config, log *slog.Logger) error {
 		return err
 	}
 
+	// Subkeys are derived once; the master key is not used directly anywhere.
+	keys, err := crypto.DeriveKeys(cfg.MasterKey)
+	if err != nil {
+		return err
+	}
+
+	hasher, err := auth.NewHasher(auth.DefaultParams, auth.DefaultMaxConcurrentHashes)
+	if err != nil {
+		return err
+	}
+	limiter := auth.NewLoginLimiter(auth.DefaultLimiterConfig)
+	sessionOpts := auth.SessionOptions{Log: log}
+	if u, err := url.Parse(cfg.BaseURL); err == nil && cfg.BaseURL != "" {
+		sessionOpts.Secure = u.Scheme == "https"
+		sessionOpts.TrustedOrigins = []string{u.Scheme + "://" + u.Host}
+	}
+
 	handler := httpapi.NewHandler(httpapi.Deps{
-		DB:      conn,
-		Log:     log,
-		Dist:    web.Dist(),
-		BaseURL: cfg.BaseURL,
+		DB:       conn,
+		Log:      log,
+		Dist:     web.Dist(),
+		BaseURL:  cfg.BaseURL,
+		Auth:     auth.NewService(auth.ServiceDeps{DB: conn, Hasher: hasher, Limiter: limiter, Log: log}),
+		Sessions: auth.NewSessions(conn, keys.CSRF, sessionOpts),
+		ClientIP: auth.NewClientIP(cfg.TrustedProxies),
 	})
 	srv := httpapi.NewServer(cfg.Listen, handler, log)
 
@@ -123,6 +147,16 @@ func runServer(ctx context.Context, cfg config.Config, log *slog.Logger) error {
 		"data_dir", cfg.DataDir,
 		"migrations_applied", applied,
 	)
+
+	// Background jobs stop with bgCtx and are awaited before the DB closes.
+	bgCtx, stopBg := context.WithCancel(context.Background())
+	var bg sync.WaitGroup
+	defer func() {
+		stopBg()
+		bg.Wait()
+	}()
+	janitor := auth.NewJanitor(conn, limiter, nil, log)
+	bg.Go(func() { janitor.Run(bgCtx, auth.DefaultJanitorInterval) })
 
 	errc := make(chan error, 1)
 	go func() { errc <- srv.Serve(ln) }()

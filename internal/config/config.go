@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/netip"
 	"net/url"
 	"os"
 	"strings"
@@ -27,6 +28,9 @@ const (
 	EnvBaseURL   = "GGL_BASE_URL"
 	EnvLogFormat = "GGL_LOG_FORMAT"
 	EnvConfig    = "GGL_CONFIG"
+	// EnvTrustedProxies lists reverse-proxy addresses (comma-separated IPs or
+	// CIDRs) whose X-Forwarded-For / CF-Connecting-IP headers are honored.
+	EnvTrustedProxies = "GGL_TRUSTED_PROXIES"
 )
 
 // Setting identifiers, shared by the YAML file keys and Source lookups.
@@ -36,6 +40,8 @@ const (
 	SettingListen    = "listen"
 	SettingBaseURL   = "base_url"
 	SettingLogFormat = "log_format"
+	// SettingTrustedProxies is the trusted reverse-proxy list.
+	SettingTrustedProxies = "trusted_proxies"
 )
 
 // MasterKeyLen is the required decoded length of the master key in bytes.
@@ -63,6 +69,11 @@ type Config struct {
 	BaseURL string
 	// LogFormat is "text" or "json".
 	LogFormat string
+	// TrustedProxies are the peers allowed to report the client IP through
+	// forwarding headers. Empty (the default) trusts no one.
+	TrustedProxies []netip.Prefix
+
+	trustedProxiesRaw string
 
 	sources map[string]Source
 }
@@ -89,6 +100,8 @@ type fileConfig struct {
 	Listen    *string `yaml:"listen"`
 	BaseURL   *string `yaml:"base_url"`
 	LogFormat *string `yaml:"log_format"`
+	// TrustedProxies uses the same comma-separated form as the environment.
+	TrustedProxies *string `yaml:"trusted_proxies"`
 }
 
 // Load builds the configuration. getenv is os.Getenv in production. An empty
@@ -118,10 +131,16 @@ func Load(getenv func(string) string, opts Options) (Config, error) {
 	apply(EnvListen, SettingListen, &cfg.Listen)
 	apply(EnvBaseURL, SettingBaseURL, &cfg.BaseURL)
 	apply(EnvLogFormat, SettingLogFormat, &cfg.LogFormat)
+	apply(EnvTrustedProxies, SettingTrustedProxies, &cfg.trustedProxiesRaw)
 
 	if err := cfg.validate(); err != nil {
 		return Config{}, err
 	}
+	proxies, err := parseTrustedProxies(cfg.trustedProxiesRaw)
+	if err != nil {
+		return Config{}, err
+	}
+	cfg.TrustedProxies = proxies
 
 	if raw := strings.TrimSpace(getenv(EnvMasterKey)); raw != "" || opts.RequireMasterKey {
 		key, err := parseMasterKey(raw)
@@ -156,6 +175,7 @@ func (c *Config) applyFile(path string) error {
 	set(SettingListen, fc.Listen, &c.Listen)
 	set(SettingBaseURL, fc.BaseURL, &c.BaseURL)
 	set(SettingLogFormat, fc.LogFormat, &c.LogFormat)
+	set(SettingTrustedProxies, fc.TrustedProxies, &c.trustedProxiesRaw)
 	return nil
 }
 
@@ -172,6 +192,35 @@ func (c Config) validate() error {
 		}
 	}
 	return nil
+}
+
+// parseTrustedProxies parses a comma-separated list of IPs and CIDRs. A bare
+// IP becomes a single-address prefix.
+func parseTrustedProxies(raw string) ([]netip.Prefix, error) {
+	if strings.TrimSpace(raw) == "" {
+		return nil, nil
+	}
+	var out []netip.Prefix
+	for _, item := range strings.Split(raw, ",") {
+		item = strings.TrimSpace(item)
+		var (
+			p   netip.Prefix
+			err error
+		)
+		if strings.Contains(item, "/") {
+			p, err = netip.ParsePrefix(item)
+		} else {
+			var a netip.Addr
+			if a, err = netip.ParseAddr(item); err == nil {
+				p = netip.PrefixFrom(a.Unmap(), a.Unmap().BitLen())
+			}
+		}
+		if err != nil || item == "" {
+			return nil, fmt.Errorf("%s: %q is not an IP address or CIDR", EnvTrustedProxies, item)
+		}
+		out = append(out, p.Masked())
+	}
+	return out, nil
 }
 
 // parseMasterKey decodes the base64 master key. Error messages must never
@@ -192,6 +241,6 @@ func parseMasterKey(raw string) ([]byte, error) {
 
 // String redacts the master key so a Config is safe to print.
 func (c Config) String() string {
-	return fmt.Sprintf("Config{DataDir:%q Listen:%q BaseURL:%q LogFormat:%q MasterKey:[redacted]}",
-		c.DataDir, c.Listen, c.BaseURL, c.LogFormat)
+	return fmt.Sprintf("Config{DataDir:%q Listen:%q BaseURL:%q LogFormat:%q TrustedProxies:%v MasterKey:[redacted]}",
+		c.DataDir, c.Listen, c.BaseURL, c.LogFormat, c.TrustedProxies)
 }

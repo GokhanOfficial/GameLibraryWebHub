@@ -1,0 +1,387 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package auth
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"log/slog"
+	"strconv"
+	"time"
+
+	"modernc.org/sqlite"
+	sqlite3 "modernc.org/sqlite/lib"
+
+	"github.com/GokhanOfficial/GeekGameLibrary/internal/db/sqlc"
+)
+
+var (
+	// ErrInvalidCredentials covers unknown user, wrong password and disabled
+	// account alike, so responses do not reveal which one applied.
+	ErrInvalidCredentials = errors.New("auth: invalid credentials")
+	// ErrAlreadySetUp means first-run setup was attempted after a user exists.
+	ErrAlreadySetUp = errors.New("auth: instance is already set up")
+	// ErrUsernameTaken means the username exists (case-insensitively).
+	ErrUsernameTaken = errors.New("auth: username taken")
+)
+
+// RateLimitedError means too many failed attempts; retry after RetryAfter.
+type RateLimitedError struct {
+	RetryAfter time.Duration
+}
+
+func (e *RateLimitedError) Error() string {
+	return fmt.Sprintf("auth: rate limited, retry after %s", e.RetryAfter)
+}
+
+// ServiceDeps are the collaborators of Service.
+type ServiceDeps struct {
+	DB      *sql.DB
+	Hasher  *Hasher
+	Limiter *LoginLimiter
+	Now     func() time.Time // defaults to time.Now
+	Log     *slog.Logger     // defaults to slog.Default()
+}
+
+// Service implements account operations. HTTP handlers stay thin and call it.
+type Service struct {
+	db      *sql.DB
+	q       *sqlc.Queries
+	hasher  *Hasher
+	limiter *LoginLimiter
+	now     func() time.Time
+	log     *slog.Logger
+}
+
+// NewService returns a Service.
+func NewService(d ServiceDeps) *Service {
+	if d.Now == nil {
+		d.Now = time.Now
+	}
+	if d.Log == nil {
+		d.Log = slog.Default()
+	}
+	return &Service{db: d.DB, q: sqlc.New(d.DB), hasher: d.Hasher, limiter: d.Limiter, now: d.Now, log: d.Log}
+}
+
+// NewUser is the input for creating an account.
+type NewUser struct {
+	Username    string
+	DisplayName string
+	Password    string
+	Role        string // RoleAdmin or RoleUser
+	InvitedBy   *int64
+}
+
+// PrepareUser validates u and hashes the password, returning insert
+// parameters. Hashing is slow, so do it before opening a write transaction,
+// then call InsertUser inside it (for example together with consuming an
+// invite and joining a group).
+func (s *Service) PrepareUser(ctx context.Context, u NewUser) (sqlc.CreateUserParams, error) {
+	if err := ValidateUsername(u.Username); err != nil {
+		return sqlc.CreateUserParams{}, err
+	}
+	name, err := ValidateDisplayName(u.DisplayName)
+	if err != nil {
+		return sqlc.CreateUserParams{}, err
+	}
+	if err := ValidatePassword(u.Password); err != nil {
+		return sqlc.CreateUserParams{}, err
+	}
+	if u.Role != RoleAdmin && u.Role != RoleUser {
+		return sqlc.CreateUserParams{}, fmt.Errorf("auth: unknown role %q", u.Role)
+	}
+	hash, err := s.hasher.Hash(ctx, u.Password)
+	if err != nil {
+		return sqlc.CreateUserParams{}, err
+	}
+	now := s.now().Unix()
+	p := sqlc.CreateUserParams{
+		Username:          u.Username,
+		DisplayName:       name,
+		PasswordHash:      hash,
+		Role:              u.Role,
+		PasswordChangedAt: now,
+		CreatedAt:         now,
+	}
+	if u.InvitedBy != nil {
+		p.InvitedBy = sql.NullInt64{Int64: *u.InvitedBy, Valid: true}
+	}
+	return p, nil
+}
+
+// InsertUser inserts a prepared user with q (which may be bound to a
+// transaction) and returns its id. A duplicate username gives
+// ErrUsernameTaken.
+func InsertUser(ctx context.Context, q *sqlc.Queries, p sqlc.CreateUserParams) (int64, error) {
+	id, err := q.CreateUser(ctx, p)
+	if err != nil {
+		if isUniqueViolation(err) {
+			return 0, ErrUsernameTaken
+		}
+		return 0, fmt.Errorf("auth: insert user: %w", err)
+	}
+	return id, nil
+}
+
+func isUniqueViolation(err error) bool {
+	var se *sqlite.Error
+	return errors.As(err, &se) && (se.Code() == sqlite3.SQLITE_CONSTRAINT_UNIQUE || se.Code() == sqlite3.SQLITE_CONSTRAINT_PRIMARYKEY)
+}
+
+// NeedsSetup reports whether no user exists yet.
+func (s *Service) NeedsSetup(ctx context.Context) (bool, error) {
+	n, err := s.q.CountUsers(ctx)
+	if err != nil {
+		return false, fmt.Errorf("auth: count users: %w", err)
+	}
+	return n == 0, nil
+}
+
+// SetupInput is the first-run form.
+type SetupInput struct {
+	Username    string
+	DisplayName string
+	Password    string
+}
+
+// Setup creates the first user as admin. The emptiness check and the insert
+// run in one immediate (write-locked) transaction, so concurrent attempts
+// cannot create two admins; every loser gets ErrAlreadySetUp.
+func (s *Service) Setup(ctx context.Context, in SetupInput) (sqlc.User, error) {
+	if needs, err := s.NeedsSetup(ctx); err != nil {
+		return sqlc.User{}, err
+	} else if !needs {
+		return sqlc.User{}, ErrAlreadySetUp // cheap early exit before hashing
+	}
+	p, err := s.PrepareUser(ctx, NewUser{Username: in.Username, DisplayName: in.DisplayName, Password: in.Password, Role: RoleAdmin})
+	if err != nil {
+		return sqlc.User{}, err
+	}
+	var id int64
+	err = s.inTx(ctx, func(q *sqlc.Queries) error {
+		n, err := q.CountUsers(ctx)
+		if err != nil {
+			return fmt.Errorf("auth: count users: %w", err)
+		}
+		if n > 0 {
+			return ErrAlreadySetUp
+		}
+		id, err = InsertUser(ctx, q, p)
+		return err
+	})
+	if err != nil {
+		return sqlc.User{}, err
+	}
+	return s.User(ctx, id)
+}
+
+// Login checks a username and password for the client at ip. It applies the
+// login rate limit, spends equal time on unknown usernames, rejects disabled
+// accounts, and upgrades the stored hash when parameters changed.
+func (s *Service) Login(ctx context.Context, ip, username, password string) (sqlc.User, error) {
+	if retry, ok := s.limiter.Allow(ip, username); !ok {
+		return sqlc.User{}, &RateLimitedError{RetryAfter: retry}
+	}
+	if len(password) > PasswordMaxBytes {
+		s.limiter.Fail(ip, username)
+		return sqlc.User{}, ErrInvalidCredentials
+	}
+	var (
+		u     sqlc.User
+		found bool
+	)
+	if ValidateUsername(username) == nil {
+		var err error
+		u, err = s.q.GetUserByUsername(ctx, username)
+		switch {
+		case err == nil:
+			found = true
+		case !errors.Is(err, sql.ErrNoRows):
+			return sqlc.User{}, fmt.Errorf("auth: get user: %w", err)
+		}
+	}
+	if !found {
+		s.hasher.VerifyDummy(ctx, password)
+		s.limiter.Fail(ip, username)
+		return sqlc.User{}, ErrInvalidCredentials
+	}
+	match, rehash, err := s.hasher.Verify(ctx, password, u.PasswordHash)
+	if err != nil {
+		return sqlc.User{}, fmt.Errorf("auth: verify password for user %d: %w", u.ID, err)
+	}
+	if !match {
+		s.limiter.Fail(ip, username)
+		return sqlc.User{}, ErrInvalidCredentials
+	}
+	if u.DisabledAt.Valid {
+		return sqlc.User{}, ErrInvalidCredentials
+	}
+	s.limiter.Succeed(username)
+	if rehash {
+		s.upgradeHash(ctx, u.ID, password)
+	}
+	return u, nil
+}
+
+func (s *Service) upgradeHash(ctx context.Context, userID int64, password string) {
+	hash, err := s.hasher.Hash(ctx, password)
+	if err == nil {
+		err = s.q.UpdateUserPasswordHash(ctx, sqlc.UpdateUserPasswordHashParams{PasswordHash: hash, ID: userID})
+	}
+	if err != nil {
+		s.log.WarnContext(ctx, "password rehash failed", "user_id", userID, "err", err)
+	}
+}
+
+// ChangePassword verifies the current password, sets the new one and revokes
+// every other session of the user in the same transaction. Failed current
+// password checks count against the user's login rate limit bucket.
+func (s *Service) ChangePassword(ctx context.Context, p Principal, current, next string) error {
+	limitKey := "#" + strconv.FormatInt(p.UserID, 10) // '#' cannot occur in usernames
+	if retry, ok := s.limiter.Allow("", limitKey); !ok {
+		return &RateLimitedError{RetryAfter: retry}
+	}
+	u, err := s.User(ctx, p.UserID)
+	if err != nil {
+		return err
+	}
+	match := false
+	if len(current) <= PasswordMaxBytes {
+		match, _, err = s.hasher.Verify(ctx, current, u.PasswordHash)
+		if err != nil {
+			return fmt.Errorf("auth: verify password for user %d: %w", u.ID, err)
+		}
+	}
+	if !match {
+		s.limiter.Fail("", limitKey)
+		return ErrInvalidCredentials
+	}
+	s.limiter.Succeed(limitKey)
+	if err := ValidatePassword(next); err != nil {
+		return err
+	}
+	hash, err := s.hasher.Hash(ctx, next)
+	if err != nil {
+		return err
+	}
+	return s.inTx(ctx, func(q *sqlc.Queries) error {
+		if err := q.UpdateUserPassword(ctx, sqlc.UpdateUserPasswordParams{
+			PasswordHash: hash, PasswordChangedAt: s.now().Unix(), ID: u.ID,
+		}); err != nil {
+			return fmt.Errorf("auth: update password: %w", err)
+		}
+		return revokeAll(ctx, q, u.ID, &p.SessionID)
+	})
+}
+
+// User returns a user by id, or ErrNotFound.
+func (s *Service) User(ctx context.Context, id int64) (sqlc.User, error) {
+	u, err := s.q.GetUserByID(ctx, id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return sqlc.User{}, ErrNotFound
+	}
+	if err != nil {
+		return sqlc.User{}, fmt.Errorf("auth: get user: %w", err)
+	}
+	return u, nil
+}
+
+// Supported profile values.
+var (
+	Locales = []string{"en", "tr"}
+	Themes  = []string{"light", "dark", "system"}
+)
+
+// ProfileUpdate is a partial profile change; nil fields are left unchanged.
+// LocaleSet with a nil Locale clears the locale (follow the browser).
+type ProfileUpdate struct {
+	DisplayName *string
+	LocaleSet   bool
+	Locale      *string
+	Theme       *string
+	AvatarHue   *int64
+}
+
+// UpdateProfile applies a partial profile update and returns the new user.
+func (s *Service) UpdateProfile(ctx context.Context, userID int64, up ProfileUpdate) (sqlc.User, error) {
+	var name string
+	if up.DisplayName != nil {
+		n, err := ValidateDisplayName(*up.DisplayName)
+		if err != nil {
+			return sqlc.User{}, err
+		}
+		name = n
+	}
+	if up.LocaleSet && up.Locale != nil && !contains(Locales, *up.Locale) {
+		return sqlc.User{}, &ValidationError{"locale", "locale_invalid", "Locale must be one of: en, tr."}
+	}
+	if up.Theme != nil && !contains(Themes, *up.Theme) {
+		return sqlc.User{}, &ValidationError{"theme", "theme_invalid", "Theme must be one of: light, dark, system."}
+	}
+	if up.AvatarHue != nil && (*up.AvatarHue < 0 || *up.AvatarHue > 359) {
+		return sqlc.User{}, &ValidationError{"avatarHue", "avatar_hue_invalid", "Avatar hue must be between 0 and 359."}
+	}
+	err := s.inTx(ctx, func(q *sqlc.Queries) error {
+		u, err := q.GetUserByID(ctx, userID)
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrNotFound
+		}
+		if err != nil {
+			return fmt.Errorf("auth: get user: %w", err)
+		}
+		p := sqlc.UpdateUserProfileParams{
+			DisplayName: u.DisplayName, Locale: u.Locale, Theme: u.Theme, AvatarHue: u.AvatarHue, ID: u.ID,
+		}
+		if up.DisplayName != nil {
+			p.DisplayName = name
+		}
+		if up.LocaleSet {
+			p.Locale = sql.NullString{}
+			if up.Locale != nil {
+				p.Locale = sql.NullString{String: *up.Locale, Valid: true}
+			}
+		}
+		if up.Theme != nil {
+			p.Theme = *up.Theme
+		}
+		if up.AvatarHue != nil {
+			p.AvatarHue = *up.AvatarHue
+		}
+		if err := q.UpdateUserProfile(ctx, p); err != nil {
+			return fmt.Errorf("auth: update profile: %w", err)
+		}
+		return nil
+	})
+	if err != nil {
+		return sqlc.User{}, err
+	}
+	return s.User(ctx, userID)
+}
+
+// inTx runs fn in a write transaction (the driver begins IMMEDIATE).
+func (s *Service) inTx(ctx context.Context, fn func(q *sqlc.Queries) error) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("auth: begin: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	if err := fn(s.q.WithTx(tx)); err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("auth: commit: %w", err)
+	}
+	return nil
+}
+
+func contains(list []string, v string) bool {
+	for _, x := range list {
+		if x == v {
+			return true
+		}
+	}
+	return false
+}

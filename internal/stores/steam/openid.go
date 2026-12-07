@@ -90,7 +90,7 @@ func (c *Connector) CompleteLink(ctx context.Context, req stores.CompleteLinkReq
 	if err := c.checkAuthentication(ctx, q); err != nil {
 		return stores.LinkedAccount{}, err
 	}
-	creds, err := json.Marshal(credentials{V: credentialsVersion})
+	creds, err := json.Marshal(credentials{V: credentialsVersion}) //nolint:gosec // G117: sealed by the caller
 	if err != nil {
 		return stores.LinkedAccount{}, fmt.Errorf("steam: encoding credentials: %w", stores.ErrUpstream)
 	}
