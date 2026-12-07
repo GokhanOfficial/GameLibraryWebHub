@@ -16,6 +16,12 @@ Live testing with real store accounts starts once the account-linking flows work
 
 ## After the MVP
 
+First item after the MVP:
+
+- Consent for group membership: adding a user by username sends a request the target must accept before they join, and nothing of their library is visible until then. The response must not reveal whether the username exists. (Security review finding; until then a group owner can add an existing user directly, as decided in D8.)
+
+Later:
+
 - Wishlist and price tracking (IsThereAnyDeal, subject to its terms)
 - Achievements
 - Installed-game detection through a small optional desktop helper

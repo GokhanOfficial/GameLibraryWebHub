@@ -35,6 +35,7 @@ Later (long-term plan): wishlist and price tracking, achievements, installed-gam
 **D8. Registration flow.**
 The first registered user becomes the instance admin. Afterwards there is no open sign-up. The admin creates single-use, expiring invite links. A group owner can add existing users by username or share a group invite link; someone without an account who opens it creates an account and joins the group in one step.
 Roles: instance `admin` / `user`; group `owner` / `member`.
+Planned change right after the MVP: adding by username becomes a request the target must accept (see roadmap).
 
 **D9. Local username and password authentication.**
 Passwords are hashed with argon2id. Sessions are server-side rows referenced by an HttpOnly, Secure, SameSite=Lax cookie, revoked on logout and password change. Login is rate-limited. State-changing requests require a CSRF token. No JWT. OIDC may be added later.
