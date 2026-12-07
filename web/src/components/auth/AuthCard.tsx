@@ -13,7 +13,7 @@ export function AuthCard({ title, lead, children }: CardProps) {
     <main className="auth">
       <section className="auth-card" aria-labelledby="auth-title">
         <div className="auth-brand">
-          <Mark size={40} />
+          <Mark size={42} />
           GeekGameLibrary
         </div>
         <div>

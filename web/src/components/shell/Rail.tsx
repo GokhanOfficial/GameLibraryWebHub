@@ -26,7 +26,7 @@ export function Rail({ user, libraries, activeScope }: Props) {
 
   return (
     <nav className="rail" aria-label={t('rail.libraries')}>
-      <Mark title="GeekGameLibrary" />
+      <Mark size={46} title="GeekGameLibrary" />
       <div className="rail-libs">
         {libraries.map((lib) => {
           const personal = lib.kind === 'personal'

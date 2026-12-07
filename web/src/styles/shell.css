@@ -30,9 +30,50 @@
   background: var(--rail);
   border-right: 1px solid var(--line);
 }
+.mark {
+  display: block;
+  flex: none;
+}
+.mark .mark-bg-0 {
+  stop-color: #ffffff;
+}
+.mark .mark-bg-1 {
+  stop-color: #dfe8f7;
+}
+.mark .mark-rim {
+  stroke: #86abf0;
+  stroke-opacity: 0.55;
+}
+.mark .mark-g-0 {
+  stop-color: #2a5bd0;
+}
+.mark .mark-g-1 {
+  stop-color: #172756;
+}
+.mark .mark-play {
+  fill: #0fb57c;
+}
+.dark .mark .mark-bg-0 {
+  stop-color: #1c3574;
+}
+.dark .mark .mark-bg-1 {
+  stop-color: #0e1a3e;
+}
+.dark .mark .mark-rim {
+  stroke: #8fb4ff;
+  stroke-opacity: 0.45;
+}
+.dark .mark .mark-g-0 {
+  stop-color: #ffffff;
+}
+.dark .mark .mark-g-1 {
+  stop-color: #b9d3ff;
+}
+.dark .mark .mark-play {
+  fill: #34e0a1;
+}
 .rail .mark {
-  margin-bottom: 16px;
-  border-radius: 12px;
+  margin-bottom: 14px;
 }
 .rail-libs {
   display: contents;
