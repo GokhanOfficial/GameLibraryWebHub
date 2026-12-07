@@ -1,0 +1,53 @@
+{
+  "entitlements": [
+    {
+      "id": "00000000-aaaa-0000-0000-000000000001",
+      "channelId": "00000000-cccc-0000-0000-000000000001",
+      "state": "LIVE",
+      "product": {
+        "id": "amzn1.adg.product.00000000-0000-0000-0000-00000000a001",
+        "title": "Example Quest",
+        "asin": "B000FAKE01",
+        "asinVersion": 0,
+        "sku": "FAKE-SKU-1",
+        "type": "Entitlement",
+        "productLine": "Twitch:FuelGame",
+        "vendorId": "FAKEV",
+        "productDetail": {
+          "iconUrl": "https://m.media-amazon.com/images/I/fake-quest-icon.jpg",
+          "details": {
+            "backgroundUrl1": "https://m.media-amazon.com/images/I/fake-quest-bg1.jpg",
+            "backgroundUrl2": "https://m.media-amazon.com/images/I/fake-quest-bg2.jpg",
+            "logoUrl": "https://m.media-amazon.com/images/I/fake-quest-logo.png",
+            "developer": "Example Studio",
+            "genres": ["Adventure"]
+          }
+        }
+      }
+    },
+    {
+      "id": "00000000-aaaa-0000-0000-000000000002",
+      "state": "LIVE",
+      "product": {
+        "id": "amzn1.adg.product.00000000-0000-0000-0000-00000000b002",
+        "title": "Example Shooter: Bonus Skin Bundle",
+        "productLine": "Twitch:FuelEntitlement",
+        "productDetail": {"iconUrl": "https://m.media-amazon.com/images/I/fake-loot.jpg", "details": {}}
+      }
+    },
+    {
+      "id": "00000000-aaaa-0000-0000-000000000003",
+      "state": "LIVE",
+      "product": {
+        "id": "amzn1.adg.product.00000000-0000-0000-0000-00000000c003",
+        "title": "  Example Racer  ",
+        "productLine": "Twitch:FuelGame",
+        "productDetail": {
+          "iconUrl": "",
+          "details": {"backgroundUrl1": "http://m.media-amazon.com/images/I/fake-racer-bg1.jpg"}
+        }
+      }
+    }
+  ],
+  "nextToken": "fake-next-token-2"
+}

@@ -1,0 +1,27 @@
+{
+  "entitlements": [
+    {
+      "id": "00000000-aaaa-0000-0000-000000000004",
+      "state": "LIVE",
+      "product": {
+        "id": "amzn1.adg.product.00000000-0000-0000-0000-00000000a001",
+        "title": "Example Quest",
+        "productLine": "Twitch:FuelGame",
+        "productDetail": {"details": {}}
+      }
+    },
+    {
+      "id": "00000000-aaaa-0000-0000-000000000005",
+      "state": "LIVE",
+      "product": {
+        "id": "amzn1.adg.product.00000000-0000-0000-0000-00000000d004",
+        "productLine": "Twitch:FuelGame"
+      }
+    },
+    {
+      "id": "00000000-aaaa-0000-0000-000000000006",
+      "state": "LIVE",
+      "product": {"id": "", "title": "Broken entry"}
+    }
+  ]
+}

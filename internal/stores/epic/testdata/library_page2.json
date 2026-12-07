@@ -1,0 +1,10 @@
+{
+  "responseMetadata": {"stateToken": "fake-state"},
+  "records": [
+    {"namespace": "nsbeta", "catalogItemId": "b0000000000000000000000000000001", "appName": "BetaApp", "sandboxType": "PUBLIC", "recordType": "APPLICATION"},
+    {"namespace": "nsbeta", "catalogItemId": "b0000000000000000000000000000002", "appName": "BetaMod", "sandboxType": "PUBLIC", "recordType": "APPLICATION"},
+    {"namespace": "nsgamma", "catalogItemId": "c0000000000000000000000000000001", "appName": "GammaAssetPack", "sandboxType": "PUBLIC", "recordType": "APPLICATION"},
+    {"namespace": "nsgamma", "catalogItemId": "c0000000000000000000000000000002", "appName": "GammaApp", "sandboxType": "PUBLIC", "recordType": "APPLICATION"},
+    {"namespace": "nsbeta", "catalogItemId": "b0000000000000000000000000000009", "appName": "BetaDelisted", "sandboxType": "PUBLIC", "recordType": "APPLICATION"}
+  ]
+}

@@ -156,6 +156,13 @@ type Connector interface {
 	FetchLibrary(ctx context.Context, acct AccountRef, creds []byte) (LibraryResult, error)
 }
 
+// Unlinker is optionally implemented by connectors that hold a server-side
+// registration (Amazon devices). The caller invokes it best-effort when a
+// user unlinks an account; failures are logged and never block unlinking.
+type Unlinker interface {
+	Unlink(ctx context.Context, creds []byte) error
+}
+
 // Error classes. Wrap them with fmt.Errorf("...: %w", ErrX) so callers can
 // use errors.Is. Messages must be safe to show to the account owner.
 var (

@@ -1,0 +1,17 @@
+{
+  "response": {
+    "success": {
+      "extensions": {
+        "device_info": {"device_name": "Example's AGSLauncher", "device_serial_number": "SERIAL_PLACEHOLDER", "device_type": "A2UMVHOX7UP4V7"},
+        "customer_info": {"account_pool": "Amazon", "user_id": "amzn1.account.FAKEACCOUNT0000000000000001", "home_region": "NA", "name": "Example Player", "given_name": "Example"}
+      },
+      "tokens": {
+        "website_cookies": [{"Name": "session-token", "Value": "fake-cookie-secret"}],
+        "mac_dms": {"device_private_key": "fake-private-key-secret", "adp_token": "fake-adp-secret"},
+        "bearer": {"access_token": "Atna|fake-access-1", "refresh_token": "Atnr|fake-refresh-1", "expires_in": "3600"}
+      },
+      "customer_id": "amzn1.account.FAKEACCOUNT0000000000000001"
+    }
+  },
+  "request_id": "00000000-0000-0000-0000-000000000001"
+}

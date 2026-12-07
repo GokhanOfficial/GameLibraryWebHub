@@ -1,0 +1,51 @@
+{
+  "nsalpha": {
+    "a0000000000000000000000000000001": {
+      "id": "a0000000000000000000000000000001", "namespace": "nsalpha", "title": "Alpha Game",
+      "categories": [{"path": "games"}, {"path": "applications"}],
+      "keyImages": [
+        {"type": "DieselGameBoxLogo", "url": "https://cdn1.epicgames.com/fake/alpha-logo.png", "width": 800, "height": 300},
+        {"type": "DieselGameBoxTall", "url": "https://cdn1.epicgames.com/fake/alpha-tall.jpg", "width": 1200, "height": 1600},
+        {"type": "DieselGameBox", "url": "https://cdn1.epicgames.com/fake/alpha-wide.jpg", "width": 2560, "height": 1440}
+      ],
+      "releaseInfo": [{"id": "r1", "appId": "AlphaApp", "platform": ["Windows", "Mac"]}],
+      "customAttributes": {"FolderName": {"type": "STRING", "value": "Alpha"}}
+    },
+    "a0000000000000000000000000000002": {
+      "id": "a0000000000000000000000000000002", "namespace": "nsalpha", "title": "Alpha Game - Bonus Pack",
+      "categories": [{"path": "addons/launchable"}, {"path": "addons"}, {"path": "applications"}],
+      "keyImages": [],
+      "mainGameItem": {"id": "a0000000000000000000000000000001", "namespace": "nsalpha", "unsearchable": false}
+    }
+  },
+  "nsbeta": {
+    "b0000000000000000000000000000001": {
+      "id": "b0000000000000000000000000000001", "namespace": "nsbeta", "title": "  Beta Game  ",
+      "categories": [{"path": "games/edition/base"}, {"path": "applications"}],
+      "keyImages": [
+        {"type": "DieselGameBoxLogo", "url": "https://cdn1.epicgames.com/fake/beta-logo.png", "width": 1600, "height": 400},
+        {"type": "Thumbnail", "url": "http://cdn1.epicgames.com/fake/beta-thumb.jpg", "width": 1200, "height": 1600},
+        {"type": "OfferImageWide", "url": "https://cdn1.epicgames.com/fake/beta-wide.jpg", "width": 2560, "height": 1440}
+      ]
+    },
+    "b0000000000000000000000000000002": {
+      "id": "b0000000000000000000000000000002", "namespace": "nsbeta", "title": "Beta Community Mod",
+      "categories": [{"path": "mods"}, {"path": "applications"}],
+      "keyImages": []
+    }
+  },
+  "nsgamma": {
+    "c0000000000000000000000000000001": {
+      "id": "c0000000000000000000000000000001", "namespace": "nsgamma", "title": "Gamma Asset Pack",
+      "categories": [{"path": "assets"}],
+      "keyImages": []
+    },
+    "c0000000000000000000000000000002": {
+      "id": "c0000000000000000000000000000002", "namespace": "nsgamma", "title": "Gamma Game",
+      "categories": [{"path": "applications"}],
+      "keyImages": [
+        {"type": "DieselGameBoxTall", "url": "javascript:alert(1)", "width": 1200, "height": 1600}
+      ]
+    }
+  }
+}

@@ -1,0 +1,11 @@
+{
+  "responseMetadata": {"nextCursor": "cursor-2", "stateToken": "fake-state"},
+  "records": [
+    {"namespace": "nsalpha", "catalogItemId": "a0000000000000000000000000000001", "appName": "AlphaApp", "productId": "p-alpha", "sandboxName": "Live", "sandboxType": "PUBLIC", "recordType": "APPLICATION", "platform": ["Windows"], "acquisitionDate": "2029-01-01T00:00:00.000Z", "dependencies": []},
+    {"namespace": "nsalpha", "catalogItemId": "a0000000000000000000000000000001", "appName": "AlphaApp", "productId": "p-alpha", "sandboxName": "Live", "sandboxType": "PUBLIC", "recordType": "APPLICATION", "platform": ["Mac"]},
+    {"namespace": "ue", "catalogItemId": "e0000000000000000000000000000001", "appName": "MarketplaceAsset", "sandboxType": "PUBLIC", "recordType": "APPLICATION"},
+    {"namespace": "nsprivate", "catalogItemId": "f0000000000000000000000000000001", "appName": "PrivateBuild", "sandboxType": "PRIVATE", "recordType": "APPLICATION"},
+    {"namespace": "nsalpha", "catalogItemId": "a0000000000000000000000000000003", "sandboxType": "PUBLIC", "recordType": "APPLICATION"},
+    {"namespace": "nsalpha", "catalogItemId": "a0000000000000000000000000000002", "appName": "AlphaDLC", "sandboxType": "PUBLIC", "recordType": "APPLICATION"}
+  ]
+}
