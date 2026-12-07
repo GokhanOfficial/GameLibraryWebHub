@@ -89,5 +89,8 @@ A weekly GitHub Action checks the upstream files our store connectors were porte
 **D24. Distribution.**
 GitHub Actions builds and tests, then pushes multi-arch (amd64, arm64) images to GHCR. Deployments only pull and restart images. The repository contains no personal domains, hostnames or credentials; examples use `example.com`.
 
+**D26. Visual direction: "Vitrin".**
+The UI follows the prototype in [design/vitrin-reference.html](design/vitrin-reference.html): a slim left rail of library avatars (my library and each group, with member-color dots), a large group header card with per-member game counts, a "recently played" strip of landscape art, segmented ownership filters with counts plus store chips, keyboard navigation hints, and a portrait cover grid with owner avatar stacks, store glyphs and an "I own it" check. Rounded type (M PLUS Rounded 1c), soft surfaces and both themes as designed. Implementation stays faithful to it; deviations need a reason.
+
 **D25. Testing.**
 Core rules (permissions, group visibility, matching, sync safety) are test-driven. Store connectors are tested against recorded, anonymized responses; CI never uses real tokens. Live end-to-end testing with real store accounts happens on a private test deployment.
