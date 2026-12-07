@@ -1,0 +1,324 @@
+# Deployment Guide
+
+GeekGameLibrary is designed to run as a single self-hosted Docker container behind a TLS-terminating reverse proxy.
+
+## Requirements
+
+- **Container runtime:** Docker Engine with Docker Compose v2 (multi-arch images are published for `linux/amd64` and `linux/arm64`).
+- **Reverse proxy with HTTPS:** Traefik, Caddy, nginx, or equivalent. Plain HTTP is only meant for local development.
+- **Persistent storage:** A Docker volume or bind mount for `/data`, which holds the SQLite database (`/data/ggl.db`).
+- **Optional external credentials:**
+  - A [Steam Web API key](#steam-web-api-key) (`GGL_STEAM_API_KEY`) to sync public Steam profiles automatically.
+  - [IGDB / Twitch credentials](#igdb-credentials) (`GGL_IGDB_CLIENT_ID`, `GGL_IGDB_CLIENT_SECRET`), reserved for upcoming IGDB metadata and matching.
+
+## Docker Compose deployment
+
+1. Copy the example compose file and environment file:
+
+   ```sh
+   cp compose.example.yml compose.yml
+   cp .env.example .env
+   ```
+
+2. Generate the required master key (and optionally a first-run setup token):
+
+   ```sh
+   openssl rand -base64 32   # GGL_MASTER_KEY
+   openssl rand -base64 24   # GGL_SETUP_TOKEN (optional, recommended)
+   ```
+
+3. Edit `.env` for your domain (`games.example.com` below):
+
+   ```env
+   GGL_MASTER_KEY=<output of openssl rand -base64 32>
+   GGL_BASE_URL=https://games.example.com
+   GGL_DATA_DIR=/data
+   GGL_LISTEN=:8080
+   GGL_TRUSTED_PROXIES=172.16.0.0/12
+   GGL_SETUP_TOKEN=<output of openssl rand -base64 24>
+   GGL_STEAM_API_KEY=<your Steam Web API key>
+   GGL_LOG_FORMAT=text
+   ```
+
+4. Pin a release image tag in `compose.yml` (recommended over `:edge` for production):
+
+   ```yaml
+   services:
+     ggl:
+       image: ghcr.io/gokhanofficial/geekgamelibrary:0.1
+       restart: unless-stopped
+       env_file: .env
+       volumes:
+         - ggl-data:/data
+       ports:
+         - "127.0.0.1:8080:8080"
+
+   volumes:
+     ggl-data:
+   ```
+
+   Published tags on GHCR follow `.github/workflows/publish.yml`: semver (`0.1.0`, `0.1`), commit SHA, and `edge` (from `main`).
+
+5. Configure your reverse proxy (see [Reverse proxy examples](#reverse-proxy-examples)) and start the stack:
+
+   ```sh
+   docker compose up -d
+   ```
+
+6. Open `https://games.example.com` to complete first-run setup and create the initial admin account. Once the admin account exists, you may remove `GGL_SETUP_TOKEN` from `.env` if you wish; setup is permanently closed after the first user is created.
+
+> **Bind mounts and permissions:** The container runs as distroless `nonroot` (UID/GID `65532`). If you use a host bind mount instead of a named Docker volume, ensure the host directory is writable by `65532:65532`.
+
+## Environment variables
+
+Configuration follows strict precedence: **environment variable > YAML config file (`GGL_CONFIG`) > admin panel setting > default**. Values set via environment variables or the config file appear as locked in the admin panel. Secrets are accepted from the environment only and are never read from the YAML file. Empty values in `.env` are treated as unset.
+
+| Variable | Default | Required | YAML key | Description |
+|---|---|---|---|---|
+| `GGL_MASTER_KEY` | *(none)* | **Yes** | *(env only)* | 32 random bytes, standard base64 (`openssl rand -base64 32`). Server refuses to start without a valid key. |
+| `GGL_BASE_URL` | *(empty)* | Recommended | `base_url` | Public absolute `http://` or `https://` URL (e.g. `https://games.example.com`). Required for Steam OpenID linking, full invite URLs, `Secure`/`__Host-` cookies, HSTS, and trusted cross-origin checks. |
+| `GGL_DATA_DIR` | `/data` | No | `data_dir` | Directory containing the SQLite database (`ggl.db`). Keep `/data` inside the container. |
+| `GGL_LISTEN` | `:8080` | No | `listen` | TCP address the HTTP server binds to. |
+| `GGL_LOG_FORMAT` | `text` | No | `log_format` | Structured log output format: `text` or `json`. |
+| `GGL_CONFIG` | *(empty)* | No | *(env only)* | Path to an optional YAML configuration file (e.g. `/data/config.yaml`). Unknown YAML keys cause startup to fail. |
+| `GGL_TRUSTED_PROXIES` | *(empty)* | Behind a proxy | `trusted_proxies` | Comma-separated IP addresses or CIDRs of reverse proxies allowed to supply the client IP via `X-Forwarded-For`. |
+| `GGL_TRUST_CF_CONNECTING_IP` | `false` | No | `trust_cf_connecting_ip` | When `true`, honor `CF-Connecting-IP` from peers in `GGL_TRUSTED_PROXIES`. Enable **only** behind Cloudflare or a proxy that overwrites this header. |
+| `GGL_SETUP_TOKEN` | *(empty)* | No | *(env only)* | Optional secret required on `POST /api/v1/setup` to prevent strangers from claiming a fresh public instance. Generate with `openssl rand -base64 24`. |
+| `GGL_STEAM_API_KEY` | *(empty)* | No | *(env only)* | Instance-wide Steam Web API key used to sync public Steam libraries. Without it, Steam accounts can only sync with a per-account key. |
+| `GGL_SYNC_INTERVAL` | `12h` | No | `sync_interval` | Automatic sync period per store account (Go duration, `15m` to `720h`). Leave unset in env/file if you want to edit it live in **Admin → Settings**. |
+| `GGL_IGDB_CLIENT_ID` | *(empty)* | No | *(env only)* | Twitch application client ID for IGDB (displayed in **Admin → Settings**; active IGDB matching is not yet enabled in v0.1.0). |
+| `GGL_IGDB_CLIENT_SECRET` | *(empty)* | No | *(env only)* | Twitch application client secret for IGDB (secret, shown only as Set/Not set; active IGDB matching is not yet enabled in v0.1.0). |
+
+## Secrets handling
+
+### Master key (`GGL_MASTER_KEY`)
+
+The master key is never used directly. At startup, GeekGameLibrary derives three isolated 32-byte subkeys via HKDF-SHA256:
+
+- **Token encryption (`token-encryption`):** Encrypts stored store refresh tokens, per-account Steam API keys (`store_credentials`), and in-flight link state (`pending_auth`) using AES-256-GCM with row-bound authenticated data.
+- **Image signing (`image-signing`):** HMAC-SHA256 signs `/img/...` proxy URLs.
+- **CSRF (`csrf`):** Derives stateless session-bound CSRF tokens.
+
+**Operational rules for `GGL_MASTER_KEY`:**
+
+- **Back it up securely** (for example in a password manager or encrypted secrets store) alongside your database backups.
+- **Never lose it:** Without the exact master key, existing `store_credentials` rows cannot be decrypted. Accounts will move to `Reconnect needed` (`credentials_unreadable`) and every user will have to re-link their store accounts.
+- **Never rotate it casually:** Multi-version key rotation is not yet implemented in v0.1.0. Changing `GGL_MASTER_KEY` immediately invalidates all stored store tokens, active CSRF tokens, and previously signed image URLs.
+- Keep `.env` out of version control and restrict its filesystem permissions (`chmod 600 .env`).
+
+## HTTPS requirement
+
+Always run GeekGameLibrary behind HTTPS in production and set `GGL_BASE_URL=https://games.example.com`.
+
+When `GGL_BASE_URL` uses `https://`:
+
+- Session and CSRF cookies are marked `Secure` and prefixed with `__Host-` (`__Host-ggl_session` and `__Host-ggl_csrf`), preventing cookies from being set over plain HTTP or planted from a sibling subdomain.
+- Responses include `Strict-Transport-Security: max-age=31536000`.
+- Cross-origin protection trusts the exact origin from `GGL_BASE_URL`.
+- Steam OpenID 2.0 linking works (Steam linking is disabled if `GGL_BASE_URL` is empty).
+
+If an instance switches from `http://` to `https://` later, existing plain-HTTP sessions end and users simply sign in again.
+
+## Reverse proxies and client IP headers
+
+### Why `GGL_TRUSTED_PROXIES` matters
+
+GeekGameLibrary rate-limits failed login attempts per client IP (20 free failures, then exponential backoff up to 15 minutes) and per username (5 free failures), with a separate per-IP budget for invalid invite tokens (10 free failures).
+
+If the app sits behind a reverse proxy and `GGL_TRUSTED_PROXIES` is empty:
+
+- Every request appears to come from the proxy's IP address.
+- All visitors share a single IP rate-limit bucket, so one attacker's failed logins can lock everyone else out.
+- The server logs a startup warning whenever `GGL_BASE_URL` is `https://` and `GGL_TRUSTED_PROXIES` is empty.
+
+Set `GGL_TRUSTED_PROXIES` to the exact IP address or Docker subnet of the proxy as seen by the container (for example `172.16.0.0/12`, `10.0.0.0/8`, or the single host bridge IP like `172.17.0.1`). Only list proxies that **overwrite or append reliably to `X-Forwarded-For`** — GeekGameLibrary reads the right-most address in `X-Forwarded-For` that is not itself a trusted proxy.
+
+### `GGL_TRUST_CF_CONNECTING_IP`
+
+Enable `GGL_TRUST_CF_CONNECTING_IP=true` **only** when traffic passes through Cloudflare (or a proxy that unconditionally overwrites `CF-Connecting-IP`). Any other proxy passes a client-supplied `CF-Connecting-IP` header through unchanged, which would let an attacker spoof their rate-limit identity on every request. This setting has no effect unless `GGL_TRUSTED_PROXIES` is also configured.
+
+### Reverse proxy examples
+
+All examples below expose GeekGameLibrary at `https://games.example.com`.
+
+#### Traefik (Docker labels)
+
+Attach the container to your Traefik proxy network (remove the host `ports:` binding so traffic flows only through Traefik):
+
+```yaml
+services:
+  ggl:
+    image: ghcr.io/gokhanofficial/geekgamelibrary:0.1
+    restart: unless-stopped
+    env_file: .env
+    volumes:
+      - ggl-data:/data
+    networks:
+      - proxy
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.ggl.rule=Host(`games.example.com`)"
+      - "traefik.http.routers.ggl.entrypoints=websecure"
+      - "traefik.http.routers.ggl.tls=true"
+      - "traefik.http.routers.ggl.tls.certresolver=letsencrypt"
+      - "traefik.http.services.ggl.loadbalancer.server.port=8080"
+
+networks:
+  proxy:
+    external: true
+
+volumes:
+  ggl-data:
+```
+
+Set `GGL_TRUSTED_PROXIES` to the `proxy` Docker network CIDR (or Traefik's container IP).
+
+#### Traefik (file provider)
+
+If Traefik routes to `127.0.0.1:8080` using a dynamic file configuration:
+
+```yaml
+http:
+  routers:
+    ggl:
+      rule: "Host(`games.example.com`)"
+      entryPoints:
+        - websecure
+      service: ggl
+      tls:
+        certResolver: letsencrypt
+
+  services:
+    ggl:
+      loadBalancer:
+        servers:
+          - url: "http://127.0.0.1:8080"
+```
+
+#### Caddy
+
+```caddyfile
+games.example.com {
+    reverse_proxy 127.0.0.1:8080
+}
+```
+
+Caddy automatically obtains and renews TLS certificates and forwards `Host`, `X-Forwarded-For`, and `X-Forwarded-Proto`. Set `GGL_TRUSTED_PROXIES` to the proxy address as seen by the container (for example the Docker bridge gateway IP when Caddy runs on the host).
+
+#### nginx
+
+```nginx
+server {
+    listen 80;
+    listen [::]:80;
+    server_name games.example.com;
+    return 301 https://$host$request_uri;
+}
+
+server {
+    listen 443 ssl http2;
+    listen [::]:443 ssl http2;
+    server_name games.example.com;
+
+    ssl_certificate     /etc/letsencrypt/live/games.example.com/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/games.example.com/privkey.pem;
+
+    location / {
+        proxy_pass http://127.0.0.1:8080;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_read_timeout 60s;
+    }
+}
+```
+
+Using `X-Forwarded-For $remote_addr` overwrites any client-spoofed header when nginx is the edge proxy. If another trusted proxy (such as Cloudflare) sits in front of nginx, configure nginx's `real_ip` module or pass `$proxy_add_x_forwarded_for` together with the matching `GGL_TRUSTED_PROXIES` / `GGL_TRUST_CF_CONNECTING_IP` settings.
+
+## Data volume and backups
+
+All persistent state lives in `/data/ggl.db`. GeekGameLibrary opens SQLite in **WAL mode** (`journal_mode=WAL`), which creates sibling `ggl.db-wal` and `ggl.db-shm` files while running.
+
+**Do not copy `ggl.db` directly while the container is running** — doing so without the matching WAL state can produce a corrupt backup. Use one of these two safe methods:
+
+### Option 1: Cold backup (simplest)
+
+Stop the container briefly so SQLite checkpoints the WAL, copy `/data`, and start it again:
+
+```sh
+docker compose stop ggl
+# Copy /data from your bind mount or named volume, for example:
+docker run --rm -v ggl-data:/data:ro -v "$PWD/backups":/backup alpine \
+  sh -c 'cp /data/ggl.db "/backup/ggl-$(date -u +%Y%m%dT%H%M%SZ).db"'
+docker compose start ggl
+```
+
+### Option 2: Online backup with `sqlite3 .backup`
+
+If `/data` is a host bind mount (or accessible from a host with `sqlite3` installed), take a consistent hot snapshot without stopping the server:
+
+```sh
+sqlite3 /path/to/ggl-data/ggl.db ".backup '/path/to/backups/ggl-$(date -u +%Y%m%dT%H%M%SZ).db'"
+```
+
+Always store a separate encrypted backup of `GGL_MASTER_KEY` — a database backup alone cannot decrypt stored store tokens without the key.
+
+## Upgrading
+
+1. Back up `/data/ggl.db` (see [Data volume and backups](#data-volume-and-backups)).
+2. Update the image tag in `compose.yml` if pinned, then pull and recreate the container:
+
+   ```sh
+   docker compose pull
+   docker compose up -d
+   ```
+
+3. Embedded database migrations (`goose`) run automatically at startup before the HTTP server opens for traffic. Check `docker compose logs ggl` for the `starting` log line showing `version` and `migrations_applied`.
+
+## Health check
+
+The container image includes a built-in Docker health check that runs every 30 seconds (`timeout=5s`, `start-period=10s`, `retries=3`):
+
+```dockerfile
+HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 CMD ["/ggl", "healthcheck"]
+```
+
+Because the runtime image is distroless (no shell or `curl`), the binary provides a `healthcheck` subcommand that probes `http://127.0.0.1:<port>/healthz` (derived from `GGL_LISTEN`) and exits `0` on HTTP 200 or `1` otherwise.
+
+You can also probe `GET /healthz` from an external monitor or reverse proxy. It pings SQLite (2-second timeout) and returns:
+
+- `200 OK` with `{"status":"ok"}`
+- `503 Service Unavailable` with `{"status":"unavailable"}`
+
+## Steam Web API key
+
+To allow syncing public Steam libraries automatically across all users on your instance:
+
+1. Sign in to [https://steamcommunity.com/dev/apikey](https://steamcommunity.com/dev/apikey) with a non-limited Steam account.
+2. Enter your instance's domain name (for example `games.example.com`) and agree to the Steam Web API Terms of Use.
+3. Copy the 32-character key and set `GGL_STEAM_API_KEY` in `.env`, then restart the container.
+
+If `GGL_STEAM_API_KEY` is not set, GeekGameLibrary logs a warning at startup. Users can still link Steam accounts (as long as `GGL_BASE_URL` is set), and each user can supply their own per-account Steam Web API key in the UI to sync their own library.
+
+## IGDB credentials
+
+GeekGameLibrary recognizes `GGL_IGDB_CLIENT_ID` and `GGL_IGDB_CLIENT_SECRET` in the environment and reports their status in **Admin → Settings**.
+
+> **v0.1.0 note:** Cross-store matching currently uses normalized title matching; active IGDB metadata fetching and `external_games` matching are planned for a follow-up release. You do not need IGDB credentials to run v0.1.0, though you can register them in advance.
+
+To create Twitch/IGDB client credentials:
+
+1. Go to the Twitch Developer Console at [https://dev.twitch.tv/console](https://dev.twitch.tv/console) and sign in (two-factor authentication is required by Twitch).
+2. Register a new application (set OAuth Redirect URL to `http://localhost` or your instance URL; GeekGameLibrary uses the client credentials flow).
+3. Copy the **Client ID** into `GGL_IGDB_CLIENT_ID` and generate a **Client Secret** for `GGL_IGDB_CLIENT_SECRET`.
+
+## Resource usage notes
+
+GeekGameLibrary is lightweight and built to run comfortably on a small shared VPS or Raspberry Pi:
+
+- **Idle memory:** Typically a few tens of megabytes for the static Go binary and SQLite page cache.
+- **Password hashing:** Login and sign-up use argon2id (`m=19 MiB`, `t=2`, `p=1`), capped at 2 concurrent hashes (`~38 MiB` peak) so a login burst cannot exhaust RAM. Requests that wait more than 3 seconds for a slot receive `503 server_busy`.
+- **Background sync:** Bounded to at most 3 concurrent store account syncs globally and 1 active run per account.
+- **Image proxy:** Streams artwork directly without writing to disk, capped at 15 MiB per image, 30-second upstream timeout, and 16 concurrent upstream fetches. Responses carry `Cache-Control: public, max-age=2592000, immutable` so browsers and CDNs cache artwork efficiently.
+- **Disk usage:** Only SQLite metadata is stored (no cached images); a few thousand games across a group of friends typically take a few megabytes on disk.

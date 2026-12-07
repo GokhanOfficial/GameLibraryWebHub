@@ -1,0 +1,40 @@
+# Changelog
+
+All notable changes to GeekGameLibrary are documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+## [0.1.0] - 2026-12-07
+
+First public release of GeekGameLibrary.
+
+### Added
+
+- **Single-binary server & embedded SPA:** Go backend (`CGO_ENABLED=0`) with embedded React/Vite/TypeScript frontend, SQLite storage in WAL mode (`modernc.org/sqlite`), embedded goose migrations, and multi-arch (`linux/amd64`, `linux/arm64`) distroless container images.
+- **Authentication & security:**
+  - First-run admin setup with optional `GGL_SETUP_TOKEN` gate.
+  - Local accounts with argon2id password hashing, sliding 30-day server-side sessions (`__Host-ggl_session` over HTTPS), stateless session-bound CSRF tokens, cross-origin request protection, and per-IP/per-username login rate limiting (plus separate invite-token rate limiting).
+  - Session management (view and revoke active sessions; password changes revoke all other sessions).
+  - HKDF-SHA256 key derivation from `GGL_MASTER_KEY` and AES-256-GCM encryption with row-bound AAD for stored store credentials and link-flow state.
+  - Reverse proxy client IP resolution via `GGL_TRUSTED_PROXIES` and opt-in `GGL_TRUST_CF_CONNECTING_IP`.
+- **Groups & invites:**
+  - Instance invites (admin) and group invite links (group owner) with configurable max uses (1–50), expiry (1–720 hours), one-time URL reveal, authority checks, and revocation.
+  - Sharing groups with owner/member roles, member management, ownership transfer, and per-user default library selection.
+- **Store connectors:**
+  - **Steam:** OpenID 2.0 linking, instance-wide `GGL_STEAM_API_KEY`, playtime and recently played tracking, and per-account Steam Web API key support for private libraries.
+  - **Epic Games Store:** Guided authorization-code paste flow, library and catalog sync, DLC/non-game filtering.
+  - **GOG:** Guided redirect-URL paste flow, Galaxy OAuth token refresh, library and metadata sync.
+  - **Amazon Games:** Guided PKCE redirect-URL paste flow, device registration/deregistration, and entitlements sync.
+  - Multiple linked accounts per store per user; store accounts are unique to one user per instance.
+- **Sync engine & matching:**
+  - Automatic background sync every 12 hours by default (configurable from 15m to 720h) and manual sync with a 5-minute per-account cooldown.
+  - Sync safety: failed or empty fetches never delete existing ownership data; items missing from a non-empty fetch are purged after a 30-day grace period.
+  - Cross-store game matching by normalized title.
+- **Library & UI ("Vitrin"):**
+  - Personal and pooled group libraries with cover grid and list views, virtualized scrolling, recently played strip, search, sorting (A–Z, recently played, playtime), ownership filters (*All*, *I own it*, *I don't own it*, *Everyone owns it*), store filters, owner filters, and keyboard navigation.
+  - Game detail panel with ownership breakdown, launcher links for owned games, store page links, and per-game *Hide from my groups* toggle.
+  - Signed, uncached `/img/...` image proxy with host allowlist, size/timeout caps, and immutable cache headers.
+  - English and Turkish localization, light/dark/system themes, and responsive mobile layout.
+- **Admin panel:** Users management (promote/demote, disable/enable, delete), instance and group invite overview/revocation, runtime settings (`sync.interval`, locked env/file status, secret presence indicators), and system-wide sync health overview.

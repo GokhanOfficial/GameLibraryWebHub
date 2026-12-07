@@ -1,52 +1,104 @@
 # GeekGameLibrary
 
-A self-hosted, invite-only web app that brings your Steam, Epic Games Store, GOG and Amazon Games libraries into one place and shows the pooled library of a group of friends, so you can see who owns what.
+A self-hosted, invite-only web app that brings your **Steam**, **Epic Games Store**, **GOG**, and **Amazon Games** libraries into one place and lets groups of friends browse a pooled library together.
 
-**Status: early rewrite in progress.** The Go backend and React frontend are being rebuilt from scratch. Only the foundation exists today (server, database, migrations, health check, embedded web app shell); none of the features below work yet.
+GeekGameLibrary is built for **seeing** who owns what — never for sharing accounts or credentials. Store tokens are encrypted at rest and never exposed to other users.
 
-## Planned features
+## Features (v0.1.0)
 
-- Invite-only accounts with local username and password sign-in, and groups of friends with a pooled library.
-- Connectors for Steam, Epic Games Store, GOG and Amazon Games, with several accounts per store.
-- One unified library: the same game appears once across stores, with grid and list views, search and filters.
-- Group library with ownership info: who owns a game, launch links for what you own, store links for what you do not.
-- Steam playtime, manual and periodic sync, an admin panel, English and Turkish UI, light and dark themes, mobile layout.
+- **Invite-only accounts and groups:** Local username/password accounts (argon2id, server-side sessions, CSRF protection, rate limiting). Create groups of friends to pool libraries, share expiring group invite links, and switch between your personal library and any group.
+- **Four store connectors:** Link one or more accounts per store for Steam (OpenID 2.0 + Web API, with per-account API key fallback for private profiles), Epic Games Store, GOG, and Amazon Games.
+- **Unified library:** Games owned across multiple stores are deduplicated automatically by normalized title, with cover grid and list views, search, sorting (A–Z, recently played, playtime), keyboard navigation, and a recently played strip.
+- **Pooled group view:** Filter by *I own it*, *I don't own it*, or *Everyone owns it*, as well as by store and owner. Owned games include launcher links; games you do not own show who has them and link to the store page.
+- **Per-game privacy:** Hide individual games you own from group views without removing them from your personal library.
+- **Safe syncing:** Automatic periodic sync (every 12 hours by default) plus manual sync with a 5-minute cooldown. Failed or empty fetches never delete existing ownership data.
+- **Admin panel:** Manage users, instance and group invites, runtime settings, and a system-wide sync health overview.
+- **UI & localization:** English and Turkish interface, light/dark/system themes, and responsive mobile layout.
 
-Store credentials are stored encrypted. The product is for seeing libraries, not sharing accounts.
+## How it works
 
-## Quick start (Docker)
+GeekGameLibrary ships as a **single static Go binary** (`CGO_ENABLED=0`) with the **React single-page app embedded** and a single **SQLite** database (WAL mode) stored in `/data/ggl.db`.
 
-```sh
-cp compose.example.yml compose.yml
-cp .env.example .env
-# put a fresh key into GGL_MASTER_KEY:
-openssl rand -base64 32
-docker compose up -d
-```
+- **Encryption at rest:** Store refresh tokens, per-account Steam API keys, and in-flight link state are encrypted with AES-256-GCM using a subkey derived via HKDF-SHA256 from `GGL_MASTER_KEY`.
+- **Signed image proxy:** Artwork is never saved to disk. The server rewrites image URLs to HMAC-signed `/img/...` URLs, fetches only from an allowlist of store and IGDB CDN hosts with size and timeout caps, and sends immutable cache headers.
+- **Cross-store matching:** Store products are matched onto canonical games by normalized title in v0.1.0 (configuration hooks for IGDB credentials are present for upcoming IGDB matching).
 
-The server listens on port 8080 and keeps its SQLite database in the `/data` volume. Put it behind a reverse proxy that terminates TLS and set `GGL_BASE_URL` to the public URL (see `compose.example.yml`). Back up the master key together with the data volume: without the key, stored credentials cannot be decrypted.
+## Quick start (Docker Compose)
 
-The server refuses to start without a valid `GGL_MASTER_KEY`.
+1. Copy the example files:
 
-## Configuration
+   ```sh
+   cp compose.example.yml compose.yml
+   cp .env.example .env
+   ```
 
-Environment variables (see `.env.example`): `GGL_MASTER_KEY` (required), `GGL_BASE_URL`, `GGL_DATA_DIR`, `GGL_LISTEN`, `GGL_LOG_FORMAT`, `GGL_TRUSTED_PROXIES` (set it behind a reverse proxy), `GGL_TRUST_CF_CONNECTING_IP`, `GGL_SETUP_TOKEN` (optionally gates the first-run admin setup), and an optional YAML file via `GGL_CONFIG`. Environment values win over the file.
+2. Generate a master key and edit `.env`:
+
+   ```sh
+   openssl rand -base64 32
+   ```
+
+   Set at least:
+   - `GGL_MASTER_KEY` — the 32-byte base64 key you just generated (**back it up**; losing it makes stored store credentials unreadable).
+   - `GGL_BASE_URL` — the public HTTPS URL of your instance (for example `https://games.example.com`). Required for Steam OpenID linking, full invite links, and `Secure`/`__Host-` cookies.
+   - `GGL_TRUSTED_PROXIES` — the IP or CIDR of your reverse proxy (for example `172.16.0.0/12`) so login rate limiting tracks real client IPs.
+   - `GGL_SETUP_TOKEN` *(optional, recommended)* — generate with `openssl rand -base64 24` to protect first-run admin setup on a publicly reachable server.
+   - `GGL_STEAM_API_KEY` *(optional)* — instance-wide Steam Web API key for syncing public Steam libraries.
+
+3. Start the container behind a TLS-terminating reverse proxy:
+
+   ```sh
+   docker compose up -d
+   ```
+
+4. Open `https://games.example.com` in your browser to create the first account. That account automatically becomes the instance administrator.
+
+The container listens on port `8080`, runs as a non-root distroless user (`65532:65532`), and persists its SQLite database in the `/data` volume. See the [Deployment Guide](docs/deployment.md) for reverse proxy configs (Traefik, Caddy, nginx), backups, and the complete environment variable reference.
+
+## Documentation
+
+- [Documentation Index](docs/README.md)
+- [Deployment Guide](docs/deployment.md) — Docker Compose, environment variables, reverse proxies, backups, upgrading
+- [User Guide](docs/user-guide.md) — setup, invites, groups, linking each store, syncing, library filters, admin panel
+- [Architecture](docs/architecture.md) — system layout, data model, sync, image proxy, HTTP security
+- [HTTP API Contract](docs/api.md) — `/api/v1` endpoints, types, error codes
+- [Decisions](docs/decisions.md) — product and architectural decisions
+- [Roadmap](docs/roadmap.md) — post-MVP plans
+- [Contributing](CONTRIBUTING.md) · [Security Policy](SECURITY.md) · [Changelog](CHANGELOG.md)
 
 ## Development
 
-Requires Go 1.27+, Node 24 and `make`.
+Requires **Go 1.27+**, **Node 24**, and **`make`**. All builds use `CGO_ENABLED=0`.
 
 ```sh
-make generate   # regenerate sqlc code (downloads a pinned sqlc into ./bin)
-make test       # go test ./...
-make lint       # go vet, golangci-lint (if installed), web lint and typecheck
-make build      # build the web app, then a static binary at bin/ggl
+make generate                  # regenerate internal/db/sqlc (installs pinned sqlc into ./bin)
+make migration name=<name>     # create a new goose SQL migration in internal/db/migrations
+make test                      # go test ./...
+make lint                      # go vet, golangci-lint (if installed), web lint and typecheck
+make build                     # npm ci && npm run build in web/, then static bin/ggl
 export GGL_MASTER_KEY=$(openssl rand -base64 32)
-make run        # backend on :8080 with data in ./data
-make web-dev    # Vite dev server, proxies /api, /img and /healthz to :8080
+make run                       # backend on :8080 with data in ./data
+make web-dev                   # Vite dev server proxying /api, /img, /healthz to 127.0.0.1:8080
 ```
 
-See [AGENTS.md](AGENTS.md) and the [docs](docs/) for architecture and decisions.
+See [CONTRIBUTING.md](CONTRIBUTING.md) for development guidelines and mock-API frontend workflow.
+
+## Acknowledgements
+
+Store connector authentication, library queries, and launcher URI handling port or reference work from the following open-source projects:
+
+- [legendary](https://github.com/legendary-gl/legendary) (GPL-3.0) — Epic Games Store OAuth, library, and catalog integration
+- [heroic-gogdl](https://github.com/Heroic-Games-Launcher/heroic-gogdl) (GPL-3.0) — GOG Galaxy OAuth constants and token exchange
+- [Heroic Games Launcher](https://github.com/Heroic-Games-Launcher/HeroicGamesLauncher) (GPL-3.0) — GOG library releases flow and store artwork conventions
+- [nile](https://github.com/imLinguin/nile) (GPL-3.0) — Amazon Games PKCE device registration, token refresh, and entitlements sync
+- [PlayniteExtensions](https://github.com/JosefNemec/PlayniteExtensions) (MIT) — Epic and Amazon catalog filtering and launcher URI formats
+- [Lutris](https://github.com/lutris/lutris) (GPL-3.0) — reference for GOG authorization parameters
+
+## Disclaimer
+
+The Epic Games Store, GOG, and Amazon Games integrations rely on **unofficial, undocumented launcher APIs**. These stores may change their endpoints, authentication flows, or terms at any time without notice, which can temporarily or permanently break syncing.
+
+GeekGameLibrary is an independent open-source project and is **not affiliated with, endorsed by, or sponsored by** Valve Corporation (Steam), Epic Games, GOG, Amazon, or Twitch/IGDB. All trademarks belong to their respective owners.
 
 ## License
 
