@@ -49,7 +49,7 @@ export function TopBar({ query, onQueryChange }: Props) {
   return (
     <div className="bar">
       <Link className="word" to="/" aria-label="GeekGameLibrary">
-        <Mark size={34} />
+        <Mark size={38} />
         <span>GeekGameLibrary</span>
       </Link>
       <span className="fill" />

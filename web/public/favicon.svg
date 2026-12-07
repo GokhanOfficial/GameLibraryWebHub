@@ -1,1 +1,44 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="7" fill="#262626"/><path d="M9 11h14v10H9z" fill="none" stroke="#fafafa" stroke-width="2" stroke-linejoin="round"/><path d="M13 16h3m-1.5-1.5v3" stroke="#fafafa" stroke-width="2" stroke-linecap="round"/></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none" role="img">
+  <title>GeekGameLibrary</title>
+  <style>
+    .s { display: none; }
+    .bg0 { stop-color: #ffffff; }
+    .bg1 { stop-color: #dfe8f7; }
+    .rim { stroke: #86abf0; stroke-opacity: 0.55; }
+    .g0 { stop-color: #2a5bd0; }
+    .g1 { stop-color: #172756; }
+    .play { fill: #0fb57c; }
+    @media (max-width: 36px) {
+      .f { display: none; }
+      .s { display: inline; }
+    }
+    @media (prefers-color-scheme: dark) {
+      .bg0 { stop-color: #1c3574; }
+      .bg1 { stop-color: #0e1a3e; }
+      .rim { stroke: #8fb4ff; stroke-opacity: 0.45; }
+      .g0 { stop-color: #ffffff; }
+      .g1 { stop-color: #b9d3ff; }
+      .play { fill: #34e0a1; }
+    }
+  </style>
+  <defs>
+    <linearGradient id="bg" x1="16" y1="0" x2="48" y2="64" gradientUnits="userSpaceOnUse">
+      <stop class="bg0" offset="0" stop-color="#ffffff" />
+      <stop class="bg1" offset="1" stop-color="#dfe8f7" />
+    </linearGradient>
+    <linearGradient id="g" x1="14" y1="12" x2="50" y2="52" gradientUnits="userSpaceOnUse">
+      <stop class="g0" offset="0" stop-color="#2a5bd0" />
+      <stop class="g1" offset="1" stop-color="#172756" />
+    </linearGradient>
+  </defs>
+  <path d="M22 0H42C57.5 0 64 6.5 64 22V42C64 57.5 57.5 64 42 64H22C6.5 64 0 57.5 0 42V22C0 6.5 6.5 0 22 0Z" fill="url(#bg)" />
+  <path class="rim" d="M22 1.25H42C56.6 1.25 62.75 7.4 62.75 22V42C62.75 56.6 56.6 62.75 42 62.75H22C7.4 62.75 1.25 56.6 1.25 42V22C1.25 7.4 7.4 1.25 22 1.25Z" stroke="#86abf0" stroke-opacity="0.55" stroke-width="2.5" />
+  <g class="f">
+    <path d="M46.2 21.8A17.8 17.8 0 1 0 48.2 39.5" stroke="url(#g)" stroke-width="7.5" stroke-linecap="round" />
+    <path class="play" d="M31.5 25.8C31.5 24.5 32.9 23.7 34 24.4L44.2 30.6C45.3 31.2 45.3 32.8 44.2 33.4L34 39.6C32.9 40.3 31.5 39.5 31.5 38.2V25.8Z" fill="#0fb57c" />
+  </g>
+  <g class="s">
+    <path d="M46.2 21.8A17.8 17.8 0 1 0 48.2 39.5" stroke="url(#g)" stroke-width="8.5" stroke-linecap="round" />
+    <path class="play" d="M31 25L45 32L31 39Z" fill="#0fb57c" />
+  </g>
+</svg>

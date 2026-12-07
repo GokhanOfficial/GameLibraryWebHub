@@ -30,7 +30,7 @@ export function Page({ title, lead, back, actions, wide, documentTitle, children
     <>
       <div className="bar simple">
         <Link className="word" to="/" aria-label={t('page.toLibrary')}>
-          <Mark size={34} />
+          <Mark size={38} />
           <span>GeekGameLibrary</span>
         </Link>
         <span className="fill" />
