@@ -14,8 +14,8 @@ export function errorText(t: TFunction, err: unknown, extra?: Record<string, str
   return t('errors.network')
 }
 
-/** Text for a failed manual sync: a 429 is the per-account cooldown (D14). */
+/** Text for a failed manual sync: `429 sync_cooldown` is the per-account cooldown (D14). */
 export function syncErrorText(t: TFunction, err: unknown): string {
-  if (err instanceof ApiError && err.status === 429) return t('accounts.cooldownToast')
+  if (err instanceof ApiError && err.code === 'sync_cooldown') return t('errors.sync_cooldown')
   return errorText(t, err)
 }

@@ -146,7 +146,6 @@
     "syncNow": "Sync now",
     "syncIn": "Sync in {{time}}",
     "syncStarted": "Sync started.",
-    "cooldownToast": "You synced this account a moment ago. Try again when the timer ends.",
     "reconnect": "Reconnect",
     "fixPrivate": "Fix it",
     "linkAnother": "Link another",
@@ -179,17 +178,17 @@
         "title": "You need to reconnect.",
         "help": "The store no longer accepts the saved sign-in. Reconnect to keep syncing."
       },
-      "token_expired": {
+      "credentials_unreadable": {
         "title": "You need to reconnect.",
-        "help": "The saved sign-in expired. Reconnect to keep syncing."
+        "help": "The saved sign-in could not be read. Reconnect to keep syncing."
       },
-      "rate_limited": {
-        "title": "The store asked us to slow down.",
-        "help": "The next sync will try again automatically."
+      "sync_failed": {
+        "title": "The last sync did not finish.",
+        "help": "This is usually temporary. It will be retried automatically."
       },
-      "upstream": {
-        "title": "The store sent an unexpected answer.",
-        "help": "This is usually temporary. The next sync will try again."
+      "store_unavailable": {
+        "title": "This store is not available on this server.",
+        "help": "Nothing is synced for it until the operator enables the store again."
       },
       "warning": {
         "help": ""
@@ -308,8 +307,16 @@
         "invalid_input": "That does not look like what we expected. Check what you copied and try again.",
         "link_expired": "This sign-in took too long and expired. Start over to get a fresh page.",
         "account_linked_elsewhere": "This {{store}} account is already linked to another user on this instance. An account can belong to only one user.",
-        "cancelled": "The sign-in was cancelled. You can try again whenever you like.",
-        "steam_failed": "Steam could not confirm your sign-in. Please try again.",
+        "store_unavailable": "Steam linking needs the server's public address. Ask the operator to set it.",
+        "session_required": "Sign in to this site first, then start the Steam link again.",
+        "link_failed": "Steam could not confirm the sign-in. Please try again.",
+        "not_steam_account": "Only Steam accounts take a Steam Web API key.",
+        "invalid_api_key": "Steam did not accept this API key. Check that you copied all of it.",
+        "api_key_cannot_read_library": "This API key cannot read this library. It must belong to the same Steam account.",
+        "rate_limited": "The store is rate limiting requests. Try again later.",
+        "upstream_error": "The store could not be reached. Please try again.",
+        "wrong_flow": "Steam accounts are linked by signing in on Steam, not by pasting a code.",
+        "invalid_store": "That store is not supported.",
         "unknown": "Linking did not work. Please try again."
       }
     },
@@ -359,7 +366,9 @@
     "title": "Welcome",
     "lead": "Create the first account. It becomes the administrator of this instance.",
     "submit": "Create account",
-    "creating": "Creating"
+    "creating": "Creating",
+    "token": "Setup token",
+    "tokenHint": "The operator set GGL_SETUP_TOKEN on this server; copy it from there."
   },
   "login": {
     "title": "Sign in",
@@ -390,7 +399,9 @@
     "invalid_credentials": "Wrong username or password.",
     "unauthenticated": "Please sign in.",
     "rate_limited": "Too many attempts. Try again in a few minutes.",
-    "already_setup": "This instance is already set up.",
+    "already_set_up": "This instance is already set up.",
+    "setup_token_invalid": "The setup token is missing or wrong.",
+    "server_busy": "The server is busy right now. Try again in a moment.",
     "unknown": "Something went wrong.",
     "network": "Could not reach the server.",
     "forbidden": "You are not allowed to do that.",
@@ -399,7 +410,6 @@
     "csrf_invalid": "Your session looks out of date. Reload the page and try again.",
     "cross_origin": "The request was blocked. Reload the page and try again.",
     "username_taken": "That username is already taken.",
-    "already_set_up": "This instance is already set up.",
     "current_password_invalid": "The current password is not correct.",
     "password_too_short": "The password must be at least 10 characters.",
     "password_too_long": "The password must be at most 256 bytes.",
@@ -422,6 +432,7 @@
     "invite_invalid": "This invite link does not work any more.",
     "invite_max_uses_invalid": "The number of uses must be between 1 and 50.",
     "invite_expiry_invalid": "The expiry must be between 1 hour and 30 days.",
+    "invite_kind_invalid": "That invite filter does not exist.",
     "instance_invite": "This link creates new accounts, so there is nothing to accept.",
     "last_admin": "You can't remove the last administrator. Make someone else an admin first.",
     "cannot_disable_self": "You can't disable your own account.",
@@ -430,8 +441,17 @@
     "unknown_setting": "That setting does not exist.",
     "setting_invalid": "That value is not valid for this setting.",
     "setting_locked": "This setting is set in the server environment and cannot be changed here.",
-    "cooldown": "Try again in a few minutes.",
-    "steam_key_invalid": "Steam did not accept this API key. Check that you copied all of it."
+    "sync_cooldown": "You synced this account a moment ago. Try again when the timer ends.",
+    "invalid_store": "That store is not supported.",
+    "wrong_flow": "Steam accounts are linked by signing in on Steam, not by pasting a code.",
+    "store_unavailable": "This store is not available on this server.",
+    "not_steam_account": "Only Steam accounts take a Steam Web API key.",
+    "invalid_api_key": "Steam did not accept this API key. Check that you copied all of it.",
+    "api_key_cannot_read_library": "This API key cannot read this library. It must belong to the same Steam account.",
+    "link_expired": "The sign-in took too long and expired. Start again.",
+    "account_linked_elsewhere": "This store account is already linked to another user on this instance.",
+    "invalid_input": "That sign-in value could not be used. Copy it again from the store's page.",
+    "upstream_error": "The store could not be reached or answered unexpectedly. Try again."
   },
   "notFound": {
     "title": "Page not found",
@@ -497,7 +517,13 @@
       "label": "Invite link",
       "meta": "Works for up to {{count}} people until {{date}}.",
       "done": "I have copied it"
-    }
+    },
+    "kind": {
+      "all": "All",
+      "instance": "Instance",
+      "group": "Group"
+    },
+    "wholeInstance": "Whole instance"
   },
   "groups": {
     "page": {
@@ -665,8 +691,9 @@
       }
     },
     "invites": {
-      "title": "Instance invites",
-      "lead": "Links that let someone create an account on this instance (D8). Each link shows its address only once."
+      "title": "Invites",
+      "lead": "Instance invites create accounts; group invites add the newcomer to one group (D8). Each link shows its address only once.",
+      "filterLabel": "Show invites"
     },
     "settings": {
       "title": "Runtime settings",
@@ -677,7 +704,8 @@
       "source": {
         "env": "Set in the server environment",
         "db": "Changed here",
-        "default": "Default value"
+        "default": "Default value",
+        "file": "Set in the server configuration file"
       },
       "secretSet": "Set",
       "secretUnset": "Not set",

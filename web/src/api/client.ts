@@ -16,10 +16,15 @@ export class ApiError extends Error {
   }
 }
 
+// The CSRF cookie is httpOnly-capable and its name differs between http and
+// https (`ggl_csrf` vs `__Host-ggl_csrf`), so the token is kept in memory only:
+// taken from the `csrfToken` field of the session responses and refreshed
+// through GET /auth/me when it is missing or the server rejects it.
 let csrfToken: string | null = null
 let onUnauthorized: (() => void) | null = null
+let csrfRefresher: (() => Promise<string | null>) | null = null
 
-/** Remembers the CSRF token from `/auth/me`. */
+/** Remembers the CSRF token from `/auth/me`, login, setup or invite sign-up. */
 export function setCsrfToken(token: string | null) {
   csrfToken = token
 }
@@ -29,9 +34,20 @@ export function setUnauthorizedHandler(handler: (() => void) | null) {
   onUnauthorized = handler
 }
 
-function csrfFromCookie(): string | null {
-  const match = /(?:^|;\s*)ggl_csrf=([^;]+)/.exec(document.cookie)
-  return match?.[1] ? decodeURIComponent(match[1]) : null
+/** Fetches a fresh token from `/auth/me`; `null` when there is no session. */
+export function setCsrfRefresher(refresher: (() => Promise<string | null>) | null) {
+  csrfRefresher = refresher
+}
+
+async function refreshCsrfToken(): Promise<string | null> {
+  if (!csrfRefresher) return null
+  try {
+    const token = await csrfRefresher()
+    csrfToken = token
+    return token
+  } catch {
+    return null
+  }
 }
 
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS'])
@@ -42,6 +58,8 @@ type RequestOptions = {
   signal?: AbortSignal
   /** Do not trigger the global 401 handler (used by the session probe and login forms). */
   quiet401?: boolean
+  /** Marks the single retry after a refreshed CSRF token. */
+  retriedCsrf?: boolean
 }
 
 async function parseError(res: Response): Promise<ApiError> {
@@ -61,30 +79,49 @@ async function parseError(res: Response): Promise<ApiError> {
   return new ApiError(res.status, code, message, retryAfter)
 }
 
-export async function api<T>(path: string, opts: RequestOptions = {}): Promise<T> {
-  const method = (opts.method ?? 'GET').toUpperCase()
+async function send(path: string, method: string, opts: RequestOptions, token: string | null): Promise<Response> {
   const headers: Record<string, string> = { Accept: 'application/json' }
   if (opts.body !== undefined) headers['Content-Type'] = 'application/json'
-  if (!SAFE_METHODS.has(method)) {
-    const token = csrfToken ?? csrfFromCookie()
-    if (token) headers['X-CSRF-Token'] = token
-  }
-
-  const res = await fetch(BASE + path, {
+  if (token) headers['X-CSRF-Token'] = token
+  return fetch(BASE + path, {
     method,
     headers,
     credentials: 'same-origin',
     body: opts.body === undefined ? undefined : JSON.stringify(opts.body),
     signal: opts.signal,
   })
+}
 
-  if (!res.ok) {
-    if (res.status === 401 && !opts.quiet401) onUnauthorized?.()
-    throw await parseError(res)
-  }
+async function parseBody<T>(res: Response): Promise<T> {
   if (res.status === 204) return undefined as T
   const text = await res.text()
   return (text ? JSON.parse(text) : undefined) as T
+}
+
+export async function api<T>(path: string, opts: RequestOptions = {}): Promise<T> {
+  const method = (opts.method ?? 'GET').toUpperCase()
+  const unsafe = !SAFE_METHODS.has(method)
+
+  // An unsafe method needs the token; fetch one first when the page still has none.
+  let token = unsafe ? (csrfToken ?? (await refreshCsrfToken())) : null
+
+  let res = await send(path, method, opts, token)
+  if (res.ok) return parseBody<T>(res)
+
+  let error = await parseError(res)
+  // A stale token is recoverable: refresh once from /auth/me and replay the request.
+  if (unsafe && error.code === 'csrf_invalid' && !opts.retriedCsrf) {
+    const fresh = await refreshCsrfToken()
+    if (fresh && fresh !== token) {
+      token = fresh
+      res = await send(path, method, { ...opts, retriedCsrf: true }, token)
+      if (res.ok) return parseBody<T>(res)
+      error = await parseError(res)
+    }
+  }
+
+  if (error.status === 401 && !opts.quiet401) onUnauthorized?.()
+  throw error
 }
 
 export const get = <T>(path: string, signal?: AbortSignal) => api<T>(path, { signal })

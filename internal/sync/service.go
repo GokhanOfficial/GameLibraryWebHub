@@ -45,7 +45,7 @@ const (
 	CodeNeedsReauth    = "needs_reauth"
 	CodeSyncFailed     = "sync_failed"
 	CodeStoreMissing   = "store_unavailable"
-	CodeCredsUnreadble = "credentials_unreadable"
+	CodeCredsUnreadable = "credentials_unreadable"
 )
 
 // User-safe messages stored in store_accounts.last_error. Raw error text from
@@ -337,7 +337,7 @@ func (s *Service) run(ctx context.Context, id int64) {
 	creds, err := s.OpenCredentials(ctx, s.q, id)
 	if err != nil {
 		log.WarnContext(ctx, "sync: credentials unreadable")
-		s.setFailure(ctx, acct, StatusNeedsReauth, CodeCredsUnreadble, msgCredsGone, retry)
+		s.setFailure(ctx, acct, StatusNeedsReauth, CodeCredsUnreadable, msgCredsGone, retry)
 		return
 	}
 

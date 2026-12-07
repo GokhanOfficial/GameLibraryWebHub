@@ -2,18 +2,20 @@ import type { UseMutationResult } from '@tanstack/react-query'
 import { Link2, ShieldAlert } from 'lucide-react'
 import { useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
-import type { Invite, InviteCreateBody, InviteCreated, InviteStatus } from '@/api/types'
+import type { Invite, InviteCreateBody, InviteCreated, InviteKindFilter, InviteStatus } from '@/api/types'
 import { Notice } from '@/components/page/Page'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { CopyField } from '@/components/ui/copy-field'
 import { Field, SelectField } from '@/components/ui/fields'
+import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { useToast } from '@/components/ui/toast'
 import { errorText } from '@/lib/errors'
 import { formatDate } from '@/lib/format'
 
 const EXPIRY_HOURS = [24, 72, 168, 720] as const
+const KINDS: readonly InviteKindFilter[] = ['all', 'instance', 'group']
 const TONE: Record<InviteStatus, 'ok' | 'neutral' | 'warn' | 'danger'> = {
   active: 'ok',
   used: 'neutral',
@@ -30,13 +32,29 @@ type Props = {
   revoke: UseMutationResult<void, Error, number>
   /** Initial "uses" value: a group link serves a few friends, an instance link one newcomer. */
   defaultUses: number
+  /** Admin tab: filter across instance and group invites (the server lists one kind per request). */
+  kind?: InviteKindFilter
+  onKindChange?: (kind: InviteKindFilter) => void
+  /** Admin tab: name the group each invite belongs to, or "whole instance". */
+  showKindColumn?: boolean
 }
 
 /**
  * Create / list / revoke invite links. The URL of a new link is shown once, in a
  * panel that stays until dismissed, because the server never returns it again.
  */
-export function InvitesPanel({ scope, invites, loading, error, create, revoke, defaultUses }: Props) {
+export function InvitesPanel({
+  scope,
+  invites,
+  loading,
+  error,
+  create,
+  revoke,
+  defaultUses,
+  kind,
+  onKindChange,
+  showKindColumn = false,
+}: Props) {
   const { t, i18n } = useTranslation()
   const locale = i18n.resolvedLanguage ?? 'en'
   const toast = useToast()
@@ -81,6 +99,25 @@ export function InvitesPanel({ scope, invites, loading, error, create, revoke, d
           <div className="reveal-foot">
             <Button onClick={() => setCreated(null)}>{t('invites.reveal.done')}</Button>
           </div>
+        </div>
+      )}
+
+      {kind && onKindChange && (
+        <div className="invite-filter">
+          <span className="dim">{t('admin.invites.filterLabel')}</span>
+          <ToggleGroup
+            type="single"
+            value={kind}
+            onValueChange={(next) => next && onKindChange(next as InviteKindFilter)}
+            aria-label={t('admin.invites.filterLabel')}
+            className="vt-text"
+          >
+            {KINDS.map((k) => (
+              <ToggleGroupItem key={k} value={k}>
+                {t(`invites.kind.${k}`)}
+              </ToggleGroupItem>
+            ))}
+          </ToggleGroup>
         </div>
       )}
 
@@ -131,6 +168,13 @@ export function InvitesPanel({ scope, invites, loading, error, create, revoke, d
               <div className="row-main">
                 <div className="row-title">
                   <Badge tone={TONE[inv.status]}>{t(`invites.status.${inv.status}`)}</Badge>
+                  {showKindColumn && (
+                    <span className="row-kind">
+                      {inv.kind === 'group' && inv.groupName
+                        ? inv.groupName
+                        : t('invites.wholeInstance')}
+                    </span>
+                  )}
                   <b>{t('invites.used', { used: inv.useCount, max: inv.maxUses })}</b>
                 </div>
                 <p className="row-sub">

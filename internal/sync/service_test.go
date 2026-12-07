@@ -395,7 +395,7 @@ func TestCredentialsBoundToTheirAccount(t *testing.T) {
 	_, _ = e.db.Exec(`UPDATE store_credentials SET ciphertext = ? WHERE account_id = ?`, a.Ciphertext, other)
 	e.conn.set(stores.LibraryResult{Items: items(1)}, nil)
 	e.sync(t)
-	if acct := e.account(t); acct.Status != StatusNeedsReauth || acct.StatusCode.String != CodeCredsUnreadble {
+	if acct := e.account(t); acct.Status != StatusNeedsReauth || acct.StatusCode.String != CodeCredsUnreadable {
 		t.Errorf("swapped ciphertext must not open: %+v", acct)
 	}
 	if e.conn.calls != 0 {

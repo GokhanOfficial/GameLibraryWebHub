@@ -23,7 +23,8 @@ export function SyncTab() {
   const locale = i18n.resolvedLanguage ?? 'en'
   const sync = useAdminSync()
   const rows = [...(sync.data ?? [])].sort(
-    (a, b) => SEVERITY[a.status] - SEVERITY[b.status] || a.displayName.localeCompare(b.displayName, locale),
+    (a, b) =>
+      SEVERITY[a.status] - SEVERITY[b.status] || a.userDisplayName.localeCompare(b.userDisplayName, locale),
   )
   const problems = rows.filter((r) => r.status !== 'ok').length
 
@@ -88,7 +89,7 @@ function SyncRow({ row: r, locale }: { row: AdminSyncAccount; locale: string }) 
   return (
     <tr>
       <td data-label={t('admin.sync.user')}>
-        <b>{r.displayName}</b>
+        <b>{r.userDisplayName}</b>
         <small>@{r.username}</small>
       </td>
       <td data-label={t('admin.sync.store')}>
@@ -96,7 +97,7 @@ function SyncRow({ row: r, locale }: { row: AdminSyncAccount; locale: string }) 
           <StoreGlyph store={r.store} size={15} decorative />
           <span>
             {t(`store.${r.store}.short`)}
-            <small>{r.accountName}</small>
+            <small>{r.displayName}</small>
           </span>
         </span>
       </td>

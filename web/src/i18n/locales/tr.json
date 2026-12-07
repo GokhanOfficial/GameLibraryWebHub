@@ -146,7 +146,6 @@
     "syncNow": "Şimdi senkronize et",
     "syncIn": "{{time}} sonra senkronize et",
     "syncStarted": "Senkronizasyon başladı.",
-    "cooldownToast": "Bu hesabı az önce senkronize ettin. Sayaç bitince tekrar dene.",
     "reconnect": "Yeniden bağlan",
     "fixPrivate": "Düzelt",
     "linkAnother": "Başka hesap bağla",
@@ -179,17 +178,17 @@
         "title": "Yeniden bağlanman gerekiyor.",
         "help": "Mağaza kayıtlı oturum bilgisini artık kabul etmiyor. Senkronizasyona devam etmek için yeniden bağlan."
       },
-      "token_expired": {
+      "credentials_unreadable": {
         "title": "Yeniden bağlanman gerekiyor.",
-        "help": "Kayıtlı oturumun süresi doldu. Senkronizasyona devam etmek için yeniden bağlan."
+        "help": "Kayıtlı oturum bilgisi okunamadı. Senkronizasyona devam etmek için yeniden bağlan."
       },
-      "rate_limited": {
-        "title": "Mağaza yavaşlamamızı istedi.",
-        "help": "Bir sonraki senkronizasyon kendiliğinden yeniden denenecek."
+      "sync_failed": {
+        "title": "Son senkronizasyon tamamlanamadı.",
+        "help": "Genelde geçicidir. Otomatik olarak yeniden denenecek."
       },
-      "upstream": {
-        "title": "Mağaza beklenmedik bir yanıt verdi.",
-        "help": "Genelde geçicidir. Bir sonraki senkronizasyon yeniden deneyecek."
+      "store_unavailable": {
+        "title": "Bu mağaza bu sunucuda kullanılamıyor.",
+        "help": "Yetkili mağazayı yeniden açana kadar bunun için senkronizasyon yapılmaz."
       },
       "warning": {
         "help": ""
@@ -308,8 +307,16 @@
         "invalid_input": "Bu beklediğimiz şeye benzemiyor. Kopyaladığını kontrol edip tekrar dene.",
         "link_expired": "Bu giriş çok uzun sürdü ve süresi doldu. Yeni bir sayfa için baştan başla.",
         "account_linked_elsewhere": "Bu {{store}} hesabı bu sunucudaki başka bir kullanıcıya bağlı. Bir hesap yalnızca bir kullanıcıya ait olabilir.",
-        "cancelled": "Giriş iptal edildi. İstediğin zaman tekrar deneyebilirsin.",
-        "steam_failed": "Steam girişini doğrulayamadı. Lütfen tekrar dene.",
+        "store_unavailable": "Steam bağlantısı sunucunun herkese açık adresini gerektirir. Yetkiliden ayarlamasını iste.",
+        "session_required": "Önce bu siteye giriş yap, sonra Steam bağlantısını yeniden başlat.",
+        "link_failed": "Steam girişi doğrulayamadı. Lütfen tekrar dene.",
+        "not_steam_account": "Steam Web API anahtarını yalnızca Steam hesapları kullanır.",
+        "invalid_api_key": "Steam bu API anahtarını kabul etmedi. Tamamını kopyaladığından emin ol.",
+        "api_key_cannot_read_library": "Bu API anahtarı bu kütüphaneyi okuyamıyor. Anahtar aynı Steam hesabına ait olmalı.",
+        "rate_limited": "Mağaza istekleri sınırlıyor. Biraz sonra tekrar dene.",
+        "upstream_error": "Mağazaya ulaşılamadı. Lütfen tekrar dene.",
+        "wrong_flow": "Steam hesapları kod yapıştırarak değil, Steam'e giriş yaparak bağlanır.",
+        "invalid_store": "Bu mağaza desteklenmiyor.",
         "unknown": "Bağlama işe yaramadı. Lütfen tekrar dene."
       }
     },
@@ -359,7 +366,9 @@
     "title": "Hoş geldin",
     "lead": "İlk hesabı oluştur. Bu hesap, bu kurulumun yöneticisi olur.",
     "submit": "Hesap oluştur",
-    "creating": "Oluşturuluyor"
+    "creating": "Oluşturuluyor",
+    "token": "Kurulum anahtarı",
+    "tokenHint": "Yetkili bu sunucuda GGL_SETUP_TOKEN ayarlamış; oradan kopyala."
   },
   "login": {
     "title": "Giriş yap",
@@ -390,7 +399,9 @@
     "invalid_credentials": "Kullanıcı adı ya da parola yanlış.",
     "unauthenticated": "Lütfen giriş yap.",
     "rate_limited": "Çok fazla deneme. Birkaç dakika sonra tekrar dene.",
-    "already_setup": "Bu kurulum zaten tamamlanmış.",
+    "already_set_up": "Bu sunucunun kurulumu zaten yapılmış.",
+    "setup_token_invalid": "Kurulum anahtarı eksik ya da yanlış.",
+    "server_busy": "Sunucu şu anda meşgul. Birazdan tekrar dene.",
     "unknown": "Bir şeyler ters gitti.",
     "network": "Sunucuya ulaşılamadı.",
     "forbidden": "Bunu yapmaya yetkin yok.",
@@ -399,7 +410,6 @@
     "csrf_invalid": "Oturumun eskimiş görünüyor. Sayfayı yenileyip tekrar dene.",
     "cross_origin": "İstek engellendi. Sayfayı yenileyip tekrar dene.",
     "username_taken": "Bu kullanıcı adı zaten alınmış.",
-    "already_set_up": "Bu sunucunun kurulumu zaten yapılmış.",
     "current_password_invalid": "Mevcut parola doğru değil.",
     "password_too_short": "Parola en az 10 karakter olmalı.",
     "password_too_long": "Parola en fazla 256 bayt olabilir.",
@@ -422,6 +432,7 @@
     "invite_invalid": "Bu davet bağlantısı artık çalışmıyor.",
     "invite_max_uses_invalid": "Kullanım sayısı 1 ile 50 arasında olmalı.",
     "invite_expiry_invalid": "Süre 1 saat ile 30 gün arasında olmalı.",
+    "invite_kind_invalid": "Böyle bir davet filtresi yok.",
     "instance_invite": "Bu bağlantı yeni hesap açar, kabul edilecek bir şey yok.",
     "last_admin": "Son yöneticiyi kaldıramazsın. Önce başka birini yönetici yap.",
     "cannot_disable_self": "Kendi hesabını devre dışı bırakamazsın.",
@@ -430,8 +441,17 @@
     "unknown_setting": "Böyle bir ayar yok.",
     "setting_invalid": "Bu değer bu ayar için geçerli değil.",
     "setting_locked": "Bu ayar sunucu ortamında belirlenmiş, burada değiştirilemez.",
-    "cooldown": "Birkaç dakika sonra tekrar dene.",
-    "steam_key_invalid": "Steam bu API anahtarını kabul etmedi. Tamamını kopyaladığından emin ol."
+    "sync_cooldown": "Bu hesabı az önce senkronize ettin. Süre bitince tekrar dene.",
+    "invalid_store": "Bu mağaza desteklenmiyor.",
+    "wrong_flow": "Steam hesapları kod yapıştırarak değil, Steam'e giriş yaparak bağlanır.",
+    "store_unavailable": "Bu mağaza bu sunucuda kullanılamıyor.",
+    "not_steam_account": "Steam Web API anahtarını yalnızca Steam hesapları kullanır.",
+    "invalid_api_key": "Steam bu API anahtarını kabul etmedi. Tamamını kopyaladığından emin ol.",
+    "api_key_cannot_read_library": "Bu API anahtarı bu kütüphaneyi okuyamıyor. Anahtar aynı Steam hesabına ait olmalı.",
+    "link_expired": "Giriş çok uzun sürdü ve süresi doldu. Baştan başla.",
+    "account_linked_elsewhere": "Bu mağaza hesabı bu sunucudaki başka bir kullanıcıya bağlı.",
+    "invalid_input": "Bu giriş değeri kullanılamadı. Mağazanın sayfasından yeniden kopyala.",
+    "upstream_error": "Mağazaya ulaşılamadı ya da beklenmedik yanıt verdi. Tekrar dene."
   },
   "notFound": {
     "title": "Sayfa bulunamadı",
@@ -497,7 +517,13 @@
       "label": "Davet bağlantısı",
       "meta": "{{date}} tarihine kadar en fazla {{count}} kişi için geçerli.",
       "done": "Kopyaladım"
-    }
+    },
+    "kind": {
+      "all": "Tümü",
+      "instance": "Sunucu",
+      "group": "Grup"
+    },
+    "wholeInstance": "Tüm sunucu"
   },
   "groups": {
     "page": {
@@ -665,8 +691,9 @@
       }
     },
     "invites": {
-      "title": "Sunucu davetleri",
-      "lead": "Bu sunucuda hesap açmayı sağlayan bağlantılar. Her bağlantının adresi yalnızca bir kez gösterilir."
+      "title": "Davetler",
+      "lead": "Sunucu davetleri hesap açar; grup davetleri yeni kişiyi bir gruba ekler. Her bağlantının adresi yalnızca bir kez gösterilir.",
+      "filterLabel": "Davetleri göster"
     },
     "settings": {
       "title": "Çalışma ayarları",
@@ -677,7 +704,8 @@
       "source": {
         "env": "Sunucu ortamında belirlendi",
         "db": "Burada değiştirildi",
-        "default": "Varsayılan değer"
+        "default": "Varsayılan değer",
+        "file": "Sunucu yapılandırma dosyasında belirlendi"
       },
       "secretSet": "Tanımlı",
       "secretUnset": "Tanımlı değil",

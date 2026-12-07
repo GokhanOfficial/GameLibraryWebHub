@@ -131,17 +131,21 @@ async function refreshMe(qc: QueryClient) {
 export function useLogin() {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: (body: LoginBody) => post<void>('/auth/login', body, true),
-    onSuccess: () => refreshMe(qc),
+    mutationFn: (body: LoginBody) => post<MeResponse>('/auth/login', body, true),
+    onSuccess: async (session) => {
+      setCsrfToken(session.csrfToken)
+      await refreshMe(qc)
+    },
   })
 }
 
 export function useSetup() {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: (body: SetupBody) => post<void>('/setup', body, true),
-    onSuccess: async () => {
-      qc.setQueryData<SetupStatus>(keys.setup, { needsSetup: false })
+    mutationFn: (body: SetupBody) => post<MeResponse>('/setup', body, true),
+    onSuccess: async (session) => {
+      setCsrfToken(session.csrfToken)
+      qc.setQueryData<SetupStatus>(keys.setup, { needsSetup: false, setupTokenRequired: false })
       await refreshMe(qc)
     },
   })
@@ -151,15 +155,19 @@ export function useSignup(token: string) {
   const qc = useQueryClient()
   return useMutation({
     mutationFn: (body: SignupBody) =>
-      post<void>(`/invites/${encodeURIComponent(token)}/signup`, body, true),
-    onSuccess: () => refreshMe(qc),
+      post<MeResponse>(`/invites/${encodeURIComponent(token)}/signup`, body, true),
+    onSuccess: async (session) => {
+      setCsrfToken(session.csrfToken)
+      await refreshMe(qc)
+    },
   })
 }
 
 export function useAcceptInvite(token: string) {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: () => post<void>(`/invites/${encodeURIComponent(token)}/accept`),
+    mutationFn: () =>
+      post<{ group: { id: number; name: string } }>(`/invites/${encodeURIComponent(token)}/accept`),
     onSuccess: () => qc.invalidateQueries(),
   })
 }
@@ -178,8 +186,8 @@ export function useLogout() {
 export function useUpdateMe() {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: (body: UserPatch) => patch<User>('/me', body),
-    onSuccess: (user) => {
+    mutationFn: (body: UserPatch) => patch<{ user: User }>('/me', body),
+    onSuccess: ({ user }) => {
       qc.setQueryData<MeResponse | null>(keys.me, (prev) => (prev ? { ...prev, user } : prev))
     },
   })

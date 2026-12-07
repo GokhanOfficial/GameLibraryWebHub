@@ -4,8 +4,8 @@ import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import './i18n'
 import './index.css'
-import { setUnauthorizedHandler } from '@/api/client'
-import { keys } from '@/api/queries'
+import { setCsrfRefresher, setUnauthorizedHandler } from '@/api/client'
+import { keys, meQuery } from '@/api/queries'
 import { initTheme } from '@/lib/theme'
 import { createAppRouter } from '@/router'
 
@@ -26,6 +26,12 @@ async function boot() {
   setUnauthorizedHandler(() => {
     queryClient.setQueryData(keys.me, null)
     if (!window.location.pathname.startsWith('/login')) void router.navigate({ to: '/login' })
+  })
+
+  // The CSRF token lives in memory, so a missing or rejected one is re-read here.
+  setCsrfRefresher(async () => {
+    const me = await queryClient.fetchQuery({ ...meQuery, staleTime: 0 })
+    return me?.csrfToken ?? null
   })
 
   initTheme()

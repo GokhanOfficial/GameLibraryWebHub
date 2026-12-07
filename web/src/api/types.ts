@@ -18,7 +18,7 @@ export type User = {
 }
 
 export type MeResponse = { user: User; csrfToken: string }
-export type SetupStatus = { needsSetup: boolean }
+export type SetupStatus = { needsSetup: boolean; setupTokenRequired: boolean }
 
 export type Member = {
   userId: number
@@ -108,15 +108,16 @@ export type StoreAccount = {
   hasOwnApiKey: boolean
 }
 
+/** `GET /invites/{token}`: both fields are null for an invalid link, which reveals nothing. */
 export type InviteInfo = {
-  kind: 'instance' | 'group'
+  kind: InviteKind | null
   groupName: string | null
   valid: boolean
 }
 
 export type LoginBody = { username: string; password: string }
-export type SetupBody = { username: string; displayName: string; password: string }
-export type SignupBody = SetupBody
+export type SetupBody = { username: string; displayName: string; password: string; setupToken?: string }
+export type SignupBody = Omit<SetupBody, 'setupToken'>
 export type UserPatch = Partial<
   Pick<User, 'displayName' | 'locale' | 'theme' | 'avatarHue' | 'defaultGroupId'>
 >
@@ -163,6 +164,11 @@ export type Group = {
 
 export type InviteStatus = 'active' | 'expired' | 'revoked' | 'used'
 
+/** Instance invites create accounts; group invites add the newcomer to one group. */
+export type InviteKind = 'instance' | 'group'
+/** `GET /admin/invites?kind=` also accepts `all`. */
+export type InviteKindFilter = InviteKind | 'all'
+
 export type Invite = {
   id: number
   status: InviteStatus
@@ -172,6 +178,9 @@ export type Invite = {
   revokedAt: string | null
   createdAt: string
   createdBy: string
+  kind: InviteKind
+  groupId: number | null
+  groupName: string | null
 }
 
 export type InviteCreateBody = { maxUses: number; expiresInHours: number }
@@ -206,7 +215,7 @@ export type AdminUser = {
 
 export type AdminUserPatch = { role?: 'admin' | 'user'; disabled?: boolean }
 
-export type SettingSource = 'env' | 'db' | 'default'
+export type SettingSource = 'env' | 'file' | 'db' | 'default'
 
 /** A plain value, or `{set}` for secrets (the secret itself is never sent). */
 export type SettingValue = string | number | boolean | null | { set: boolean }
@@ -214,22 +223,22 @@ export type SettingValue = string | number | boolean | null | { set: boolean }
 export type SettingEntry = { value: SettingValue; locked: boolean; source: SettingSource }
 export type AdminSettings = Record<string, SettingEntry>
 
-/**
- * One row of the admin sync overview. docs/api.md only says "accounts with
- * status"; this shape follows StoreAccount plus the owner. See the F5b report.
- */
+/** One row of the admin sync overview: an account plus its owner. */
 export type AdminSyncAccount = {
   id: number
   userId: number
   username: string
-  displayName: string
+  /** The owning user's display name. */
+  userDisplayName: string
   store: Store
-  accountName: string
+  /** The store account's own display name. */
+  displayName: string
   status: AccountStatus
   statusCode: string | null
   lastError: string | null
   lastSyncAt: string | null
   lastSuccessAt: string | null
-  syncing: boolean
+  nextSyncAt: string
   itemCount: number
+  syncing: boolean
 }

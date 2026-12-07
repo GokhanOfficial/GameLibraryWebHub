@@ -13,14 +13,14 @@ A library (personal or group) is returned as one snapshot and filtered, sorted a
 | Method | Path | Notes |
 |---|---|---|
 | GET | `/setup/status` | `{needsSetup, setupTokenRequired}` (`setupTokenRequired` is true only while setup is open and the operator set `GGL_SETUP_TOKEN`) |
-| POST | `/setup` | `{username, displayName, password, setupToken?}`; first user becomes admin; `403 setup_token_invalid` when a token is required and missing or wrong (checked after `409 already_set_up`; guesses are rate-limited, `429`) |
-| POST | `/auth/login` | `{username, password}`; `401 invalid_credentials`; `429 rate_limited` with `Retry-After` (also for a burst of parallel attempts beyond the allowed budget); `503 server_busy` with `Retry-After` when no password-hash slot frees up within 3 s |
+| POST | `/setup` | `{username, displayName, password, setupToken?}`; first user becomes admin; 201 `{user, csrfToken}`; `403 setup_token_invalid` when a token is required and missing or wrong (checked after `409 already_set_up`; guesses are rate-limited, `429`) |
+| POST | `/auth/login` | `{username, password}`; `{user, csrfToken}`; `401 invalid_credentials`; `429 rate_limited` with `Retry-After` (also for a burst of parallel attempts beyond the allowed budget); `503 server_busy` with `Retry-After` when no password-hash slot frees up within 3 s |
 | POST | `/auth/logout` | |
 | GET | `/auth/me` | `{user: User, csrfToken}` |
 | POST | `/auth/password` | `{currentPassword, newPassword}`; revokes other sessions |
 | GET | `/auth/sessions` | own sessions, `current: true` on this one |
 | DELETE | `/auth/sessions/{id}` | |
-| PATCH | `/me` | any of `displayName, locale, theme, avatarHue, defaultGroupId` |
+| PATCH | `/me` | any of `displayName, locale, theme, avatarHue, defaultGroupId`; returns `{user}` |
 
 ```ts
 type User = {
@@ -185,7 +185,7 @@ All admin routes need the admin role (`403 forbidden` otherwise).
 | Method | Path | Notes |
 |---|---|---|
 | GET | `/admin/users` | `{users: AdminUser[]}` |
-| PATCH | `/admin/users/{id}` | `{role?, disabled?}`; `last_admin` 409 for the last enabled admin (demote or disable), `cannot_disable_self` 409; disabling revokes the user's sessions and invites |
+| PATCH | `/admin/users/{id}` | `{role?, disabled?}`; returns `{user}`; `last_admin` 409 for the last enabled admin (demote or disable), `cannot_disable_self` 409; disabling revokes the user's sessions and invites |
 | DELETE | `/admin/users/{id}` | 204; `cannot_delete_self` / `last_admin` 409; their linked store accounts are unlinked at the stores first where the connector supports it (best effort, failures are logged); groups they own pass to the longest-standing other member, or are deleted when nobody else is in them |
 | GET | `/admin/invites` | `{invites}`; `?kind=instance` (default, as before), `group` or `all`; other values `400 invite_kind_invalid`. Group invites show their group |
 | POST | `/admin/invites` | instance invite `{maxUses, expiresInHours}`; 201 `{url, invite}` once |
@@ -220,3 +220,91 @@ type AdminSyncAccount = {
   nextSyncAt: string; itemCount: number; syncing: boolean;
 };
 ```
+
+## Error codes
+
+Errors are `{"error": {"code", "message"}}`; the status tells the client what to do, the code what to say. `message` is a safe English fallback sentence — the SPA keeps its own EN/TR copy per code and never shows raw server text. Codes are stable `snake_case` strings, so a client switches on the code, not the status. Anything unlisted is `500 internal`.
+
+### Auth and setup
+
+| Status | Code | When |
+|---|---|---|
+| 400 | `password_invalid`, `password_too_short`, `password_too_long`, `username_length`, `username_chars`, `display_name_length`, `display_name_chars` | sign-up and password policy |
+| 400 | `current_password_invalid` | `POST /auth/password`: the session is valid, only the confirmation was wrong |
+| 400 | `locale_invalid`, `theme_invalid`, `avatar_hue_invalid`, `default_group_invalid` | `PATCH /me` value is not allowed (the group must be one the caller belongs to) |
+| 401 | `invalid_credentials` | wrong username or password |
+| 401 | `unauthenticated` | signed-out request to a signed-in route |
+| 403 | `forbidden` | signed in but not an admin (admin routes, owner actions) |
+| 403 | `setup_token_invalid` | `GGL_SETUP_TOKEN` is set and `setupToken` is missing or wrong |
+| 403 | `csrf_invalid` | unsafe method without a valid `X-CSRF-Token`; the client re-reads `/auth/me` and retries once |
+| 403 | `cross_origin` | unsafe method from a cross-origin browser context |
+| 404 | `not_found` | unknown or deliberately hidden resource |
+| 409 | `already_set_up` | `POST /setup` after the first user exists |
+| 409 | `username_taken` | sign-up with a taken username |
+| 429 | `rate_limited` | attempt budget spent; `Retry-After` in seconds |
+| 503 | `server_busy` | no password-hash slot freed within 3 s; `Retry-After: 3` |
+
+### Accounts, linking and sync
+
+| Status | Code | When |
+|---|---|---|
+| 400 | `invalid_store` | unknown `{store}` in the path |
+| 400 | `wrong_flow` | `complete` called for Steam, which has no paste step |
+| 400 | `store_unavailable` | the store is disabled on this server, or Steam linking without `GGL_BASE_URL` |
+| 400 | `not_steam_account` | Steam API key sent for a non-Steam account |
+| 400 | `link_expired` | the link flow expired or was already consumed |
+| 400 | `invalid_input` | the store rejected the pasted value |
+| 400 | `invalid_api_key` | Steam did not accept the API key |
+| 400 | `api_key_cannot_read_library` | the key belongs to a different Steam account than the linked one |
+| 404 | `not_found` | account does not exist or belongs to someone else |
+| 409 | `account_linked_elsewhere` | this store account is already linked to another user |
+| 429 | `rate_limited` | the store is rate limiting requests (no `Retry-After`) |
+| 429 | `sync_cooldown` | manual sync inside the 5-minute cooldown; `retryAfter` seconds in the body and the same value in `Retry-After` |
+| 502 | `upstream_error` | the store could not be reached or answered unexpectedly |
+
+`GET /accounts/link/steam/callback` never returns JSON: it redirects `303` to `/accounts?linked=steam` or `/accounts?error=<code>` with `session_required`, `link_expired`, `invalid_input`, `account_linked_elsewhere`, `store_unavailable` or `link_failed`.
+
+Account `status` / `statusCode` — fixed pairs written by the sync engine:
+
+| status | statusCode | Meaning |
+|---|---|---|
+| `ok` | `null` | last sync succeeded |
+| `warning` | `private_profile` | the store says the library is private; existing data kept |
+| `warning` | `empty_fetch` | the store returned no games; existing data kept (D13) |
+| `needs_reauth` | `needs_reauth` | the store refused the saved sign-in |
+| `needs_reauth` | `credentials_unreadable` | the stored credentials could not be decrypted |
+| `error` | `sync_failed` | the fetch or the apply failed |
+| `error` | `store_unavailable` | the connector for that store is not registered |
+
+A store rate limit during a background sync changes nothing but the next attempt; the status and status code stay as they were.
+
+### Groups and invites
+
+| Status | Code | When |
+|---|---|---|
+| 400 | `group_name_length`, `group_name_chars` | group name is not 1 to 64 characters without control characters |
+| 400 | `invite_max_uses_invalid`, `invite_expiry_invalid` | max uses not 1 to 50, expiry not 1 to 720 hours |
+| 403 | `forbidden` | member who is not the owner calls an owner action |
+| 404 | `not_found` | no such group, or the caller is not a member (indistinguishable on purpose) |
+| 404 | `user_not_found` | `POST /groups/{id}/members` with no such enabled username |
+| 404 | `member_not_found` | the target is not in the group |
+| 404 | `invite_invalid` | dead link: unknown, malformed, expired, revoked, used up, or its creator lost the authority it was minted with |
+| 409 | `already_member` | that person is already in the group |
+| 409 | `already_owner` | that person already owns the group |
+| 409 | `owner_must_transfer` | the owner tried to leave a group that still has other members |
+| 409 | `instance_invite` | `accept` on an instance invite (it creates accounts instead) |
+| 429 | `rate_limited` | the invite-attempt budget for this IP is spent; `Retry-After` |
+
+### Admin
+
+| Status | Code | When |
+|---|---|---|
+| 400 | `role_invalid` | `role` is not `admin` or `user` |
+| 400 | `unknown_setting` | PATCH `/admin/settings` names a key that does not exist |
+| 400 | `setting_invalid` | value does not fit the setting (duration format or range) |
+| 400 | `invite_kind_invalid` | `GET /admin/invites?kind=` is not `all`, `instance` or `group` |
+| 403 | `forbidden` | caller is not an admin |
+| 404 | `not_found` | unknown user or invite id |
+| 409 | `last_admin` | demoting, disabling or deleting the last enabled admin |
+| 409 | `cannot_disable_self`, `cannot_delete_self` | an admin targeting their own account |
+| 409 | `setting_locked` | the key comes from the environment or the config file |

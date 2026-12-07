@@ -14,6 +14,8 @@ import type {
   Group,
   GroupMember,
   Invite,
+  InviteKind,
+  InviteKindFilter,
   InviteStatus,
   LinkStart,
   SessionInfo,
@@ -22,9 +24,22 @@ import type {
   User,
 } from '../types'
 import { MOCK_MEMBERS, MOCK_OTHER_ACCOUNTS, ME_ID, type MockGroup } from './fixtures'
-import { DAY, HOUR, fail, noContent, randomToken, type Route } from './http'
+import { DAY, HOUR, fail, noContent, notFound, randomToken, type Route } from './http'
 
-type InviteRecord = { id: number; token: string; maxUses: number; useCount: number; expiresAt: string; revokedAt: string | null; createdAt: string; createdBy: string }
+type InviteRecord = {
+  id: number
+  token: string
+  maxUses: number
+  useCount: number
+  expiresAt: string
+  revokedAt: string | null
+  createdAt: string
+  createdBy: string
+  /** Instance invites create accounts; group invites add the newcomer to `groupId`. */
+  kind: InviteKind
+  groupId: number | null
+  groupName: string | null
+}
 
 type Deps = {
   me: User
@@ -65,6 +80,9 @@ function toInvite(inv: InviteRecord): Invite {
     revokedAt: inv.revokedAt,
     createdAt: inv.createdAt,
     createdBy: inv.createdBy,
+    kind: inv.kind,
+    groupId: inv.groupId,
+    groupName: inv.groupName,
   }
 }
 
@@ -97,14 +115,17 @@ export function communityRoutes(deps: Deps): Route[] {
           revokedAt: null,
           createdAt: iso(now0 - 2 * DAY),
           createdBy: 'deniz',
+          kind: 'group',
+          groupId: 1,
+          groupName: 'Cuma Gecesi',
         },
       ],
     ],
   ])
   const instanceInvites: InviteRecord[] = [
-    { id: 2, token: randomToken(), maxUses: 1, useCount: 0, expiresAt: iso(now0 + 6 * DAY), revokedAt: null, createdAt: iso(now0 - DAY), createdBy: 'deniz' },
-    { id: 3, token: randomToken(), maxUses: 1, useCount: 1, expiresAt: iso(now0 + 2 * DAY), revokedAt: null, createdAt: iso(now0 - 9 * DAY), createdBy: 'deniz' },
-    { id: 4, token: randomToken(), maxUses: 3, useCount: 0, expiresAt: iso(now0 - 3 * DAY), revokedAt: null, createdAt: iso(now0 - 10 * DAY), createdBy: 'deniz' },
+    { id: 2, token: randomToken(), maxUses: 1, useCount: 0, expiresAt: iso(now0 + 6 * DAY), revokedAt: null, createdAt: iso(now0 - DAY), createdBy: 'deniz', kind: 'instance', groupId: null, groupName: null },
+    { id: 3, token: randomToken(), maxUses: 1, useCount: 1, expiresAt: iso(now0 + 2 * DAY), revokedAt: null, createdAt: iso(now0 - 9 * DAY), createdBy: 'deniz', kind: 'instance', groupId: null, groupName: null },
+    { id: 4, token: randomToken(), maxUses: 3, useCount: 0, expiresAt: iso(now0 - 3 * DAY), revokedAt: null, createdAt: iso(now0 - 10 * DAY), createdBy: 'deniz', kind: 'instance', groupId: null, groupName: null },
   ]
   let nextGroupId = 3
 
@@ -165,7 +186,12 @@ export function communityRoutes(deps: Deps): Route[] {
     return run(g)
   }
 
-  const createInvite = (list: InviteRecord[], body: Record<string, unknown>) => {
+  const createInvite = (
+    list: InviteRecord[],
+    kind: InviteKind,
+    group: MockGroup | null,
+    body: Record<string, unknown>,
+  ) => {
     const maxUses = Number(body.maxUses)
     const hours = Number(body.expiresInHours)
     if (!Number.isInteger(maxUses) || maxUses < 1 || maxUses > 50) {
@@ -183,6 +209,9 @@ export function communityRoutes(deps: Deps): Route[] {
       revokedAt: null,
       createdAt: iso(Date.now()),
       createdBy: me.username,
+      kind,
+      groupId: group?.id ?? null,
+      groupName: group?.name ?? null,
     }
     list.unshift(rec)
     return { status: 201, json: { url: `${location.origin}/invite/${rec.token}`, invite: toInvite(rec) } }
@@ -282,7 +311,7 @@ export function communityRoutes(deps: Deps): Route[] {
         withGroup(params[0], true, (g) => {
           const list = groupInvites.get(g.id) ?? []
           groupInvites.set(g.id, list)
-          return createInvite(list, body)
+          return createInvite(list, 'group', g, body)
         }),
     ],
     [
@@ -401,7 +430,7 @@ export function communityRoutes(deps: Deps): Route[] {
           if (body.disabled) disabled.add(id)
           else disabled.delete(id)
         }
-        return { json: adminUsers().find((u) => u.id === id) }
+        return { json: { user: adminUsers().find((u) => u.id === id) } }
       },
     ],
     [
@@ -426,14 +455,29 @@ export function communityRoutes(deps: Deps): Route[] {
         return noContent()
       },
     ],
-    ['GET', /^\/admin\/invites$/, () => ({ json: { invites: instanceInvites.map(toInvite) } })],
-    ['POST', /^\/admin\/invites$/, ({ body }) => createInvite(instanceInvites, body)],
+    [
+      'GET',
+      /^\/admin\/invites$/,
+      ({ query }) => {
+        const kind = (query.get('kind') || 'instance') as InviteKindFilter
+        if (kind !== 'all' && kind !== 'instance' && kind !== 'group') {
+          return fail(400, 'invite_kind_invalid', 'Kind must be one of: all, instance, group.')
+        }
+        const groupList = [...groupInvites.values()].flat()
+        const all =
+          kind === 'group' ? groupList : kind === 'instance' ? instanceInvites : [...instanceInvites, ...groupList]
+        return { json: { invites: [...all].sort((a, b) => b.id - a.id).map(toInvite) } }
+      },
+    ],
+    ['POST', /^\/admin\/invites$/, ({ body }) => createInvite(instanceInvites, 'instance', null, body)],
     [
       'DELETE',
       /^\/admin\/invites\/(\d+)$/,
       ({ params }) => {
-        const rec = instanceInvites.find((i) => i.id === Number(params[0]))
-        if (rec && !rec.revokedAt) rec.revokedAt = iso(Date.now())
+        const id = Number(params[0])
+        const rec = [...instanceInvites, ...[...groupInvites.values()].flat()].find((i) => i.id === id)
+        if (!rec) return notFound()
+        if (!rec.revokedAt) rec.revokedAt = iso(Date.now())
         return noContent()
       },
     ],
@@ -467,18 +511,20 @@ export function communityRoutes(deps: Deps): Route[] {
       'GET',
       /^\/admin\/sync$/,
       () => {
+        // `displayName` is the store account's name; `userDisplayName` is its owner's.
         const mine = accounts.map<AdminSyncAccount>((a) => ({
           id: a.id,
           userId: ME_ID,
           username: me.username,
-          displayName: me.displayName,
+          userDisplayName: me.displayName,
           store: a.store,
-          accountName: a.displayName,
+          displayName: a.displayName,
           status: a.status,
           statusCode: a.statusCode,
           lastError: a.lastError,
           lastSyncAt: a.lastSyncAt,
           lastSuccessAt: a.lastSuccessAt,
+          nextSyncAt: a.manualSyncAvailableAt ?? iso(Date.now() + 12 * HOUR),
           syncing: a.syncing,
           itemCount: a.itemCount,
         }))
@@ -489,19 +535,25 @@ export function communityRoutes(deps: Deps): Route[] {
             id: 100 + i,
             userId: a.userId,
             username: u?.username ?? 'unknown',
-            displayName: u?.displayName ?? 'Unknown',
+            userDisplayName: u?.displayName ?? 'Unknown',
             store: a.store,
-            accountName: a.displayName,
+            displayName: a.displayName,
             status,
-            statusCode: a.ok ? null : (a.code ?? 'token_expired'),
-            lastError: status === 'error' ? 'Unexpected response from the store (HTTP 502).' : null,
+            statusCode: a.ok ? null : (a.code ?? 'credentials_unreadable'),
+            lastError:
+              status === 'error'
+                ? 'The sync failed. It will be retried automatically.'
+                : status === 'warning' && a.code === 'private_profile'
+                  ? 'The library is private. Make game details public on the store, or add your own API key.'
+                  : null,
             lastSyncAt: iso(now0 - a.hoursAgo * HOUR),
             lastSuccessAt: a.ok ? iso(now0 - a.hoursAgo * HOUR) : null,
+            nextSyncAt: iso(now0 - a.hoursAgo * HOUR + 12 * HOUR),
             syncing: false,
             itemCount: a.items,
           }
         })
-        return { json: { accounts: [...mine, ...others] } }
+        return { json: [...mine, ...others] }
       },
     ],
   ]
@@ -592,7 +644,7 @@ export function communityRoutes(deps: Deps): Route[] {
         }
         accounts.push(account)
         deps.simulateSync(account)
-        return { status: 201, json: account }
+        return { json: account }
       },
     ],
     [
@@ -613,7 +665,7 @@ export function communityRoutes(deps: Deps): Route[] {
         if (!acc) return fail(404, 'not_found', 'The requested resource was not found.')
         const key = String(body.apiKey ?? '')
         if (!/^[0-9a-fA-F]{32}$/.test(key) || key.startsWith('0000')) {
-          return fail(400, 'steam_key_invalid', 'Steam did not accept this API key.')
+          return fail(400, 'invalid_api_key', 'Steam did not accept this API key.')
         }
         acc.hasOwnApiKey = true
         if (acc.statusCode === 'private_profile') {
@@ -621,7 +673,7 @@ export function communityRoutes(deps: Deps): Route[] {
           acc.statusCode = null
           deps.simulateSync(acc)
         }
-        return noContent()
+        return { json: acc }
       },
     ],
     [
@@ -631,7 +683,7 @@ export function communityRoutes(deps: Deps): Route[] {
         const acc = accounts.find((a) => a.id === Number(params[0]) && a.store === 'steam')
         if (!acc) return fail(404, 'not_found', 'The requested resource was not found.')
         acc.hasOwnApiKey = false
-        return noContent()
+        return { json: acc }
       },
     ],
   ]

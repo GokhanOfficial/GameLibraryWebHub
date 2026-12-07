@@ -48,7 +48,8 @@ export function useSyncAccount() {
     },
     onError: (err, id, ctx) => {
       if (ctx?.prev) qc.setQueryData(keys.accounts, ctx.prev)
-      if (err instanceof ApiError && err.status === 429 && err.retryAfter) {
+      // 429 sync_cooldown carries the remaining seconds, so the countdown can start at once.
+      if (err instanceof ApiError && err.code === 'sync_cooldown' && err.retryAfter) {
         patchAccount(id, {
           manualSyncAvailableAt: new Date(Date.now() + err.retryAfter * 1000).toISOString(),
         })
@@ -76,15 +77,25 @@ export function useUnlinkAccount() {
 export function useSetSteamApiKey(id: number) {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: (apiKey: string) => put<void>(`/accounts/${id}/steam-api-key`, { apiKey }),
-    onSuccess: () => void qc.invalidateQueries({ queryKey: keys.accounts }),
+    mutationFn: (apiKey: string) => put<StoreAccount>(`/accounts/${id}/steam-api-key`, { apiKey }),
+    onSuccess: (account) => {
+      qc.setQueryData<StoreAccount[]>(keys.accounts, (prev) =>
+        prev?.map((a) => (a.id === account.id ? account : a)),
+      )
+      void qc.invalidateQueries({ queryKey: keys.accounts })
+    },
   })
 }
 
 export function useRemoveSteamApiKey(id: number) {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: () => del<void>(`/accounts/${id}/steam-api-key`),
-    onSuccess: () => void qc.invalidateQueries({ queryKey: keys.accounts }),
+    mutationFn: () => del<StoreAccount>(`/accounts/${id}/steam-api-key`),
+    onSuccess: (account) => {
+      qc.setQueryData<StoreAccount[]>(keys.accounts, (prev) =>
+        prev?.map((a) => (a.id === account.id ? account : a)),
+      )
+      void qc.invalidateQueries({ queryKey: keys.accounts })
+    },
   })
 }

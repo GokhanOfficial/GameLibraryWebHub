@@ -1,12 +1,19 @@
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useAdminInvites, useCreateAdminInvite, useRevokeAdminInvite } from '@/api/admin'
+import type { InviteKindFilter } from '@/api/types'
 import { InvitesPanel } from '@/components/invites/InvitesPanel'
 import { Section } from '@/components/page/Page'
 
-/** Instance invites: single-use, expiring links for new accounts (D8). */
+/**
+ * Every invite on the instance: instance invites that create accounts and group
+ * invites that add the newcomer to one group (D8). The server lists one kind per
+ * request, so the filter is part of the query.
+ */
 export function InvitesTab() {
   const { t } = useTranslation()
-  const invites = useAdminInvites()
+  const [kind, setKind] = useState<InviteKindFilter>('all')
+  const invites = useAdminInvites(kind)
   const create = useCreateAdminInvite()
   const revoke = useRevokeAdminInvite()
   return (
@@ -19,6 +26,9 @@ export function InvitesTab() {
         create={create}
         revoke={revoke}
         defaultUses={1}
+        kind={kind}
+        onKindChange={setKind}
+        showKindColumn
       />
     </Section>
   )

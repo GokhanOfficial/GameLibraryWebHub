@@ -10,6 +10,7 @@ import type {
   Invite,
   InviteCreateBody,
   InviteCreated,
+  InviteKindFilter,
   SettingValue,
 } from './types'
 
@@ -23,7 +24,7 @@ export function useUpdateAdminUser() {
   const qc = useQueryClient()
   return useMutation({
     mutationFn: ({ id, ...body }: AdminUserPatch & { id: number }) =>
-      patch<AdminUser | { user: AdminUser } | void>(`/admin/users/${id}`, body),
+      patch<{ user: AdminUser }>(`/admin/users/${id}`, body),
     // Optimistic: the toggle flips at once and snaps back if the server refuses (e.g. last admin).
     onMutate: async ({ id, ...body }) => {
       await qc.cancelQueries({ queryKey: keys.adminUsers })
@@ -66,10 +67,11 @@ export function useDeleteAdminUser() {
   })
 }
 
-export const useAdminInvites = (enabled = true) =>
+export const useAdminInvites = (kind: InviteKindFilter = 'instance', enabled = true) =>
   useQuery({
-    queryKey: keys.adminInvites,
-    queryFn: async () => (await get<{ invites: Invite[] }>('/admin/invites')).invites,
+    queryKey: [...keys.adminInvites, kind],
+    queryFn: async () =>
+      (await get<{ invites: Invite[] }>(`/admin/invites?kind=${kind}`)).invites,
     enabled,
   })
 
@@ -107,9 +109,6 @@ export function useUpdateAdminSettings() {
 export const useAdminSync = () =>
   useQuery({
     queryKey: keys.adminSync,
-    queryFn: async (): Promise<AdminSyncAccount[]> => {
-      const res = await get<AdminSyncAccount[] | { accounts: AdminSyncAccount[] }>('/admin/sync')
-      return Array.isArray(res) ? res : res.accounts
-    },
+    queryFn: () => get<AdminSyncAccount[]>('/admin/sync'),
     refetchInterval: (q) => (q.state.data?.some((a) => a.syncing) ? 3000 : 30_000),
   })

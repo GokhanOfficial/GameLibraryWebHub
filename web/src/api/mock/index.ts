@@ -1,11 +1,12 @@
 // In-browser mock of the /api/v1 backend, installed as a fetch shim.
 // Only imported when VITE_MOCK_API=1 (see main.tsx); production bundles exclude it.
 //
-// Flags via ?mock=<flag> (kept in sessionStorage): `setup` (fresh instance), `anon`
-// (signed out), `large` (3000 games), `empty` (no groups, no games), `user` (signed in
-// as a regular user, no admin), `steamfail` (Steam link returns an error), `envsync`
-// (sync.interval locked by the environment). Groups, invites, admin and linking
-// routes live in community.ts.
+// Flags via ?mock=<flag> (kept in sessionStorage): `setup` (fresh instance),
+// `setuptoken` (fresh instance that also asks for the setup token, value
+// "demo-setup-token"), `anon` (signed out), `large` (3000 games), `empty` (no
+// groups, no games), `user` (signed in as a regular user, no admin), `steamfail`
+// (Steam link returns an error), `envsync` (sync.interval locked by the
+// environment). Groups, invites, admin and linking routes live in community.ts.
 import type {
   AccountStatus,
   DetailOwner,
@@ -103,8 +104,11 @@ export function installMockApi(): void {
     defaultGroupId: groups[0]?.id ?? null,
   }
 
-  let needsSetup = flag === 'setup'
-  let signedIn = flag === 'anon' || flag === 'setup' ? false : true
+  let needsSetup = flag === 'setup' || flag === 'setuptoken'
+  // ?mock=setuptoken simulates GGL_SETUP_TOKEN on the server: setup asks for it.
+  const setupTokenRequired = flag === 'setuptoken'
+  const SETUP_TOKEN = 'demo-setup-token'
+  let signedIn = flag === 'anon' || needsSetup ? false : true
   try {
     const stored = sessionStorage.getItem(SESSION_KEY)
     if (stored === '1') signedIn = true
@@ -128,7 +132,7 @@ export function installMockApi(): void {
       store: a.store,
       displayName: a.displayName,
       status,
-      statusCode: a.ok ? null : (a.code ?? 'token_expired'),
+      statusCode: a.ok ? null : (a.code ?? 'credentials_unreadable'),
       lastError: null,
       lastSyncAt: new Date(now - a.hoursAgo * HOUR).toISOString(),
       lastSuccessAt: a.ok ? new Date(now - a.hoursAgo * HOUR).toISOString() : null,
@@ -247,17 +251,23 @@ export function installMockApi(): void {
   }
 
   const routes: Route[] = [
-    ['GET', /^\/setup\/status$/, () => ({ json: { needsSetup } })],
+    ['GET', /^\/setup\/status$/, () => ({ json: { needsSetup, setupTokenRequired: needsSetup && setupTokenRequired } })],
     [
       'POST',
       /^\/setup$/,
       ({ body }) => {
-        if (!needsSetup) return { status: 409, json: err('already_setup', 'Setup is already complete') }
+        if (!needsSetup) return { status: 409, json: err('already_set_up', 'This instance is already set up.') }
+        if (setupTokenRequired && body.setupToken !== SETUP_TOKEN) {
+          return {
+            status: 403,
+            json: err('setup_token_invalid', 'The setup token is missing or wrong.'),
+          }
+        }
         needsSetup = false
         me.username = String(body.username ?? 'admin')
         me.displayName = String(body.displayName ?? me.username)
         setSession(true)
-        return { status: 201, json: {} }
+        return { status: 201, json: { user: me, csrfToken: 'mock-csrf-token' } }
       },
     ],
     [
@@ -271,7 +281,7 @@ export function installMockApi(): void {
           return { status: 401, json: err('invalid_credentials', 'Wrong username or password') }
         }
         setSession(true)
-        return { json: {} }
+        return { json: { user: me, csrfToken: 'mock-csrf-token' } }
       },
     ],
     [
@@ -305,7 +315,7 @@ export function installMockApi(): void {
           patch.displayName = name
         }
         Object.assign(me, patch)
-        return { json: me }
+        return { json: { user: me } }
       },
     ],
     [
@@ -419,7 +429,12 @@ export function installMockApi(): void {
         const acc = accounts.find((a) => a.id === Number(params[0]))
         if (!acc) return notFound()
         if (acc.manualSyncAvailableAt && Date.parse(acc.manualSyncAvailableAt) > Date.now()) {
-          return { status: 429, json: err('cooldown', 'Try again later'), headers: { 'Retry-After': '120' } }
+          const retryAfter = Math.ceil((Date.parse(acc.manualSyncAvailableAt) - Date.now()) / 1000)
+          return {
+            status: 429,
+            json: { ...err('sync_cooldown', 'This account was synced a moment ago. Try again later.'), retryAfter },
+            headers: { 'Retry-After': String(retryAfter) },
+          }
         }
         simulateSync(acc)
         return { status: 202 }
@@ -446,13 +461,27 @@ export function installMockApi(): void {
         me.username = String(body.username ?? 'newcomer')
         me.displayName = String(body.displayName ?? me.username)
         setSession(true)
-        return { status: 201, json: {} }
+        return { status: 201, json: { user: me, csrfToken: 'mock-csrf-token' } }
       },
     ],
     [
       'POST',
       /^\/invites\/([^/]+)\/accept$/,
-      () => ({ status: 204 }),
+      ({ params }) => {
+        const token = params[0] ?? ''
+        if (token === 'instance-demo') {
+          return {
+            status: 409,
+            json: err('instance_invite', 'This invite creates new accounts; sign out to use it.'),
+          }
+        }
+        const group = groups[0]
+        if (token !== 'group-demo' || !group) {
+          return { status: 404, json: err('invite_invalid', 'This invite link is invalid or has expired.') }
+        }
+        if (!group.memberIds.includes(ME_ID)) group.memberIds.push(ME_ID)
+        return { json: { group: { id: group.id, name: group.name } } }
+      },
     ],
   ]
 

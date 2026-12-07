@@ -156,7 +156,7 @@ export type AccountSeed = {
   ok: boolean
   hoursAgo: number
   items: number
-  /** Overrides the default non-ok state (needs_reauth / token_expired). */
+  /** Overrides the default non-ok state (needs_reauth / credentials_unreadable). */
   status?: 'warning' | 'needs_reauth' | 'error'
   code?: string
   hasOwnApiKey?: boolean
@@ -176,6 +176,6 @@ export const MOCK_OTHER_ACCOUNTS: (AccountSeed & { userId: number })[] = [
   { userId: 2, store: 'gog', displayName: 'ali.gog', ok: true, hoursAgo: 8, items: 2 },
   { userId: 3, store: 'steam', displayName: 'zeynep42', ok: true, hoursAgo: 1, items: 12 },
   { userId: 3, store: 'epic', displayName: 'zeynep', ok: false, hoursAgo: 12, items: 4, status: 'warning', code: 'empty_fetch' },
-  { userId: 4, store: 'steam', displayName: 'mert_k', ok: false, hoursAgo: 30, items: 9, status: 'error', code: 'upstream' },
+  { userId: 4, store: 'steam', displayName: 'mert_k', ok: false, hoursAgo: 30, items: 9, status: 'error', code: 'sync_failed' },
   { userId: 5, store: 'steam', displayName: 'ece.plays', ok: true, hoursAgo: 4, items: 7, hasOwnApiKey: true },
 ]
