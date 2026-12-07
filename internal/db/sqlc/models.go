@@ -4,8 +4,155 @@
 
 package sqlc
 
+import (
+	"database/sql"
+)
+
+type Game struct {
+	ID                int64
+	Title             string
+	SortTitle         string
+	NormalizedTitle   string
+	IgdbID            sql.NullInt64
+	Summary           sql.NullString
+	Genres            string
+	ReleaseDate       sql.NullString
+	CoverUrl          sql.NullString
+	HeroUrl           sql.NullString
+	LogoUrl           sql.NullString
+	MetadataSource    string
+	MetadataUpdatedAt sql.NullInt64
+	CreatedAt         int64
+}
+
+type GamesFt struct {
+	Title string
+}
+
+type Group struct {
+	ID        int64
+	Name      string
+	CreatedBy sql.NullInt64
+	CreatedAt int64
+}
+
+type GroupMember struct {
+	GroupID  int64
+	UserID   int64
+	Role     string
+	JoinedAt int64
+}
+
+type HiddenGame struct {
+	UserID    int64
+	GameID    int64
+	CreatedAt int64
+}
+
+type Invite struct {
+	ID        int64
+	TokenHash []byte
+	Kind      string
+	GroupID   sql.NullInt64
+	CreatedBy sql.NullInt64
+	MaxUses   int64
+	UseCount  int64
+	ExpiresAt int64
+	RevokedAt sql.NullInt64
+	CreatedAt int64
+}
+
+type Ownership struct {
+	AccountID       int64
+	ProductID       int64
+	PlaytimeMinutes sql.NullInt64
+	LastPlayedAt    sql.NullInt64
+	FirstSeenAt     int64
+	LastSeenAt      int64
+	MissingSince    sql.NullInt64
+}
+
+type PendingAuth struct {
+	ID         int64
+	TokenHash  []byte
+	UserID     int64
+	Store      string
+	Ciphertext []byte
+	ExpiresAt  int64
+	CreatedAt  int64
+}
+
+type Session struct {
+	ID         int64
+	TokenHash  []byte
+	UserID     int64
+	CreatedAt  int64
+	ExpiresAt  int64
+	LastSeenAt int64
+	UserAgent  string
+}
+
 type Setting struct {
 	Key       string
 	Value     string
 	UpdatedAt int64
+}
+
+type StoreAccount struct {
+	ID              int64
+	UserID          int64
+	Store           string
+	ExternalID      string
+	DisplayName     string
+	Status          string
+	StatusCode      sql.NullString
+	LastError       sql.NullString
+	LastSyncAt      sql.NullInt64
+	LastSuccessAt   sql.NullInt64
+	NextSyncAt      int64
+	ManualSyncAfter sql.NullInt64
+	ItemCount       int64
+	CreatedAt       int64
+}
+
+type StoreCredential struct {
+	AccountID  int64
+	Ciphertext []byte
+	KeyVersion int64
+	ExpiresAt  sql.NullInt64
+	UpdatedAt  int64
+}
+
+type StoreProduct struct {
+	ID             int64
+	Store          string
+	StoreProductID string
+	Title          string
+	GameID         sql.NullInt64
+	MatchSource    sql.NullString
+	MatchLocked    int64
+	MatchedAt      sql.NullInt64
+	CoverUrl       sql.NullString
+	HeroUrl        sql.NullString
+	LaunchRef      sql.NullString
+	StoreUrl       sql.NullString
+	Raw            sql.NullString
+	CreatedAt      int64
+	UpdatedAt      int64
+}
+
+type User struct {
+	ID                int64
+	Username          string
+	DisplayName       string
+	PasswordHash      string
+	Role              string
+	Locale            sql.NullString
+	Theme             string
+	AvatarHue         int64
+	DefaultGroupID    sql.NullInt64
+	InvitedBy         sql.NullInt64
+	PasswordChangedAt int64
+	CreatedAt         int64
+	DisabledAt        sql.NullInt64
 }
