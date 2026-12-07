@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/GokhanOfficial/GeekGameLibrary/internal/db/sqlc"
-	"github.com/GokhanOfficial/GeekGameLibrary/internal/matching"
 )
 
 // DefaultTick is how often the scheduler looks for due accounts.
@@ -34,7 +33,7 @@ func (s *Service) RunDue(ctx context.Context) (int, error) {
 			queued++
 		}
 	}
-	if _, err := matching.MatchUnmatched(ctx, s.db, s.now); err != nil && ctx.Err() == nil {
+	if _, err := s.matchUnmatched(ctx); err != nil && ctx.Err() == nil {
 		s.log.ErrorContext(ctx, "sync: matching unmatched products failed", "err", err)
 	}
 	return queued, nil

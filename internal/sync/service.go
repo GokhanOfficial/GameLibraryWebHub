@@ -40,11 +40,11 @@ const (
 	StatusNeedsReauth = "needs_reauth"
 	StatusError       = "error"
 
-	CodePrivateProfile = "private_profile"
-	CodeEmptyFetch     = "empty_fetch"
-	CodeNeedsReauth    = "needs_reauth"
-	CodeSyncFailed     = "sync_failed"
-	CodeStoreMissing   = "store_unavailable"
+	CodePrivateProfile  = "private_profile"
+	CodeEmptyFetch      = "empty_fetch"
+	CodeNeedsReauth     = "needs_reauth"
+	CodeSyncFailed      = "sync_failed"
+	CodeStoreMissing    = "store_unavailable"
 	CodeCredsUnreadable = "credentials_unreadable"
 )
 
@@ -65,6 +65,9 @@ type Options struct {
 	Sealer   *crypto.Sealer
 	Registry *Registry
 	Log      *slog.Logger
+	// Matcher matches new products onto games after each sync. Nil falls
+	// back to title-only matching.
+	Matcher Matcher
 
 	// IntervalFunc returns the current interval between automatic syncs of
 	// one account (default DefaultInterval). It is called when a run
@@ -85,6 +88,11 @@ type Options struct {
 	Jitter func(d time.Duration) time.Duration
 }
 
+// Matcher matches products that have no game yet.
+type Matcher interface {
+	MatchUnmatched(ctx context.Context) (int, error)
+}
+
 // Service runs account syncs. It is safe for concurrent use.
 type Service struct {
 	db       *sql.DB
@@ -92,6 +100,7 @@ type Service struct {
 	sealer   *crypto.Sealer
 	registry *Registry
 	log      *slog.Logger
+	matcher  Matcher
 
 	interval               func(context.Context) time.Duration
 	cooldown, fetchTimeout time.Duration
@@ -109,7 +118,7 @@ type Service struct {
 // New returns a Service. Call Start to give background runs a lifetime.
 func New(o Options) *Service {
 	s := &Service{
-		db: o.DB, q: sqlc.New(o.DB), sealer: o.Sealer, registry: o.Registry, log: o.Log,
+		db: o.DB, q: sqlc.New(o.DB), sealer: o.Sealer, registry: o.Registry, log: o.Log, matcher: o.Matcher,
 		interval: o.IntervalFunc, cooldown: o.ManualCooldown, fetchTimeout: o.FetchTimeout,
 		now: o.Now, jitter: o.Jitter,
 		running: map[int64]bool{},
@@ -154,6 +163,15 @@ func (s *Service) Start(ctx context.Context) {
 
 // Wait blocks until all background runs have finished.
 func (s *Service) Wait() { s.wg.Wait() }
+
+// matchUnmatched gives new products a game, through the configured Matcher or
+// by title alone.
+func (s *Service) matchUnmatched(ctx context.Context) (int, error) {
+	if s.matcher != nil {
+		return s.matcher.MatchUnmatched(ctx)
+	}
+	return matching.MatchUnmatched(ctx, s.db, s.now)
+}
 
 // intervalAt reads the current automatic sync interval. A source that fails or
 // reports a non-positive value falls back to DefaultInterval.
@@ -366,7 +384,7 @@ func (s *Service) run(ctx context.Context, id int64) {
 		}
 		return
 	}
-	if _, err := matching.MatchUnmatched(context.WithoutCancel(ctx), s.db, s.now); err != nil {
+	if _, err := s.matchUnmatched(context.WithoutCancel(ctx)); err != nil {
 		log.ErrorContext(ctx, "sync: matching failed", "err", err)
 	}
 }
@@ -450,6 +468,7 @@ func (s *Service) apply(ctx context.Context, acct sqlc.StoreAccount, fetched []s
 			LaunchRef:      capped(it.LaunchRef),
 			StoreUrl:       capped(it.StoreURL),
 			Raw:            rawJSON(it.Raw),
+			ExternalIds:    externalIDsJSON(it.ExternalIDs),
 			CreatedAt:      now.Unix(),
 			UpdatedAt:      now.Unix(),
 		})
@@ -546,6 +565,25 @@ func capped(s string) sql.NullString {
 		return sql.NullString{}
 	}
 	return sql.NullString{String: s, Valid: true}
+}
+
+// externalIDsJSON stores the connector's cross-store ids (IGDB matching reads
+// them). Empty values are dropped; no ids stores NULL, which keeps what is there.
+func externalIDsJSON(ids map[string]string) sql.NullString {
+	clean := make(map[string]string, len(ids))
+	for k, v := range ids {
+		if v = trimSpace(v); k != "" && v != "" && len(k) <= 64 && len(v) <= 256 {
+			clean[k] = v
+		}
+	}
+	if len(clean) == 0 {
+		return sql.NullString{}
+	}
+	b, err := json.Marshal(clean) // a string map always marshals
+	if err != nil || len(b) > 4<<10 {
+		return sql.NullString{}
+	}
+	return sql.NullString{String: string(b), Valid: true}
 }
 
 func rawJSON(r json.RawMessage) sql.NullString {

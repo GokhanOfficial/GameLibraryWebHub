@@ -10,6 +10,78 @@ import (
 	"database/sql"
 )
 
+const matchApplyIGDBMetadata = `-- name: MatchApplyIGDBMetadata :exec
+UPDATE games
+SET summary             = COALESCE(?1, summary),
+    genres              = ?2,
+    release_date        = COALESCE(?3, release_date),
+    cover_url           = COALESCE(?4, cover_url),
+    hero_url            = COALESCE(?5, hero_url),
+    metadata_source     = 'igdb',
+    metadata_updated_at = ?6
+WHERE id = ?7 AND igdb_id IS NOT NULL
+`
+
+type MatchApplyIGDBMetadataParams struct {
+	Summary     sql.NullString
+	Genres      string
+	ReleaseDate sql.NullString
+	CoverUrl    sql.NullString
+	HeroUrl     sql.NullString
+	At          sql.NullInt64
+	ID          int64
+}
+
+// IGDB values replace store values; a value IGDB lacks keeps what is there.
+func (q *Queries) MatchApplyIGDBMetadata(ctx context.Context, arg MatchApplyIGDBMetadataParams) error {
+	_, err := q.db.ExecContext(ctx, matchApplyIGDBMetadata,
+		arg.Summary,
+		arg.Genres,
+		arg.ReleaseDate,
+		arg.CoverUrl,
+		arg.HeroUrl,
+		arg.At,
+		arg.ID,
+	)
+	return err
+}
+
+const matchCopyHidden = `-- name: MatchCopyHidden :exec
+INSERT OR IGNORE INTO hidden_games (user_id, game_id, created_at)
+SELECT h.user_id, ?1, h.created_at FROM hidden_games h WHERE h.game_id = ?2
+`
+
+type MatchCopyHiddenParams struct {
+	TargetID int64
+	SourceID int64
+}
+
+// Hidden-game rows follow their game when it is absorbed into another.
+func (q *Queries) MatchCopyHidden(ctx context.Context, arg MatchCopyHiddenParams) error {
+	_, err := q.db.ExecContext(ctx, matchCopyHidden, arg.TargetID, arg.SourceID)
+	return err
+}
+
+const matchCountIGDBPending = `-- name: MatchCountIGDBPending :one
+SELECT COUNT(*) FROM store_products WHERE igdb_checked_at IS NULL AND match_locked = 0
+`
+
+func (q *Queries) MatchCountIGDBPending(ctx context.Context) (int64, error) {
+	row := q.db.QueryRowContext(ctx, matchCountIGDBPending)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
+const matchDeleteGame = `-- name: MatchDeleteGame :exec
+DELETE FROM games WHERE id = ?
+`
+
+func (q *Queries) MatchDeleteGame(ctx context.Context, id int64) error {
+	_, err := q.db.ExecContext(ctx, matchDeleteGame, id)
+	return err
+}
+
 const matchFillGameArtwork = `-- name: MatchFillGameArtwork :exec
 UPDATE games
 SET cover_url = COALESCE(cover_url, ?1),
@@ -43,6 +115,99 @@ func (q *Queries) MatchFindGameByTitle(ctx context.Context, normalizedTitle stri
 	return id, err
 }
 
+const matchGameByIGDB = `-- name: MatchGameByIGDB :one
+SELECT id, title, sort_title, normalized_title, igdb_id, summary, genres, release_date, cover_url, hero_url, logo_url, metadata_source, metadata_updated_at, created_at FROM games WHERE igdb_id = ?
+`
+
+func (q *Queries) MatchGameByIGDB(ctx context.Context, igdbID sql.NullInt64) (Game, error) {
+	row := q.db.QueryRowContext(ctx, matchGameByIGDB, igdbID)
+	var i Game
+	err := row.Scan(
+		&i.ID,
+		&i.Title,
+		&i.SortTitle,
+		&i.NormalizedTitle,
+		&i.IgdbID,
+		&i.Summary,
+		&i.Genres,
+		&i.ReleaseDate,
+		&i.CoverUrl,
+		&i.HeroUrl,
+		&i.LogoUrl,
+		&i.MetadataSource,
+		&i.MetadataUpdatedAt,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
+const matchGameProductCount = `-- name: MatchGameProductCount :one
+SELECT COUNT(*) FROM store_products WHERE game_id = ?
+`
+
+func (q *Queries) MatchGameProductCount(ctx context.Context, gameID sql.NullInt64) (int64, error) {
+	row := q.db.QueryRowContext(ctx, matchGameProductCount, gameID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
+const matchGetGame = `-- name: MatchGetGame :one
+SELECT id, title, sort_title, normalized_title, igdb_id, summary, genres, release_date, cover_url, hero_url, logo_url, metadata_source, metadata_updated_at, created_at FROM games WHERE id = ?
+`
+
+func (q *Queries) MatchGetGame(ctx context.Context, id int64) (Game, error) {
+	row := q.db.QueryRowContext(ctx, matchGetGame, id)
+	var i Game
+	err := row.Scan(
+		&i.ID,
+		&i.Title,
+		&i.SortTitle,
+		&i.NormalizedTitle,
+		&i.IgdbID,
+		&i.Summary,
+		&i.Genres,
+		&i.ReleaseDate,
+		&i.CoverUrl,
+		&i.HeroUrl,
+		&i.LogoUrl,
+		&i.MetadataSource,
+		&i.MetadataUpdatedAt,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
+const matchGetProduct = `-- name: MatchGetProduct :one
+SELECT id, store, store_product_id, title, game_id, match_source, match_locked, matched_at, cover_url, hero_url, launch_ref, store_url, raw, created_at, updated_at, external_ids, igdb_id, igdb_checked_at FROM store_products WHERE id = ?
+`
+
+func (q *Queries) MatchGetProduct(ctx context.Context, id int64) (StoreProduct, error) {
+	row := q.db.QueryRowContext(ctx, matchGetProduct, id)
+	var i StoreProduct
+	err := row.Scan(
+		&i.ID,
+		&i.Store,
+		&i.StoreProductID,
+		&i.Title,
+		&i.GameID,
+		&i.MatchSource,
+		&i.MatchLocked,
+		&i.MatchedAt,
+		&i.CoverUrl,
+		&i.HeroUrl,
+		&i.LaunchRef,
+		&i.StoreUrl,
+		&i.Raw,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.ExternalIds,
+		&i.IgdbID,
+		&i.IgdbCheckedAt,
+	)
+	return i, err
+}
+
 const matchInsertGame = `-- name: MatchInsertGame :one
 INSERT INTO games (title, sort_title, normalized_title, cover_url, hero_url, created_at)
 VALUES (?, ?, ?, ?, ?, ?)
@@ -72,9 +237,189 @@ func (q *Queries) MatchInsertGame(ctx context.Context, arg MatchInsertGameParams
 	return id, err
 }
 
+const matchInsertIGDBGame = `-- name: MatchInsertIGDBGame :one
+INSERT INTO games (title, sort_title, normalized_title, igdb_id, cover_url, hero_url, created_at)
+VALUES (?, ?, ?, ?, ?, ?, ?)
+RETURNING id
+`
+
+type MatchInsertIGDBGameParams struct {
+	Title           string
+	SortTitle       string
+	NormalizedTitle string
+	IgdbID          sql.NullInt64
+	CoverUrl        sql.NullString
+	HeroUrl         sql.NullString
+	CreatedAt       int64
+}
+
+func (q *Queries) MatchInsertIGDBGame(ctx context.Context, arg MatchInsertIGDBGameParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, matchInsertIGDBGame,
+		arg.Title,
+		arg.SortTitle,
+		arg.NormalizedTitle,
+		arg.IgdbID,
+		arg.CoverUrl,
+		arg.HeroUrl,
+		arg.CreatedAt,
+	)
+	var id int64
+	err := row.Scan(&id)
+	return id, err
+}
+
+const matchListGamesNeedingMetadata = `-- name: MatchListGamesNeedingMetadata :many
+SELECT id, igdb_id FROM games
+WHERE igdb_id IS NOT NULL AND (metadata_updated_at IS NULL OR metadata_updated_at < ?)
+ORDER BY metadata_updated_at, id
+LIMIT ?
+`
+
+type MatchListGamesNeedingMetadataParams struct {
+	MetadataUpdatedAt sql.NullInt64
+	Limit             int64
+}
+
+type MatchListGamesNeedingMetadataRow struct {
+	ID     int64
+	IgdbID sql.NullInt64
+}
+
+// IGDB-backed games whose metadata is missing or stale.
+func (q *Queries) MatchListGamesNeedingMetadata(ctx context.Context, arg MatchListGamesNeedingMetadataParams) ([]MatchListGamesNeedingMetadataRow, error) {
+	rows, err := q.db.QueryContext(ctx, matchListGamesNeedingMetadata, arg.MetadataUpdatedAt, arg.Limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []MatchListGamesNeedingMetadataRow
+	for rows.Next() {
+		var i MatchListGamesNeedingMetadataRow
+		if err := rows.Scan(&i.ID, &i.IgdbID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const matchListIGDBPending = `-- name: MatchListIGDBPending :many
+
+SELECT id, store, store_product_id, title, game_id, match_source, match_locked, matched_at, cover_url, hero_url, launch_ref, store_url, raw, created_at, updated_at, external_ids, igdb_id, igdb_checked_at FROM store_products
+WHERE igdb_checked_at IS NULL AND match_locked = 0
+ORDER BY id
+LIMIT ?
+`
+
+// IGDB matching. Every write on a product carries match_locked = 0: locked
+// products are never touched by automation.
+// Products nobody has looked up at IGDB yet (the backfill queue).
+func (q *Queries) MatchListIGDBPending(ctx context.Context, limit int64) ([]StoreProduct, error) {
+	rows, err := q.db.QueryContext(ctx, matchListIGDBPending, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []StoreProduct
+	for rows.Next() {
+		var i StoreProduct
+		if err := rows.Scan(
+			&i.ID,
+			&i.Store,
+			&i.StoreProductID,
+			&i.Title,
+			&i.GameID,
+			&i.MatchSource,
+			&i.MatchLocked,
+			&i.MatchedAt,
+			&i.CoverUrl,
+			&i.HeroUrl,
+			&i.LaunchRef,
+			&i.StoreUrl,
+			&i.Raw,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.ExternalIds,
+			&i.IgdbID,
+			&i.IgdbCheckedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const matchListIGDBStale = `-- name: MatchListIGDBStale :many
+SELECT id, store, store_product_id, title, game_id, match_source, match_locked, matched_at, cover_url, hero_url, launch_ref, store_url, raw, created_at, updated_at, external_ids, igdb_id, igdb_checked_at FROM store_products
+WHERE igdb_id IS NULL AND igdb_checked_at IS NOT NULL AND igdb_checked_at < ? AND match_locked = 0
+ORDER BY igdb_checked_at, id
+LIMIT ?
+`
+
+type MatchListIGDBStaleParams struct {
+	IgdbCheckedAt sql.NullInt64
+	Limit         int64
+}
+
+// Products IGDB did not know when they were last checked.
+func (q *Queries) MatchListIGDBStale(ctx context.Context, arg MatchListIGDBStaleParams) ([]StoreProduct, error) {
+	rows, err := q.db.QueryContext(ctx, matchListIGDBStale, arg.IgdbCheckedAt, arg.Limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []StoreProduct
+	for rows.Next() {
+		var i StoreProduct
+		if err := rows.Scan(
+			&i.ID,
+			&i.Store,
+			&i.StoreProductID,
+			&i.Title,
+			&i.GameID,
+			&i.MatchSource,
+			&i.MatchLocked,
+			&i.MatchedAt,
+			&i.CoverUrl,
+			&i.HeroUrl,
+			&i.LaunchRef,
+			&i.StoreUrl,
+			&i.Raw,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.ExternalIds,
+			&i.IgdbID,
+			&i.IgdbCheckedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const matchListUnmatched = `-- name: MatchListUnmatched :many
 
-SELECT id, store, store_product_id, title, game_id, match_source, match_locked, matched_at, cover_url, hero_url, launch_ref, store_url, raw, created_at, updated_at FROM store_products
+SELECT id, store, store_product_id, title, game_id, match_source, match_locked, matched_at, cover_url, hero_url, launch_ref, store_url, raw, created_at, updated_at, external_ids, igdb_id, igdb_checked_at FROM store_products
 WHERE game_id IS NULL AND match_locked = 0
 ORDER BY id
 LIMIT ?
@@ -106,6 +451,9 @@ func (q *Queries) MatchListUnmatched(ctx context.Context, limit int64) ([]StoreP
 			&i.Raw,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.ExternalIds,
+			&i.IgdbID,
+			&i.IgdbCheckedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -118,6 +466,43 @@ func (q *Queries) MatchListUnmatched(ctx context.Context, limit int64) ([]StoreP
 		return nil, err
 	}
 	return items, nil
+}
+
+const matchMarkProductChecked = `-- name: MatchMarkProductChecked :execrows
+UPDATE store_products
+SET igdb_id = ?1, igdb_checked_at = ?2
+WHERE id = ?3 AND match_locked = 0
+`
+
+type MatchMarkProductCheckedParams struct {
+	IgdbID    sql.NullInt64
+	CheckedAt sql.NullInt64
+	ID        int64
+}
+
+func (q *Queries) MatchMarkProductChecked(ctx context.Context, arg MatchMarkProductCheckedParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, matchMarkProductChecked, arg.IgdbID, arg.CheckedAt, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const matchSetGameIGDB = `-- name: MatchSetGameIGDB :execrows
+UPDATE games SET igdb_id = ? WHERE id = ? AND igdb_id IS NULL
+`
+
+type MatchSetGameIGDBParams struct {
+	IgdbID sql.NullInt64
+	ID     int64
+}
+
+func (q *Queries) MatchSetGameIGDB(ctx context.Context, arg MatchSetGameIGDBParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, matchSetGameIGDB, arg.IgdbID, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const matchSetProduct = `-- name: MatchSetProduct :execrows
@@ -145,4 +530,38 @@ func (q *Queries) MatchSetProduct(ctx context.Context, arg MatchSetProductParams
 		return 0, err
 	}
 	return result.RowsAffected()
+}
+
+const matchSiblingConflicts = `-- name: MatchSiblingConflicts :one
+SELECT COUNT(*) FROM store_products
+WHERE game_id = ? AND id != ? AND igdb_id IS NOT NULL AND igdb_id != ?
+`
+
+type MatchSiblingConflictsParams struct {
+	GameID sql.NullInt64
+	ID     int64
+	IgdbID sql.NullInt64
+}
+
+// Other products of a game that IGDB resolved to a different game.
+func (q *Queries) MatchSiblingConflicts(ctx context.Context, arg MatchSiblingConflictsParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, matchSiblingConflicts, arg.GameID, arg.ID, arg.IgdbID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
+const matchTouchGameMetadata = `-- name: MatchTouchGameMetadata :exec
+UPDATE games SET metadata_updated_at = ? WHERE id = ?
+`
+
+type MatchTouchGameMetadataParams struct {
+	MetadataUpdatedAt sql.NullInt64
+	ID                int64
+}
+
+// A game IGDB no longer knows is retried later, not in a loop.
+func (q *Queries) MatchTouchGameMetadata(ctx context.Context, arg MatchTouchGameMetadataParams) error {
+	_, err := q.db.ExecContext(ctx, matchTouchGameMetadata, arg.MetadataUpdatedAt, arg.ID)
+	return err
 }

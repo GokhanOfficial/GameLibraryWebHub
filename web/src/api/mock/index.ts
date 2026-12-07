@@ -24,6 +24,7 @@ import type {
 import { STORES } from '../types'
 import { communityRoutes, STEAM_PENDING_KEY } from './community'
 import { err, notFound, type Body, type Result, type Route } from './http'
+import { matchingRoutes } from './matching'
 import {
   generateLargeFixture,
   ME_ID,
@@ -496,8 +497,9 @@ export function installMockApi(): void {
       nextAccountId: () => accountSeq++,
     }),
   )
+  routes.push(...matchingRoutes())
 
-  const PUBLIC = /^\/(setup|auth\/login|auth\/me|invites\/)/
+  const PUBLIC =/^\/(setup|auth\/login|auth\/me|invites\/)/
   const realFetch = window.fetch.bind(window)
   const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 

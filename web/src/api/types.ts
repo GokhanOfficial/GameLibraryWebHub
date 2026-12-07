@@ -242,3 +242,29 @@ export type AdminSyncAccount = {
   itemCount: number
   syncing: boolean
 }
+
+/** How a store product got its canonical game. `manual` products are locked. */
+export type MatchSource = 'igdb' | 'title' | 'new' | 'manual'
+
+export type AdminProduct = {
+  id: number
+  store: Store
+  storeProductId: string
+  title: string
+  matchSource: MatchSource | null
+  locked: boolean
+}
+
+/** A canonical game with the store products behind it (admin matching screen). */
+export type AdminGame = {
+  id: number
+  title: string
+  /** IGDB game id; null when the game is only known from the stores. */
+  igdbId: number | null
+  metadataSource: 'igdb' | 'store'
+  /** Signed image-proxy URL. */
+  coverUrl: string | null
+  products: AdminProduct[]
+}
+
+export type AdminSplitResult = { game: AdminGame; previous: AdminGame | null }

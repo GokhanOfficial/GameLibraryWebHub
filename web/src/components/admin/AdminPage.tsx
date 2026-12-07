@@ -4,11 +4,12 @@ import { useTranslation } from 'react-i18next'
 import { Page } from '@/components/page/Page'
 import { ADMIN_TABS, type AdminSearch, type AdminTab } from '@/lib/search'
 import { InvitesTab } from './InvitesTab'
+import { MatchingTab } from './MatchingTab'
 import { SettingsTab } from './SettingsTab'
 import { SyncTab } from './SyncTab'
 import { UsersTab } from './UsersTab'
 
-/** `/admin`: users, instance invites, runtime settings and sync overview. The route guard keeps non-admins out. */
+/** `/admin`: users, instance invites, runtime settings, sync overview and game matching. The route guard keeps non-admins out. */
 export function AdminPage() {
   const { t } = useTranslation()
   const navigate = useNavigate()
@@ -45,6 +46,9 @@ export function AdminPage() {
         </Tabs.Content>
         <Tabs.Content value="sync">
           <SyncTab />
+        </Tabs.Content>
+        <Tabs.Content value="matching">
+          <MatchingTab />
         </Tabs.Content>
       </Tabs.Root>
     </Page>

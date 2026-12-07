@@ -39,6 +39,21 @@ Knowledge carried over from the legacy prototype (git tag `legacy-v0`) and from 
 - Keep the pending PKCE state separate from stored credentials (the prototype mixed them in one slot).
 - No playtime is available.
 
+## IGDB (matching; checked against the live API, no data copied)
+
+- Auth: Twitch client credentials, `POST https://id.twitch.tv/oauth2/token` with `client_id`, `client_secret`, `grant_type=client_credentials` in a form body. The token lives about two months; renew early and once on a 401.
+- Queries: `POST https://api.igdb.com/v4/<endpoint>` with `Client-ID` and `Authorization: Bearer`, body in Apicalypse (`fields ...; where ...; limit N;`). Limit 4 requests per second and 8 open requests; at most 500 rows per answer. A 429 means wait and retry.
+- Use `external_games.external_game_source` (an id into `external_game_sources`). The old `category` field is deprecated. Source ids: Steam 1, GOG 5, Amazon ASIN 20, Amazon Luna 22, Amazon ADG 23, Epic Games Store 26.
+- What `uid` holds per store, and which of our `ExternalIDs` match it:
+  - Steam: the appid as a string. Our `steam` id matches. Best coverage.
+  - GOG: the GOG product id. Our `gog` id matches. Good coverage.
+  - Amazon Games: sources 22 and 23 hold `amzn1.adg.product.<uuid>`, which is our `amazon_product`. Source 20 holds the retail ASIN (`B0...`), which is our `amazon_asin`. Coverage is thin (many Prime Gaming titles are absent), so Amazon products often fall back to title matching.
+  - Epic: source 26 holds the store offer id (32 hex characters) or the product page id (a UUID), not the namespace, catalog item id or app name that the library API returns. We have no value to look up, so Epic products do not match by id today and are matched by title. Adding the offer id to the Epic connector would fix this; it needs a catalog call per product.
+- Batch lookups with `uid = ("a","b",...)`, 50 uids per request, and expand the game (`game.id`, `game.version_parent`). A `version_parent` means the row is an edition of another game: match the parent.
+- A missing row is not proof the game is absent from IGDB; treat it as "unknown" and re-check after 30 days.
+- Images: `https://images.igdb.com/igdb/image/upload/t_<size>/<image_id>.jpg` (`t_cover_big` for covers, `t_1080p` for backgrounds). Only the image id is stored; the URL is built and goes through the image proxy.
+- Escape quotes and backslashes in Apicalypse strings and cap uid length; IGDB error bodies are never shown to users.
+
 ## Launch links
 
 - Steam: `steam://rungameid/<appid>`; store page `https://store.steampowered.com/app/<appid>`.

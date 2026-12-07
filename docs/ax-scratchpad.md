@@ -5,3 +5,4 @@ One line per recurring friction: date, what slowed agents down, fix or workaroun
 - 2026-12-07: Hooks block `git clone` and github URLs from workers; upstream sources were fetched as tarballs into the scratchpad instead.
 - 2026-12-07: `net/http` ServeMux rejects `POST /accounts/link/{store}` next to `POST /accounts/{id}/sync` as conflicting; use one two-segment pattern and dispatch, or avoid sibling wildcard/literal overlaps in API design.
 - 2026-12-07: `pkill -f "bin/ggl serve"` also matches the agent shell whose command line contains that text and kills it (exit 144); kill by PID from `pgrep -x ggl` instead.
+- 2026-12-07: Worktree guard refuses heredoc/compound bash that writes files and may run it halfway (duplicate edits); use Edit/Write or a scratchpad script file.

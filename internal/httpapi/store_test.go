@@ -26,6 +26,7 @@ import (
 	"github.com/GokhanOfficial/GeekGameLibrary/internal/devseed"
 	"github.com/GokhanOfficial/GeekGameLibrary/internal/imgproxy"
 	"github.com/GokhanOfficial/GeekGameLibrary/internal/library"
+	"github.com/GokhanOfficial/GeekGameLibrary/internal/matching"
 	"github.com/GokhanOfficial/GeekGameLibrary/internal/stores"
 	syncsvc "github.com/GokhanOfficial/GeekGameLibrary/internal/sync"
 )
@@ -97,6 +98,7 @@ func newStoreEnv(t *testing.T) *storeEnv {
 			Library:  library.New(conn, signer, nil),
 			Accounts: accounts.New(accounts.Options{DB: conn, Registry: reg, Sync: syncSvc, Sealer: sealer, BaseURL: "https://ggl.example.com", Log: log}),
 			Sync:     syncSvc,
+			Matching: matching.NewService(matching.Options{DB: conn, Signer: signer, Log: log}),
 			Images:   imgproxy.NewHandler(imgproxy.Options{Signer: signer, Log: log}),
 		},
 	}))

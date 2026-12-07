@@ -9,6 +9,7 @@ import (
 
 	"github.com/GokhanOfficial/GeekGameLibrary/internal/accounts"
 	"github.com/GokhanOfficial/GeekGameLibrary/internal/library"
+	"github.com/GokhanOfficial/GeekGameLibrary/internal/matching"
 	syncsvc "github.com/GokhanOfficial/GeekGameLibrary/internal/sync"
 )
 
@@ -19,6 +20,8 @@ type StoreDeps struct {
 	Library  *library.Service
 	Accounts *accounts.Service
 	Sync     *syncsvc.Service
+	// Matching powers the admin catalog (search, merge, split).
+	Matching *matching.Service
 	// Images serves /img/; nil answers 404.
 	Images http.Handler
 }
@@ -30,6 +33,9 @@ func registerStoreRoutes(api *http.ServeMux, d StoreDeps, log *slog.Logger) {
 	}
 	if d.Accounts != nil {
 		(&accountsAPI{svc: d.Accounts, sync: d.Sync, log: log}).register(api)
+	}
+	if d.Matching != nil {
+		(&catalogAPI{svc: d.Matching, log: log}).register(api)
 	}
 }
 

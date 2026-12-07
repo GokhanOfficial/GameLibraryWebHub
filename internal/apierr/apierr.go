@@ -16,6 +16,7 @@ const (
 	KindNotFound  Kind = iota // 404
 	KindForbidden             // 403
 	KindConflict              // 409
+	KindInvalid               // 400
 )
 
 // Error is a safe, client-facing domain error.
@@ -35,6 +36,9 @@ func Forbidden(code, message string) *Error { return &Error{KindForbidden, code,
 
 // Conflict means the request conflicts with the current state.
 func Conflict(code, message string) *Error { return &Error{KindConflict, code, message} }
+
+// Invalid means the request is well-formed JSON but its values cannot be used.
+func Invalid(code, message string) *Error { return &Error{KindInvalid, code, message} }
 
 // Is reports whether err is an *Error with the given code.
 func Is(err error, code string) bool {

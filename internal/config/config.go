@@ -44,6 +44,11 @@ const (
 	EnvSetupToken = "GGL_SETUP_TOKEN" //nolint:gosec // G101: variable name, not a credential
 	// EnvSteamAPIKey is the instance-wide Steam Web API key (secret: env only).
 	EnvSteamAPIKey = "GGL_STEAM_API_KEY" //nolint:gosec // G101: variable name, not a credential
+	// EnvIGDBClientID and EnvIGDBClientSecret are the Twitch application
+	// credentials for IGDB matching (the secret is env only). Without both,
+	// products are matched by title alone.
+	EnvIGDBClientID     = "GGL_IGDB_CLIENT_ID"
+	EnvIGDBClientSecret = "GGL_IGDB_CLIENT_SECRET" //nolint:gosec // G101: variable name, not a credential
 	// EnvSyncInterval is how often each store account syncs, e.g. "12h".
 	EnvSyncInterval = "GGL_SYNC_INTERVAL"
 )
@@ -111,6 +116,11 @@ type Config struct {
 	// is never printed or logged. Empty means only accounts with their own
 	// key can sync.
 	SteamAPIKey string
+	// IGDBClientID and IGDBClientSecret are the Twitch application credentials
+	// for IGDB. The secret is never printed or logged. Both empty means
+	// title-only matching.
+	IGDBClientID     string
+	IGDBClientSecret string
 	// SyncInterval is the period between automatic syncs of one account.
 	SyncInterval time.Duration
 
@@ -193,6 +203,8 @@ func Load(getenv func(string) string, opts Options) (Config, error) {
 	apply(EnvTrustCFConnectingIP, SettingTrustCFConnectingIP, &cfg.trustCFRaw)
 	cfg.SetupToken = strings.TrimSpace(getenv(EnvSetupToken))
 	cfg.SteamAPIKey = strings.TrimSpace(getenv(EnvSteamAPIKey))
+	cfg.IGDBClientID = strings.TrimSpace(getenv(EnvIGDBClientID))
+	cfg.IGDBClientSecret = strings.TrimSpace(getenv(EnvIGDBClientSecret))
 
 	if err := cfg.validate(); err != nil {
 		return Config{}, err

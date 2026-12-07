@@ -57,7 +57,7 @@ All ids are integers unless noted. Timestamps are UTC Unix seconds.
 | `store_credentials` | Encrypted secrets per account | PK `account_id`, `ciphertext`, `key_version`, `expires_at` |
 | `pending_auth` | In-flight link flows (PKCE verifier, device serial, OpenID nonce) | `user_id`, `store`, `ciphertext`, `expires_at` |
 | `games` | Canonical games | `title`, `sort_title`, `normalized_title`, `igdb_id` (unique, nullable), `summary`, `genres` (JSON), `release_date`, artwork URLs |
-| `store_products` | A product in one store's catalog | unique (`store`, `store_product_id`), `title`, `game_id`, `match_source` (`igdb`/`title`/`manual`), `match_locked`, store artwork URLs, `launch_ref`, `store_url`, `raw` (JSON) |
+| `store_products` | A product in one store's catalog | unique (`store`, `store_product_id`), `title`, `game_id`, `match_source` (`igdb`/`title`/`new`/`manual`), `match_locked`, store artwork URLs, `launch_ref`, `store_url`, `raw` (JSON), `external_ids` (JSON, connector ids for IGDB), `igdb_id` (what IGDB resolved them to), `igdb_checked_at` |
 | `ownerships` | Account owns product | PK (`account_id`, `product_id`), `playtime_minutes`, `last_played_at`, `first_seen_at`, `missing_since` |
 | `hidden_games` | User hides a game from group views | PK (`user_id`, `game_id`) |
 | `settings` | Admin-panel runtime settings | `key`, `value` (JSON) |
@@ -98,12 +98,26 @@ Ported code (Epic from legendary, GOG from heroic-gogdl, Amazon from nile) carri
 
 ## Matching
 
-1. Look up IGDB `external_games` by store id; on a hit, attach or create the canonical game by `igdb_id`.
-2. Otherwise, match by normalized title (case, punctuation, edition suffixes, trademark symbols, roman numerals).
-3. Otherwise, create a canonical game from the store product.
-Products with `match_locked` are never re-matched. Admin merge and split set the lock.
+Order of rules for one product (`internal/matching`):
 
-IGDB is rate-limited to 4 requests per second; lookups are batched.
+0. `match_locked` products are never touched (no lookup, no move, no write).
+1. IGDB: the connector's `ExternalIDs` (stored in `store_products.external_ids`) are looked up in IGDB `external_games`. On a hit the product gets `match_source = 'igdb'` and:
+   - a game with that `igdb_id` exists: the product joins it;
+   - otherwise the product's current game adopts the id when it has none and none of its other products resolved to a different IGDB game;
+   - otherwise the product moves to a new game that carries the id.
+   A game left without products is deleted; its `hidden_games` rows move to the game the product went to.
+2. No IGDB hit (or no credentials, or IGDB unreachable): a product without a game joins the game with the same normalized title (case, punctuation, edition suffixes, trademark symbols, roman numerals), `match_source = 'title'`. Games backed by IGDB win ties.
+3. Otherwise a game is created from the product, `match_source = 'new'`.
+
+The pipeline is idempotent: re-running it with the same IGDB answers changes nothing. An existing placement is only changed when IGDB says something else.
+
+Progress is stored in the database, so it survives restarts: `store_products.igdb_checked_at` (NULL: never looked up), `store_products.igdb_id` (what the ids resolved to) and `games.metadata_updated_at`. `internal/matching` runs inside the sync (`MatchUnmatched` after each run: IGDB for new products, title fallback if IGDB fails) and as a background job (`Service.Run`) that looks up every unlocked, never-checked product in batches of 100, re-checks products IGDB did not know 30 days ago, and refreshes IGDB metadata (`summary`, `genres`, `release_date`, `cover_url`, `hero_url`, `metadata_source = 'igdb'`) of games older than 30 days. A failed batch stops the pass and is retried after 15 minutes; nothing is marked checked on failure. Without `GGL_IGDB_CLIENT_ID` and `GGL_IGDB_CLIENT_SECRET` one info line is logged and only the title rules run.
+
+Library and detail responses read the game row, which holds IGDB art when IGDB has it and the first product's store art otherwise (D15). Artwork URLs always go through the image proxy signer.
+
+`internal/igdb` is the API client: Twitch app token cached and renewed before expiry (and once on a 401), at most 4 requests per second and 8 open requests, Apicalypse values escaped, response size capped, cross-origin redirects refused, errors without response bodies. Lookups are batched per `external_game_source` (50 uids per request). `docs/legacy-notes.md` lists which store ids map to which IGDB source.
+
+Admin merge and split (`POST /admin/games/merge`, `POST /admin/products/{id}/split`) move products, set `match_source = 'manual'` and `match_locked`, so automation never undoes them. A merge also moves the sources' `hidden_games` rows to the target (duplicates ignored), deletes the emptied sources and, when the target has no `igdb_id`, adopts the first source's. A split of a product that is alone in its game only locks it.
 
 ## HTTP API
 
@@ -135,7 +149,7 @@ Order of precedence: environment > config file > admin-panel setting > default. 
 | Trust CF-Connecting-IP | `GGL_TRUST_CF_CONNECTING_IP`, file key `trust_cf_connecting_ip` | Default `false`. When `true`, trusted proxies' `CF-Connecting-IP` header identifies the client. Enable it only behind Cloudflare (or a proxy that overwrites the header); any other proxy passes a client-supplied value through, which lets an attacker pick their rate-limit identity. Has no effect without `GGL_TRUSTED_PROXIES`. |
 | Setup token | `GGL_SETUP_TOKEN` | Optional secret, environment only. When set, `POST /setup` must carry it as `setupToken` (`GET /setup/status` reports `setupTokenRequired`). Recommended for instances exposed before the admin account exists. |
 | Steam Web API key | `GGL_STEAM_API_KEY` | Instance-wide key. |
-| IGDB credentials | `GGL_IGDB_CLIENT_ID`, `GGL_IGDB_CLIENT_SECRET` | Twitch application. |
+| IGDB credentials | `GGL_IGDB_CLIENT_ID`, `GGL_IGDB_CLIENT_SECRET` | Twitch application (environment only). Optional: without both, products are matched by title only. With them, a background job matches every product through IGDB and fills metadata. |
 | Sync interval | `GGL_SYNC_INTERVAL`, file key `sync_interval` | Default `12h`, between 15m and 720h. The admin-panel setting `sync.interval` (same range) applies only when neither the environment nor the file sets it; `internal/settings` is the single runtime source and the sync engine reads the value at every scheduling decision. |
 
 ## Frontend

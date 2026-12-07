@@ -758,6 +758,113 @@ table.data .num {
 .err-cell b {
   font-weight: 700;
 }
+
+/* ---------- Admin: matching ---------- */
+.match-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 10px 18px;
+  margin: 4px 0 14px;
+  padding: 12px 14px;
+  border-radius: var(--r-md);
+  background: var(--surface-2);
+  border: 1.5px solid var(--ink);
+}
+.match-bar-text {
+  margin: 0;
+  font-weight: 800;
+  align-self: center;
+}
+.match-bar .match-target {
+  flex: 1 1 240px;
+  max-width: 420px;
+}
+.match-bar-acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-left: auto;
+}
+.match-list {
+  margin-top: 14px;
+}
+.match-game {
+  align-items: flex-start;
+}
+.match-game.picked {
+  outline: 2px solid var(--ink);
+  outline-offset: -2px;
+}
+.match-pick {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 56px;
+  flex: none;
+  cursor: pointer;
+}
+.match-pick input {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  accent-color: var(--ink);
+  cursor: pointer;
+}
+.match-cover {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 40px;
+  height: 56px;
+  overflow: hidden;
+  border-radius: 8px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  color: var(--dim);
+  font-weight: 800;
+}
+.match-cover img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.match-products {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+.match-products li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 12px;
+  padding: 6px 0 6px 12px;
+  border-left: 2px solid var(--line);
+}
+.match-products .store-cell > span {
+  overflow-wrap: anywhere;
+}
+.match-products small {
+  display: block;
+  color: var(--dim);
+  font-size: 12.5px;
+}
+.match-flags {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.match-confirm-list {
+  margin: 8px 0 0;
+  padding-left: 18px;
+  max-height: 180px;
+  overflow: auto;
+}
 .dim {
   color: var(--dim);
 }

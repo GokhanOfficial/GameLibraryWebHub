@@ -14,8 +14,10 @@ import (
 	"github.com/GokhanOfficial/GeekGameLibrary/internal/config"
 	"github.com/GokhanOfficial/GeekGameLibrary/internal/crypto"
 	"github.com/GokhanOfficial/GeekGameLibrary/internal/httpapi"
+	"github.com/GokhanOfficial/GeekGameLibrary/internal/igdb"
 	"github.com/GokhanOfficial/GeekGameLibrary/internal/imgproxy"
 	"github.com/GokhanOfficial/GeekGameLibrary/internal/library"
+	"github.com/GokhanOfficial/GeekGameLibrary/internal/matching"
 	"github.com/GokhanOfficial/GeekGameLibrary/internal/settings"
 	syncsvc "github.com/GokhanOfficial/GeekGameLibrary/internal/sync"
 )
@@ -25,6 +27,8 @@ import (
 type storeServices struct {
 	deps httpapi.StoreDeps
 	sync *syncsvc.Service
+	// matching runs the IGDB backfill and metadata refresh.
+	matching *matching.Service
 }
 
 func newStoreServices(conn *sql.DB, cfg config.Config, keys crypto.Keys, set *settings.Service, log *slog.Logger) (storeServices, error) {
@@ -40,10 +44,14 @@ func newStoreServices(conn *sql.DB, cfg config.Config, keys crypto.Keys, set *se
 		log.Warn("GGL_STEAM_API_KEY is not set: Steam libraries can only sync with a per-account API key")
 	}
 
+	signer := imgproxy.NewSigner(keys.ImageSigning)
+	igdbClient := igdb.New(igdb.Options{ClientID: cfg.IGDBClientID, ClientSecret: cfg.IGDBClientSecret})
+	matcher := matching.NewService(matching.Options{DB: conn, IGDB: igdbClient, Signer: signer, Log: log})
+
 	// The interval is read from the settings service at every scheduling
 	// decision, so an admin-panel change applies without a restart (D20).
 	syncSvc := syncsvc.New(syncsvc.Options{
-		DB: conn, Sealer: sealer, Registry: registry, Log: log,
+		DB: conn, Sealer: sealer, Registry: registry, Log: log, Matcher: matcher,
 		IntervalFunc: func(ctx context.Context) time.Duration {
 			d, err := set.Duration(ctx, settings.KeySyncInterval)
 			if err != nil {
@@ -53,13 +61,14 @@ func newStoreServices(conn *sql.DB, cfg config.Config, keys crypto.Keys, set *se
 			return d
 		},
 	})
-	signer := imgproxy.NewSigner(keys.ImageSigning)
 	return storeServices{
-		sync: syncSvc,
+		sync:     syncSvc,
+		matching: matcher,
 		deps: httpapi.StoreDeps{
 			Library:  library.New(conn, signer, nil),
 			Accounts: accounts.New(accounts.Options{DB: conn, Registry: registry, Sync: syncSvc, Sealer: sealer, BaseURL: cfg.BaseURL, Log: log}),
 			Sync:     syncSvc,
+			Matching: matcher,
 			Images:   imgproxy.NewHandler(imgproxy.Options{Signer: signer, Log: log}),
 		},
 	}, nil
@@ -69,4 +78,5 @@ func newStoreServices(conn *sql.DB, cfg config.Config, keys crypto.Keys, set *se
 // caller before the database closes.
 func (s storeServices) start(ctx context.Context, bg *stdsync.WaitGroup) {
 	bg.Go(func() { s.sync.Run(ctx, time.Minute) })
+	bg.Go(func() { s.matching.Run(ctx) })
 }

@@ -61,13 +61,13 @@ export function validateAccountsSearch(raw: Record<string, unknown>): AccountsSe
   return out
 }
 
-export type AdminTab = 'users' | 'invites' | 'settings' | 'sync'
-export const ADMIN_TABS: readonly AdminTab[] = ['users', 'invites', 'settings', 'sync']
+export type AdminTab = 'users' | 'invites' | 'settings' | 'sync' | 'matching'
+export const ADMIN_TABS: readonly AdminTab[] = ['users', 'invites', 'settings', 'sync', 'matching']
 export type AdminSearch = { tab?: Exclude<AdminTab, 'users'> }
 
 export function validateAdminSearch(raw: Record<string, unknown>): AdminSearch {
   const tab = typeof raw.tab === 'string' ? raw.tab : ''
-  return tab === 'invites' || tab === 'settings' || tab === 'sync' ? { tab } : {}
+  return tab === 'invites' || tab === 'settings' || tab === 'sync' || tab === 'matching' ? { tab } : {}
 }
 
 /** Flat `k=v` query strings; arrays are comma separated (no JSON in URLs). */

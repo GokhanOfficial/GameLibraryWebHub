@@ -658,6 +658,46 @@ func waitFor(t *testing.T, cond func() bool) {
 	t.Fatal("condition not reached")
 }
 
+type recordingMatcher struct{ calls atomic.Int32 }
+
+func (m *recordingMatcher) MatchUnmatched(context.Context) (int, error) {
+	m.calls.Add(1)
+	return 0, nil
+}
+
+func TestExternalIDsArePersistedAndKept(t *testing.T) {
+	e := newEnv(t)
+	m := &recordingMatcher{}
+	e.svc.matcher = m
+	its := items(2)
+	its[0].ExternalIDs = map[string]string{"gog": "1000", "blank": "  "}
+	e.conn.set(stores.LibraryResult{Items: its}, nil)
+	e.sync(t)
+
+	var ids sql.NullString
+	if err := e.db.QueryRow(`SELECT external_ids FROM store_products WHERE store_product_id = '1000'`).Scan(&ids); err != nil {
+		t.Fatal(err)
+	}
+	if !ids.Valid || ids.String != `{"gog":"1000"}` {
+		t.Fatalf("external_ids = %v, want only the non-empty id", ids)
+	}
+	if err := e.db.QueryRow(`SELECT external_ids FROM store_products WHERE store_product_id = '1001'`).Scan(&ids); err != nil || ids.Valid {
+		t.Fatalf("a product without ids keeps NULL: %v %v", ids, err)
+	}
+	if m.calls.Load() != 1 {
+		t.Fatalf("matcher calls = %d, want 1 after the sync", m.calls.Load())
+	}
+
+	// A later fetch without ids does not erase what is stored.
+	its[0].ExternalIDs = nil
+	e.conn.set(stores.LibraryResult{Items: its}, nil)
+	e.clock.Add(time.Hour)
+	e.sync(t)
+	if err := e.db.QueryRow(`SELECT external_ids FROM store_products WHERE store_product_id = '1000'`).Scan(&ids); err != nil || ids.String != `{"gog":"1000"}` {
+		t.Fatalf("external_ids after a fetch without ids = %v, %v", ids, err)
+	}
+}
+
 func TestRegistryFromConfig(t *testing.T) {
 	r := NewRegistry(RegistryConfig{})
 	if r.Steam() != nil {

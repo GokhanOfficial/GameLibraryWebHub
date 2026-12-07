@@ -451,7 +451,9 @@
     "link_expired": "Giriş çok uzun sürdü ve süresi doldu. Baştan başla.",
     "account_linked_elsewhere": "Bu mağaza hesabı bu sunucudaki başka bir kullanıcıya bağlı.",
     "invalid_input": "Bu giriş değeri kullanılamadı. Mağazanın sayfasından yeniden kopyala.",
-    "upstream_error": "Mağazaya ulaşılamadı ya da beklenmedik yanıt verdi. Tekrar dene."
+    "upstream_error": "Mağazaya ulaşılamadı ya da beklenmedik yanıt verdi. Tekrar dene.",
+    "merge_invalid": "Bir hedef oyun ve ona eklenecek en az bir başka oyun seç.",
+    "limit_invalid": "Bu sayfa boyutuna izin verilmiyor."
   },
   "notFound": {
     "title": "Sayfa bulunamadı",
@@ -657,7 +659,8 @@
       "users": "Kullanıcılar",
       "invites": "Davetler",
       "settings": "Ayarlar",
-      "sync": "Senkronizasyon"
+      "sync": "Senkronizasyon",
+      "matching": "Eşleştirme"
     },
     "users": {
       "title": "Kullanıcılar",
@@ -754,6 +757,52 @@
       "last": "Son senkronizasyon",
       "items": "Oyun",
       "errorCol": "Sorun"
+    },
+    "matching": {
+      "title": "Oyun eşleştirme",
+      "lead": "Mağaza ürünlerinin oyunlara nasıl gruplandığını kontrol et. Kopyaları birleştir ya da yanlış oyuna eşleşmiş bir ürünü ayır. Elle yapılan değişiklikler kilitlenir ve otomatik eşleştirme bunları asla değiştirmez.",
+      "search": "Oyun ara",
+      "searchHint": "Oyun adlarında ve arkasındaki mağaza ürünlerinin adlarında arar.",
+      "error": "Oyunlar yüklenemedi.",
+      "none": "Henüz oyun yok.",
+      "noMatch": "Bu aramayla eşleşen oyun yok.",
+      "noProducts": "Mağaza ürünü yok.",
+      "pick": "{{title}} oyununu seç",
+      "selection": "Birleştirmek için seçilen oyunlar",
+      "selected_one": "{{count}} oyun seçildi.",
+      "selected_other": "{{count}} oyun seçildi.",
+      "pickMore": "Birleştirmek için en az bir oyun daha seç.",
+      "target": "Bu oyun kalsın",
+      "targetHint": "Seçilen diğer oyunlar buna birleştirilir. Adı, görseli ve ayrıntıları değişmez.",
+      "merge_one": "{{count}} oyunu buna birleştir",
+      "merge_other": "{{count}} oyunu buna birleştir",
+      "clear": "Seçimi temizle",
+      "igdbTitle": "IGDB'de bu oyunla eşleşti",
+      "noIgdb": "IGDB eşleşmesi yok",
+      "noIgdbTitle": "Bu oyun yalnızca mağazalardan biliniyor, bu yüzden ayrıntıları oradan geliyor.",
+      "source": {
+        "igdb": "IGDB",
+        "title": "Aynı ad",
+        "new": "Yeni oyun",
+        "manual": "Elle",
+        "none": "Eşleşmemiş"
+      },
+      "locked": "Kilitli",
+      "lockedTitle": "Bir yönetici ayarladı. Otomatik eşleştirme bu ürünü taşımaz.",
+      "split": "Ayır",
+      "splitConfirm": {
+        "title": "“{{title}}” kendi oyununa ayrılsın mı?",
+        "body": "Ürün “{{game}}” oyunundan çıkar ve kendi adı ile görseliyle yeni bir oyun olur. Orada kilitlenir, yani otomatik eşleştirme onu bir daha taşımaz."
+      },
+      "splitDone": "“{{title}}” artık kendi oyununda.",
+      "mergeConfirm": {
+        "title_one": "{{count}} oyun “{{target}}” içine birleştirilsin mi?",
+        "title_other": "{{count}} oyun “{{target}}” içine birleştirilsin mi?",
+        "body": "Bu oyunların tüm mağaza ürünleri hedefe taşınır ve orada kilitlenir. Aşağıdaki oyunlar sonra silinir. Birini gizleyenler için oyun gizli kalır.",
+        "confirm_one": "{{count}} oyunu birleştir",
+        "confirm_other": "{{count}} oyunu birleştir"
+      },
+      "merged": "“{{target}}” içine birleştirildi."
     }
   }
 }

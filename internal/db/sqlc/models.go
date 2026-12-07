@@ -139,6 +139,9 @@ type StoreProduct struct {
 	Raw            sql.NullString
 	CreatedAt      int64
 	UpdatedAt      int64
+	ExternalIds    sql.NullString
+	IgdbID         sql.NullInt64
+	IgdbCheckedAt  sql.NullInt64
 }
 
 type User struct {

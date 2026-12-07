@@ -208,8 +208,25 @@ Sync and catalog routes:
 | Method | Path | Notes |
 |---|---|---|
 | GET | `/admin/sync` | every store account with its status, for the sync overview; see `AdminSyncAccount` below |
-| POST | `/admin/games/merge` | `{targetId, sourceIds}`; locks the moved products |
-| POST | `/admin/products/{id}/split` | moves a product to a new canonical game and locks it |
+| GET | `/admin/games` | `?q=&limit=`; `{games: AdminGame[]}` sorted by title. `q` matches game titles, store product titles and (as a number) the game id; empty `q` lists all. `limit` 1 to 100 (default 30), else `400 limit_invalid` |
+| POST | `/admin/games/merge` | `{targetId, sourceIds}` (1 to 50 ids, duplicates ignored, never the target); moves every product of the sources to the target, locks them (`matchSource: "manual"`), moves the sources' hidden rows to the target and deletes the sources. Returns `{game}` (the target). Bad ids `400 merge_invalid`, unknown game `404 not_found` |
+| POST | `/admin/products/{id}/split` | moves a product out of its game into a new canonical game and locks it. Returns `{game, previous}`: the new game and the game it left (`null` when the product was alone, in which case it is only locked). Unknown product `404 not_found` |
+
+All three require the admin role and, for POST, the CSRF header like every other mutating route.
+
+```ts
+type AdminProduct = {
+  id: number; store: Store; storeProductId: string; title: string;
+  matchSource: "igdb" | "title" | "new" | "manual" | null; locked: boolean;
+};
+type AdminGame = {
+  id: number; title: string;
+  igdbId: number | null;            // null: only known from the stores
+  metadataSource: "igdb" | "store";
+  coverUrl: string | null;          // signed image-proxy URL
+  products: AdminProduct[];
+};
+```
 
 ```ts
 type AdminSyncAccount = {
@@ -303,6 +320,8 @@ A store rate limit during a background sync changes nothing but the next attempt
 | 400 | `unknown_setting` | PATCH `/admin/settings` names a key that does not exist |
 | 400 | `setting_invalid` | value does not fit the setting (duration format or range) |
 | 400 | `invite_kind_invalid` | `GET /admin/invites?kind=` is not `all`, `instance` or `group` |
+| 400 | `limit_invalid` | `GET /admin/games?limit=` is not an integer from 1 to 100 |
+| 400 | `merge_invalid` | merge without sources, with more than 50, with an id below 1 or with the target among the sources |
 | 403 | `forbidden` | caller is not an admin |
 | 404 | `not_found` | unknown user or invite id |
 | 409 | `last_admin` | demoting, disabling or deleting the last enabled admin |

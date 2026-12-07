@@ -1,9 +1,12 @@
 // Admin endpoints (users, instance invites, runtime settings, sync overview).
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { invalidateLibraries } from './accounts'
 import { del, get, patch, post } from './client'
 import { keys } from './queries'
 import type {
+  AdminGame,
   AdminSettings,
+  AdminSplitResult,
   AdminSyncAccount,
   AdminUser,
   AdminUserPatch,
@@ -112,3 +115,37 @@ export const useAdminSync = () =>
     queryFn: () => get<AdminSyncAccount[]>('/admin/sync'),
     refetchInterval: (q) => (q.state.data?.some((a) => a.syncing) ? 3000 : 30_000),
   })
+
+/** Canonical games with their products. An empty query lists games alphabetically. */
+export const useAdminGames = (q: string) =>
+  useQuery({
+    queryKey: [...keys.adminGames, q],
+    queryFn: async () =>
+      (await get<{ games: AdminGame[] }>(`/admin/games?limit=40&q=${encodeURIComponent(q)}`)).games,
+    placeholderData: (prev) => prev,
+  })
+
+/** Moves every product of the source games into the target and deletes the sources. */
+export function useMergeGames() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (body: { targetId: number; sourceIds: number[] }) => post<{ game: AdminGame }>('/admin/games/merge', body),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: keys.adminGames })
+      // Libraries show the merged game.
+      invalidateLibraries(qc)
+    },
+  })
+}
+
+/** Moves one product into its own game and locks it. */
+export function useSplitProduct() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (productId: number) => post<AdminSplitResult>(`/admin/products/${productId}/split`),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: keys.adminGames })
+      invalidateLibraries(qc)
+    },
+  })
+}

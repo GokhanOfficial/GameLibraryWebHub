@@ -10,6 +10,20 @@ import (
 	"time"
 )
 
+func TestIGDBCredentials(t *testing.T) {
+	cfg, err := Load(env(nil), Options{})
+	if err != nil || cfg.IGDBClientID != "" || cfg.IGDBClientSecret != "" {
+		t.Fatalf("defaults: %v %q %q", err, cfg.IGDBClientID, cfg.IGDBClientSecret)
+	}
+	cfg, err = Load(env(map[string]string{EnvIGDBClientID: " id-123 ", EnvIGDBClientSecret: " secret-456\n"}), Options{})
+	if err != nil || cfg.IGDBClientID != "id-123" || cfg.IGDBClientSecret != "secret-456" {
+		t.Fatalf("env: %v %q %q", err, cfg.IGDBClientID, cfg.IGDBClientSecret)
+	}
+	if s := cfg.String(); strings.Contains(s, "secret-456") || strings.Contains(s, "id-123") {
+		t.Errorf("String leaks IGDB credentials: %s", s)
+	}
+}
+
 func TestSyncIntervalAndSteamKey(t *testing.T) {
 	cfg, err := Load(env(nil), Options{})
 	if err != nil || cfg.SyncInterval != 12*time.Hour || cfg.SteamAPIKey != "" {

@@ -56,6 +56,8 @@ func statusOf(k apierr.Kind) int {
 		return http.StatusForbidden
 	case apierr.KindConflict:
 		return http.StatusConflict
+	case apierr.KindInvalid:
+		return http.StatusBadRequest
 	default:
 		return http.StatusInternalServerError
 	}

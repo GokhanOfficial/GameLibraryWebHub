@@ -451,7 +451,9 @@
     "link_expired": "The sign-in took too long and expired. Start again.",
     "account_linked_elsewhere": "This store account is already linked to another user on this instance.",
     "invalid_input": "That sign-in value could not be used. Copy it again from the store's page.",
-    "upstream_error": "The store could not be reached or answered unexpectedly. Try again."
+    "upstream_error": "The store could not be reached or answered unexpectedly. Try again.",
+    "merge_invalid": "Pick a target and at least one other game to merge into it.",
+    "limit_invalid": "That page size is not allowed."
   },
   "notFound": {
     "title": "Page not found",
@@ -657,7 +659,8 @@
       "users": "Users",
       "invites": "Invites",
       "settings": "Settings",
-      "sync": "Sync"
+      "sync": "Sync",
+      "matching": "Matching"
     },
     "users": {
       "title": "Users",
@@ -754,6 +757,52 @@
       "last": "Last sync",
       "items": "Games",
       "errorCol": "Problem"
+    },
+    "matching": {
+      "title": "Game matching",
+      "lead": "Check how store products are grouped into games. Merge duplicates, or split a product that was matched to the wrong game. Manual changes are locked and never overwritten by automatic matching.",
+      "search": "Search games",
+      "searchHint": "Searches game titles and the titles of the store products behind them.",
+      "error": "Games could not be loaded.",
+      "none": "There are no games yet.",
+      "noMatch": "No game matches that search.",
+      "noProducts": "No store products.",
+      "pick": "Select {{title}}",
+      "selection": "Games selected for merging",
+      "selected_one": "{{count}} game selected.",
+      "selected_other": "{{count}} games selected.",
+      "pickMore": "Select at least one more game to merge them.",
+      "target": "Keep this game",
+      "targetHint": "The other selected games are merged into it. It keeps its title, art and details.",
+      "merge_one": "Merge {{count}} game into it",
+      "merge_other": "Merge {{count}} games into it",
+      "clear": "Clear selection",
+      "igdbTitle": "Matched to this game on IGDB",
+      "noIgdb": "No IGDB match",
+      "noIgdbTitle": "This game is only known from the stores, so its details come from them.",
+      "source": {
+        "igdb": "IGDB",
+        "title": "Same title",
+        "new": "New game",
+        "manual": "Manual",
+        "none": "Unmatched"
+      },
+      "locked": "Locked",
+      "lockedTitle": "Set by an admin. Automatic matching will not move this product.",
+      "split": "Split",
+      "splitConfirm": {
+        "title": "Split “{{title}}” into its own game?",
+        "body": "The product leaves “{{game}}” and gets a new game with its own title and art. It is locked there, so automatic matching will not move it again."
+      },
+      "splitDone": "“{{title}}” now has its own game.",
+      "mergeConfirm": {
+        "title_one": "Merge {{count}} game into “{{target}}”?",
+        "title_other": "Merge {{count}} games into “{{target}}”?",
+        "body": "Every store product of these games moves into the target and is locked there. The games below are then deleted. People who hid one of them keep it hidden.",
+        "confirm_one": "Merge {{count}} game",
+        "confirm_other": "Merge {{count}} games"
+      },
+      "merged": "Merged into “{{target}}”."
     }
   }
 }

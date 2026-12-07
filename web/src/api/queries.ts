@@ -39,6 +39,7 @@ export const keys = {
   adminInvites: ['admin', 'invites'] as const,
   adminSettings: ['admin', 'settings'] as const,
   adminSync: ['admin', 'sync'] as const,
+  adminGames: ['admin', 'games'] as const,
 }
 
 /** The signed-in user, or null when there is no session. */

@@ -1,0 +1,322 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package igdb
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+	"unicode"
+)
+
+// external_game_source ids (docs/legacy-notes.md, "IGDB"). The older
+// external_games.category field is deprecated and not used.
+const (
+	SourceSteam      = 1
+	SourceGOG        = 5
+	SourceAmazon     = 20 // retail ASIN
+	SourceAmazonLuna = 22 // amzn1.adg.product.*
+	SourceAmazonADG  = 23 // amzn1.adg.product.*
+	SourceEpic       = 26 // store offer id or product page id
+)
+
+// Batch sizes. IGDB answers at most 500 rows per request.
+const (
+	uidBatch    = 50
+	gameBatch   = 100
+	maxUIDLen   = 128
+	pageLimit   = 500
+	imageIDMax  = 64
+	maxGenreLen = 64
+)
+
+// ExternalRef is one store identity: an external_game_source id and the uid
+// IGDB stores for it.
+type ExternalRef struct {
+	Source int
+	UID    string
+}
+
+// RefsFor turns the ExternalIDs a store connector reports into the IGDB
+// references worth looking up, most reliable first. Epic's namespace, catalog
+// item and app name are deliberately absent: IGDB keys Epic entries by store
+// offer id or product page id, which the Epic connector does not report.
+func RefsFor(ids map[string]string) []ExternalRef {
+	var refs []ExternalRef
+	add := func(source int, key string) {
+		if v := cleanUID(ids[key]); v != "" {
+			refs = append(refs, ExternalRef{Source: source, UID: v})
+		}
+	}
+	add(SourceSteam, "steam")
+	add(SourceGOG, "gog")
+	add(SourceAmazonADG, "amazon_product")
+	add(SourceAmazonLuna, "amazon_product")
+	add(SourceAmazon, "amazon_asin")
+	add(SourceEpic, "epic_offer")
+	add(SourceEpic, "epic_product")
+	return refs
+}
+
+// cleanUID trims a uid and drops values IGDB could not store or that would
+// need unusual escaping.
+func cleanUID(s string) string {
+	s = strings.TrimSpace(s)
+	if s == "" || len(s) > maxUIDLen {
+		return ""
+	}
+	for _, r := range s {
+		if unicode.IsControl(r) {
+			return ""
+		}
+	}
+	return s
+}
+
+// Quote returns s as an Apicalypse string literal. Backslash and double quote
+// are escaped, so a value can never end the literal or add clauses.
+func Quote(s string) string {
+	var b strings.Builder
+	b.Grow(len(s) + 2)
+	b.WriteByte('"')
+	for _, r := range s {
+		switch {
+		case r == '"' || r == '\\':
+			b.WriteByte('\\')
+			b.WriteRune(r)
+		case unicode.IsControl(r):
+			// Control characters have no place in an id or a title; drop them
+			// rather than let a newline split the query.
+		default:
+			b.WriteRune(r)
+		}
+	}
+	b.WriteByte('"')
+	return b.String()
+}
+
+type externalGameRow struct {
+	UID    string `json:"uid"`
+	Source int    `json:"external_game_source"`
+	Game   *struct {
+		ID            int64 `json:"id"`
+		VersionParent int64 `json:"version_parent"`
+	} `json:"game"`
+}
+
+// LookupExternal resolves store references to IGDB game ids. References IGDB
+// does not know are absent from the result. An edition entry resolves to its
+// version parent, so every edition of a game lands on the same canonical game.
+// When IGDB lists one uid under several games, the lowest id wins.
+func (c *Client) LookupExternal(ctx context.Context, refs []ExternalRef) (map[ExternalRef]int64, error) {
+	if !c.Configured() {
+		return nil, ErrNotConfigured
+	}
+	bySource := map[int][]string{}
+	seen := map[ExternalRef]bool{}
+	for _, r := range refs {
+		r.UID = cleanUID(r.UID)
+		if r.UID == "" || r.Source <= 0 || seen[r] {
+			continue
+		}
+		seen[r] = true
+		bySource[r.Source] = append(bySource[r.Source], r.UID)
+	}
+	sources := make([]int, 0, len(bySource))
+	for s := range bySource {
+		sources = append(sources, s)
+	}
+	slices.Sort(sources)
+
+	out := make(map[ExternalRef]int64)
+	for _, src := range sources {
+		uids := bySource[src]
+		for start := 0; start < len(uids); start += uidBatch {
+			chunk := uids[start:min(start+uidBatch, len(uids))]
+			quoted := make([]string, len(chunk))
+			for i, u := range chunk {
+				quoted[i] = Quote(u)
+			}
+			body := fmt.Sprintf("fields uid,external_game_source,game.id,game.version_parent; where external_game_source = %d & uid = (%s) & game != null; limit %d;",
+				src, strings.Join(quoted, ","), pageLimit)
+			data, err := c.query(ctx, "external_games", body)
+			if err != nil {
+				return nil, err
+			}
+			var rows []externalGameRow
+			if err := json.Unmarshal(data, &rows); err != nil {
+				return nil, fmt.Errorf("igdb: external_games: malformed response: %w", ErrUpstream)
+			}
+			for _, row := range rows {
+				if row.Game == nil || row.Game.ID <= 0 || row.Source != src {
+					continue
+				}
+				ref := ExternalRef{Source: src, UID: row.UID}
+				if !seen[ref] {
+					continue // not asked for
+				}
+				id := row.Game.ID
+				if row.Game.VersionParent > 0 {
+					id = row.Game.VersionParent
+				}
+				if cur, ok := out[ref]; !ok || id < cur {
+					out[ref] = id
+				}
+			}
+		}
+	}
+	return out, nil
+}
+
+// Game is the metadata the library shows.
+type Game struct {
+	ID               int64
+	Name             string
+	Slug             string
+	Summary          string
+	Genres           []string
+	FirstReleaseDate time.Time // zero when unknown
+	CoverImageID     string
+	ArtworkImageIDs  []string
+	ScreenshotIDs    []string
+}
+
+// Image URL templates (IGDB image sizes). Cover art is portrait; the hero is
+// the widest size.
+const (
+	imageBase = "https://images.igdb.com/igdb/image/upload/"
+)
+
+// CoverURL is the portrait cover, or "" when IGDB has none.
+func (g Game) CoverURL() string {
+	if g.CoverImageID == "" {
+		return ""
+	}
+	return imageBase + "t_cover_big_2x/" + g.CoverImageID + ".jpg"
+}
+
+// HeroURL is the first artwork, else the first screenshot, at 1080p; "" when
+// IGDB has neither.
+func (g Game) HeroURL() string {
+	id := ""
+	switch {
+	case len(g.ArtworkImageIDs) > 0:
+		id = g.ArtworkImageIDs[0]
+	case len(g.ScreenshotIDs) > 0:
+		id = g.ScreenshotIDs[0]
+	}
+	if id == "" {
+		return ""
+	}
+	return imageBase + "t_1080p/" + id + ".jpg"
+}
+
+// ReleaseDate formats the first release date as YYYY-MM-DD (UTC), or "".
+func (g Game) ReleaseDate() string {
+	if g.FirstReleaseDate.IsZero() {
+		return ""
+	}
+	return g.FirstReleaseDate.UTC().Format("2006-01-02")
+}
+
+type imageRow struct {
+	ImageID string `json:"image_id"`
+}
+
+type gameRow struct {
+	ID               int64  `json:"id"`
+	Name             string `json:"name"`
+	Slug             string `json:"slug"`
+	Summary          string `json:"summary"`
+	FirstReleaseDate int64  `json:"first_release_date"`
+	Genres           []struct {
+		Name string `json:"name"`
+	} `json:"genres"`
+	Cover       *imageRow  `json:"cover"`
+	Artworks    []imageRow `json:"artworks"`
+	Screenshots []imageRow `json:"screenshots"`
+}
+
+// validImageID accepts the short alphanumeric ids IGDB uses (for example
+// "co1wyy"); anything else could alter the URL path.
+func validImageID(s string) bool {
+	if s == "" || len(s) > imageIDMax {
+		return false
+	}
+	for _, r := range s {
+		if (r < 'a' || r > 'z') && (r < 'A' || r > 'Z') && (r < '0' || r > '9') && r != '_' && r != '-' {
+			return false
+		}
+	}
+	return true
+}
+
+func imageIDs(rows []imageRow) []string {
+	var out []string
+	for _, r := range rows {
+		if validImageID(r.ImageID) {
+			out = append(out, r.ImageID)
+		}
+	}
+	return out
+}
+
+// Games fetches metadata for the given IGDB ids. Unknown ids are absent from
+// the result.
+func (c *Client) Games(ctx context.Context, ids []int64) (map[int64]Game, error) {
+	if !c.Configured() {
+		return nil, ErrNotConfigured
+	}
+	out := make(map[int64]Game, len(ids))
+	uniq := make([]int64, 0, len(ids))
+	seen := map[int64]bool{}
+	for _, id := range ids {
+		if id > 0 && !seen[id] {
+			seen[id] = true
+			uniq = append(uniq, id)
+		}
+	}
+	for start := 0; start < len(uniq); start += gameBatch {
+		chunk := uniq[start:min(start+gameBatch, len(uniq))]
+		parts := make([]string, len(chunk))
+		for i, id := range chunk {
+			parts[i] = strconv.FormatInt(id, 10)
+		}
+		body := fmt.Sprintf("fields name,slug,summary,genres.name,first_release_date,cover.image_id,artworks.image_id,screenshots.image_id; where id = (%s); limit %d;",
+			strings.Join(parts, ","), pageLimit)
+		data, err := c.query(ctx, "games", body)
+		if err != nil {
+			return nil, err
+		}
+		var rows []gameRow
+		if err := json.Unmarshal(data, &rows); err != nil {
+			return nil, fmt.Errorf("igdb: games: malformed response: %w", ErrUpstream)
+		}
+		for _, r := range rows {
+			if r.ID <= 0 || !seen[r.ID] {
+				continue
+			}
+			g := Game{
+				ID: r.ID, Name: strings.TrimSpace(r.Name), Slug: strings.TrimSpace(r.Slug), Summary: strings.TrimSpace(r.Summary),
+				ArtworkImageIDs: imageIDs(r.Artworks), ScreenshotIDs: imageIDs(r.Screenshots),
+			}
+			if r.Cover != nil && validImageID(r.Cover.ImageID) {
+				g.CoverImageID = r.Cover.ImageID
+			}
+			if r.FirstReleaseDate > 0 {
+				g.FirstReleaseDate = time.Unix(r.FirstReleaseDate, 0).UTC()
+			}
+			for _, gn := range r.Genres {
+				if n := strings.TrimSpace(gn.Name); n != "" && len(n) <= maxGenreLen {
+					g.Genres = append(g.Genres, n)
+				}
+			}
+			out[r.ID] = g
+		}
+	}
+	return out, nil
+}

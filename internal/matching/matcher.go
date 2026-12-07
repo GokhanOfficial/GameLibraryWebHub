@@ -15,8 +15,10 @@ import (
 
 // Match sources written to store_products.match_source.
 const (
-	SourceTitle = "title"
-	SourceNew   = "new"
+	SourceIGDB   = "igdb"
+	SourceTitle  = "title"
+	SourceNew    = "new"
+	SourceManual = "manual"
 )
 
 // batchSize bounds one transaction of MatchUnmatched.
@@ -44,12 +46,7 @@ func matchProduct(ctx context.Context, q *sqlc.Queries, p sqlc.StoreProduct, now
 	if p.MatchLocked != 0 {
 		return Result{Skipped: true, GameID: p.GameID.Int64}, nil
 	}
-	key := Normalize(p.Title)
-	if key == "" {
-		// Nothing comparable (a title of only symbols): keep it apart rather
-		// than merge every such product into one game.
-		key = "~" + strings.ToLower(strings.TrimSpace(p.Title))
-	}
+	key := titleKey(p.Title)
 	cover := nullable(p.CoverUrl)
 	hero := nullable(p.HeroUrl)
 
@@ -97,6 +94,16 @@ func matchProduct(ctx context.Context, q *sqlc.Queries, p sqlc.StoreProduct, now
 		return Result{Skipped: true}, nil
 	}
 	return Result{GameID: gameID, Source: source}, nil
+}
+
+// titleKey is the comparison key of a title. A title of only symbols has
+// nothing comparable: it is kept apart rather than merged with every other
+// such product.
+func titleKey(title string) string {
+	if key := Normalize(title); key != "" {
+		return key
+	}
+	return "~" + strings.ToLower(strings.TrimSpace(title))
 }
 
 func nullable(s sql.NullString) sql.NullString {
