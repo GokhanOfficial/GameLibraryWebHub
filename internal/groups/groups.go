@@ -316,11 +316,14 @@ func (s *Service) TransferOwnership(ctx context.Context, actorID, groupID, newOw
 		} else if err != nil {
 			return fmt.Errorf("groups: membership: %w", err)
 		}
-		return setOwner(ctx, q, groupID, actorID, newOwnerID)
+		return setOwner(ctx, q, groupID, actorID, newOwnerID, s.now())
 	})
 }
 
-func setOwner(ctx context.Context, q *sqlc.Queries, groupID, oldOwnerID, newOwnerID int64) error {
+// setOwner moves ownership and revokes the group's outstanding invites: they
+// were minted under the previous owner's authority, so the new owner must
+// issue fresh ones.
+func setOwner(ctx context.Context, q *sqlc.Queries, groupID, oldOwnerID, newOwnerID int64, now time.Time) error {
 	for _, step := range []struct {
 		user int64
 		role string
@@ -333,6 +336,11 @@ func setOwner(ctx context.Context, q *sqlc.Queries, groupID, oldOwnerID, newOwne
 			return fmt.Errorf("groups: set role for user %d in group %d changed %d rows", step.user, groupID, n)
 		}
 	}
+	if _, err := q.RevokeAllGroupInvites(ctx, sqlc.RevokeAllGroupInvitesParams{
+		RevokedAt: sql.NullInt64{Int64: now.Unix(), Valid: true}, GroupID: sql.NullInt64{Int64: groupID, Valid: true},
+	}); err != nil {
+		return fmt.Errorf("groups: revoke invites: %w", err)
+	}
 	return nil
 }
 
@@ -340,7 +348,7 @@ func setOwner(ctx context.Context, q *sqlc.Queries, groupID, oldOwnerID, newOwne
 // removed: ownership passes to the longest-standing other member (enabled
 // members first), and a group with no other member is deleted. Call it inside
 // the caller's transaction, before deleting the user.
-func ResolveOwnedGroups(ctx context.Context, q *sqlc.Queries, userID int64) error {
+func ResolveOwnedGroups(ctx context.Context, q *sqlc.Queries, userID int64, now time.Time) error {
 	ids, err := q.ListOwnedGroupIDs(ctx, userID)
 	if err != nil {
 		return fmt.Errorf("groups: list owned: %w", err)
@@ -356,7 +364,7 @@ func ResolveOwnedGroups(ctx context.Context, q *sqlc.Queries, userID int64) erro
 		if err != nil {
 			return fmt.Errorf("groups: pick successor: %w", err)
 		}
-		if err := setOwner(ctx, q, gid, userID, next); err != nil {
+		if err := setOwner(ctx, q, gid, userID, next, now); err != nil {
 			return err
 		}
 	}

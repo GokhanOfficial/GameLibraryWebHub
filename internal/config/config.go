@@ -15,6 +15,7 @@ import (
 	"net/netip"
 	"net/url"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 
@@ -32,6 +33,15 @@ const (
 	// EnvTrustedProxies lists reverse-proxy addresses (comma-separated IPs or
 	// CIDRs) whose X-Forwarded-For / CF-Connecting-IP headers are honored.
 	EnvTrustedProxies = "GGL_TRUSTED_PROXIES"
+	// EnvTrustCFConnectingIP opts in to honoring CF-Connecting-IP from the
+	// trusted proxies. Enable it only when the proxy is Cloudflare (or
+	// overwrites the header itself): any other proxy passes a client-supplied
+	// value through, which lets an attacker pick their rate-limit identity.
+	EnvTrustCFConnectingIP = "GGL_TRUST_CF_CONNECTING_IP"
+	// EnvSetupToken, when set, is required by the first-run setup request
+	// (secret: env only), so a freshly exposed instance cannot be claimed by a
+	// stranger.
+	EnvSetupToken = "GGL_SETUP_TOKEN" //nolint:gosec // G101: variable name, not a credential
 	// EnvSteamAPIKey is the instance-wide Steam Web API key (secret: env only).
 	EnvSteamAPIKey = "GGL_STEAM_API_KEY" //nolint:gosec // G101: variable name, not a credential
 	// EnvSyncInterval is how often each store account syncs, e.g. "12h".
@@ -47,6 +57,8 @@ const (
 	SettingLogFormat = "log_format"
 	// SettingTrustedProxies is the trusted reverse-proxy list.
 	SettingTrustedProxies = "trusted_proxies"
+	// SettingTrustCFConnectingIP is the CF-Connecting-IP opt-in.
+	SettingTrustCFConnectingIP = "trust_cf_connecting_ip"
 	// SettingSyncInterval is the per-account sync period.
 	SettingSyncInterval = "sync_interval"
 )
@@ -88,6 +100,12 @@ type Config struct {
 	// TrustedProxies are the peers allowed to report the client IP through
 	// forwarding headers. Empty (the default) trusts no one.
 	TrustedProxies []netip.Prefix
+	// TrustCFConnectingIP makes the trusted proxies' CF-Connecting-IP header
+	// authoritative for the client address. Off by default.
+	TrustCFConnectingIP bool
+	// SetupToken, when non-empty, must accompany the first-run setup request.
+	// It is a secret and is never printed or logged.
+	SetupToken string
 
 	// SteamAPIKey is the instance-wide Steam Web API key. It is a secret and
 	// is never printed or logged. Empty means only accounts with their own
@@ -97,6 +115,7 @@ type Config struct {
 	SyncInterval time.Duration
 
 	trustedProxiesRaw string
+	trustCFRaw        string
 	syncIntervalRaw   string
 
 	sources map[string]Source
@@ -137,7 +156,9 @@ type fileConfig struct {
 	LogFormat *string `yaml:"log_format"`
 	// TrustedProxies uses the same comma-separated form as the environment.
 	TrustedProxies *string `yaml:"trusted_proxies"`
-	SyncInterval   *string `yaml:"sync_interval"`
+	// TrustCFConnectingIP is a YAML bool or string; parsed like the environment.
+	TrustCFConnectingIP *string `yaml:"trust_cf_connecting_ip"`
+	SyncInterval        *string `yaml:"sync_interval"`
 }
 
 // Load builds the configuration. getenv is os.Getenv in production. An empty
@@ -169,6 +190,8 @@ func Load(getenv func(string) string, opts Options) (Config, error) {
 	apply(EnvLogFormat, SettingLogFormat, &cfg.LogFormat)
 	apply(EnvTrustedProxies, SettingTrustedProxies, &cfg.trustedProxiesRaw)
 	apply(EnvSyncInterval, SettingSyncInterval, &cfg.syncIntervalRaw)
+	apply(EnvTrustCFConnectingIP, SettingTrustCFConnectingIP, &cfg.trustCFRaw)
+	cfg.SetupToken = strings.TrimSpace(getenv(EnvSetupToken))
 	cfg.SteamAPIKey = strings.TrimSpace(getenv(EnvSteamAPIKey))
 
 	if err := cfg.validate(); err != nil {
@@ -179,6 +202,9 @@ func Load(getenv func(string) string, opts Options) (Config, error) {
 		return Config{}, err
 	}
 	cfg.TrustedProxies = proxies
+	if cfg.TrustCFConnectingIP, err = parseBool(EnvTrustCFConnectingIP, cfg.trustCFRaw); err != nil {
+		return Config{}, err
+	}
 	if cfg.SyncInterval, err = parseSyncInterval(cfg.syncIntervalRaw); err != nil {
 		return Config{}, err
 	}
@@ -218,6 +244,7 @@ func (c *Config) applyFile(path string) error {
 	set(SettingLogFormat, fc.LogFormat, &c.LogFormat)
 	set(SettingTrustedProxies, fc.TrustedProxies, &c.trustedProxiesRaw)
 	set(SettingSyncInterval, fc.SyncInterval, &c.syncIntervalRaw)
+	set(SettingTrustCFConnectingIP, fc.TrustCFConnectingIP, &c.trustCFRaw)
 	return nil
 }
 
@@ -234,6 +261,33 @@ func (c Config) validate() error {
 		}
 	}
 	return nil
+}
+
+func parseBool(name, raw string) (bool, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return false, nil
+	}
+	b, err := strconv.ParseBool(raw)
+	if err != nil {
+		return false, fmt.Errorf("%s must be true or false, got %q", name, raw)
+	}
+	return b, nil
+}
+
+// ProxyWarning returns a startup warning when the instance looks like it sits
+// behind a TLS-terminating reverse proxy (https base URL) but no trusted
+// proxy is configured: every client then shares the proxy's address, so one
+// attacker's failed logins lock everyone out. It is empty when all is well.
+func (c Config) ProxyWarning() string {
+	if len(c.TrustedProxies) > 0 || c.BaseURL == "" {
+		return ""
+	}
+	if u, err := url.Parse(c.BaseURL); err != nil || u.Scheme != "https" {
+		return ""
+	}
+	return EnvTrustedProxies + " is empty but " + EnvBaseURL + " is https, so the server is probably behind a reverse proxy: " +
+		"all clients will share the proxy's address for rate limiting. Set " + EnvTrustedProxies + " to the proxy's address or network."
 }
 
 func parseSyncInterval(raw string) (time.Duration, error) {

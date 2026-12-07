@@ -123,3 +123,97 @@ func TestLimiterBoundedMemory(t *testing.T) {
 		t.Fatalf("limiter grew to %d entries", n)
 	}
 }
+
+func TestLimiterReservationsCountInFlightAttempts(t *testing.T) {
+	c := newClock()
+	l := testLimiter(c) // user: 3 free failures, so 4 attempts may be in flight
+	var held []*Attempt
+	for i := range 4 {
+		a, _, ok := l.Begin("192.0.2.1", "alice")
+		if !ok {
+			t.Fatalf("attempt %d should be admitted", i)
+		}
+		held = append(held, a)
+	}
+	if _, ra, ok := beginRetry(l, "192.0.2.2", "alice"); ok || ra <= 0 {
+		t.Fatalf("fifth parallel attempt: retry=%v ok=%v, want rejection with Retry-After", ra, ok)
+	}
+	// Other usernames from another IP are unaffected.
+	if a, _, ok := l.Begin("192.0.2.3", "bob"); !ok {
+		t.Fatal("bob must not be limited")
+	} else {
+		a.Release()
+	}
+	// Releasing without a verdict frees the slot and records nothing.
+	held[0].Release()
+	held[0].Release() // idempotent
+	a, _, ok := l.Begin("192.0.2.2", "alice")
+	if !ok {
+		t.Fatal("released slot should be reusable")
+	}
+	a.Release()
+	// Failures convert reservations into failures; the 4th one locks.
+	for _, h := range held[1:] {
+		h.Fail()
+	}
+	last, _, ok := l.Begin("192.0.2.2", "alice")
+	if !ok {
+		t.Fatal("the attempt after three free failures is still allowed")
+	}
+	last.Fail()
+	if _, ra, ok := beginRetry(l, "192.0.2.2", "alice"); ok || ra <= 0 {
+		t.Fatalf("after the 4th failure: ok=%v retry=%v", ok, ra)
+	}
+}
+
+func beginRetry(l *LoginLimiter, ip, user string) (*Attempt, time.Duration, bool) {
+	a, ra, ok := l.Begin(ip, user)
+	if ok {
+		a.Release()
+	}
+	return a, ra, ok
+}
+
+func TestLimiterReservationAfterLockoutAllowsOneProbe(t *testing.T) {
+	c := newClock()
+	l := testLimiter(c)
+	for range 4 {
+		l.Fail("192.0.2.1", "alice")
+	}
+	c.Advance(31 * time.Second)
+	a, _, ok := l.Begin("192.0.2.1", "alice")
+	if !ok {
+		t.Fatal("one probe must be allowed once the lockout expired")
+	}
+	if _, _, ok := l.Begin("192.0.2.1", "alice"); ok {
+		t.Fatal("a parallel second probe must be rejected")
+	}
+	a.Succeed()
+	if a2, _, ok := l.Begin("192.0.2.1", "alice"); !ok {
+		t.Fatal("success clears the user's failures")
+	} else {
+		a2.Release()
+	}
+}
+
+func TestLimiterReservationsCountPerIP(t *testing.T) {
+	c := newClock()
+	l := testLimiter(c) // ip: 10 free failures, so 11 attempts in flight
+	var held []*Attempt
+	for i := range 11 {
+		a, _, ok := l.Begin("198.51.100.7", "user"+string(rune('a'+i)))
+		if !ok {
+			t.Fatalf("attempt %d should be admitted", i)
+		}
+		held = append(held, a)
+	}
+	if _, _, ok := l.Begin("198.51.100.7", "fresh"); ok {
+		t.Fatal("12th parallel attempt from one IP must be rejected")
+	}
+	for _, h := range held {
+		h.Release()
+	}
+	if l.inflightSize() != 0 {
+		t.Fatalf("in-flight bookkeeping leaked: %d", l.inflightSize())
+	}
+}

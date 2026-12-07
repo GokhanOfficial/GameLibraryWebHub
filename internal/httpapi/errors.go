@@ -29,8 +29,13 @@ func failRequest(log *slog.Logger, w http.ResponseWriter, r *http.Request, err e
 		WriteError(w, http.StatusTooManyRequests, "rate_limited", "Too many attempts. Try again later.")
 	case errors.As(err, &ae):
 		WriteError(w, statusOf(ae.Kind), ae.Code, ae.Message)
+	case errors.Is(err, auth.ErrHasherBusy):
+		w.Header().Set("Retry-After", "3")
+		WriteError(w, http.StatusServiceUnavailable, "server_busy", "The server is busy. Try again in a moment.")
 	case errors.Is(err, auth.ErrInvalidCredentials):
 		WriteError(w, http.StatusUnauthorized, "invalid_credentials", "Wrong username or password.")
+	case errors.Is(err, auth.ErrSetupTokenInvalid):
+		WriteError(w, http.StatusForbidden, "setup_token_invalid", "The setup token is missing or wrong.")
 	case errors.Is(err, auth.ErrAlreadySetUp):
 		WriteError(w, http.StatusConflict, "already_set_up", "This instance is already set up.")
 	case errors.Is(err, auth.ErrUsernameTaken):

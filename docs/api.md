@@ -1,6 +1,6 @@
 # HTTP API contract
 
-JSON over `/api/v1`. This is the contract between the Go backend and the React app; change both sides together. Conventions are in [architecture.md](architecture.md#http-api): session cookie, `X-CSRF-Token` on unsafe methods, errors as `{"error":{"code","message"}}`, timestamps as RFC 3339 strings in JSON, ids as numbers. Image URLs in responses are already rewritten to the signed `/img/...` proxy.
+JSON over `/api/v1`. This is the contract between the Go backend and the React app; change both sides together. Conventions are in [architecture.md](architecture.md#http-api): session cookie (`__Host-ggl_session` over https, `ggl_session` over plain-http development; clients never read it), `X-CSRF-Token` on unsafe methods (take the value from the `csrfToken` field of `/auth/me` and the login, setup and sign-up responses, not from a cookie), errors as `{"error":{"code","message"}}`, timestamps as RFC 3339 strings in JSON, ids as numbers. Image URLs in responses are already rewritten to the signed `/img/...` proxy.
 
 `Store` is one of `"steam" | "epic" | "gog" | "amazon"`.
 
@@ -12,9 +12,9 @@ A library (personal or group) is returned as one snapshot and filtered, sorted a
 
 | Method | Path | Notes |
 |---|---|---|
-| GET | `/setup/status` | `{needsSetup}` |
-| POST | `/setup` | `{username, displayName, password}`; first user becomes admin |
-| POST | `/auth/login` | `{username, password}` |
+| GET | `/setup/status` | `{needsSetup, setupTokenRequired}` (`setupTokenRequired` is true only while setup is open and the operator set `GGL_SETUP_TOKEN`) |
+| POST | `/setup` | `{username, displayName, password, setupToken?}`; first user becomes admin; `403 setup_token_invalid` when a token is required and missing or wrong (checked after `409 already_set_up`; guesses are rate-limited, `429`) |
+| POST | `/auth/login` | `{username, password}`; `401 invalid_credentials`; `429 rate_limited` with `Retry-After` (also for a burst of parallel attempts beyond the allowed budget); `503 server_busy` with `Retry-After` when no password-hash slot frees up within 3 s |
 | POST | `/auth/logout` | |
 | GET | `/auth/me` | `{user: User, csrfToken}` |
 | POST | `/auth/password` | `{currentPassword, newPassword}`; revokes other sessions |
@@ -168,10 +168,13 @@ type Invite = {
   id: number; status: "active" | "expired" | "revoked" | "used";
   maxUses: number; useCount: number; expiresAt: string;
   revokedAt: string | null; createdAt: string; createdBy: string;
+  kind: "instance" | "group";
+  groupId: number | null;        // group invites
+  groupName: string | null;      // set by GET /admin/invites?kind=group|all
 };
 ```
 
-Invite URLs are `GGL_BASE_URL` + `/invite/<token>` (the path alone when no base URL is configured). A dead link (unknown, expired, revoked, used up) is `404 invite_invalid` on accept and signup. Failed attempts count against the per-IP budget shared with login (`429 rate_limited`).
+Invite URLs are `GGL_BASE_URL` + `/invite/<token>` (the path alone when no base URL is configured). A dead link (unknown, expired, revoked, used up) is `404 invite_invalid` on accept and signup. Failed attempts count against a per-IP budget of their own (`429 rate_limited`), separate from login's, so spraying invite links cannot lock logins out. An invite is only usable while its creator still holds the authority it was minted with: a group invite needs a creator who still exists, is enabled and still owns the group; an instance invite needs an enabled admin. Otherwise it behaves like a dead link (`404 invite_invalid`, preview `valid: false`). Disabling or deleting a user revokes their invites; transferring a group's ownership (or deleting its owner) revokes that group's invites, so the new owner creates fresh ones.
 
 Default group (D4): a user's first joined group becomes `defaultGroupId` when it is null. When they leave, are removed from, or lose (group deleted) their default group, it moves to their earliest-joined remaining group, or null. `PATCH /me` accepts `defaultGroupId` (a group I belong to, or null); anything else is `400 default_group_invalid`.
 
@@ -182,10 +185,11 @@ All admin routes need the admin role (`403 forbidden` otherwise).
 | Method | Path | Notes |
 |---|---|---|
 | GET | `/admin/users` | `{users: AdminUser[]}` |
-| PATCH | `/admin/users/{id}` | `{role?, disabled?}`; `last_admin` 409 for the last enabled admin (demote or disable), `cannot_disable_self` 409; disabling revokes the user's sessions |
-| DELETE | `/admin/users/{id}` | 204; `cannot_delete_self` / `last_admin` 409; groups they own pass to the longest-standing other member, or are deleted when nobody else is in them |
-| GET / POST | `/admin/invites` | instance invites (`{invites}`); POST `{maxUses, expiresInHours}` returns 201 `{url, invite}` once |
-| DELETE | `/admin/invites/{id}` | 204 |
+| PATCH | `/admin/users/{id}` | `{role?, disabled?}`; `last_admin` 409 for the last enabled admin (demote or disable), `cannot_disable_self` 409; disabling revokes the user's sessions and invites |
+| DELETE | `/admin/users/{id}` | 204; `cannot_delete_self` / `last_admin` 409; their linked store accounts are unlinked at the stores first where the connector supports it (best effort, failures are logged); groups they own pass to the longest-standing other member, or are deleted when nobody else is in them |
+| GET | `/admin/invites` | `{invites}`; `?kind=instance` (default, as before), `group` or `all`; other values `400 invite_kind_invalid`. Group invites show their group |
+| POST | `/admin/invites` | instance invite `{maxUses, expiresInHours}`; 201 `{url, invite}` once |
+| DELETE | `/admin/invites/{id}` | revokes any invite, instance or group; idempotent; 204; unknown id `404 not_found` |
 | GET | `/admin/settings` | `{[key]: {value, locked, source}}`; `source` is `env`, `file`, `db` or `default` |
 | PATCH | `/admin/settings` | `{[key]: value \| null}`; null resets to the default; unknown key `unknown_setting` 400, invalid value `setting_invalid` 400, env-set or env-only key `setting_locked` 409; all-or-nothing |
 

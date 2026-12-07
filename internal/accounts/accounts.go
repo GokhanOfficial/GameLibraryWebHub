@@ -445,6 +445,25 @@ func (s *Service) Delete(ctx context.Context, userID, id int64) error {
 	})
 }
 
+// UnlinkAllForUser tells every connector that supports it to forget the
+// user's accounts (best effort: failures are logged and skipped). It removes
+// nothing itself. The admin user-deletion path calls it before the cascade
+// deletes the credentials it needs.
+func (s *Service) UnlinkAllForUser(ctx context.Context, userID int64) {
+	accts, err := s.q.AcctListByUser(ctx, userID)
+	if err != nil {
+		s.log.WarnContext(ctx, "accounts: cannot list accounts to unlink", "user", userID, "err", err)
+		return
+	}
+	for _, acct := range accts {
+		if conn, ok := s.registry.Connector(stores.Store(acct.Store)); ok {
+			if u, ok := conn.(stores.Unlinker); ok {
+				s.unlink(ctx, u, acct)
+			}
+		}
+	}
+}
+
 func (s *Service) unlink(ctx context.Context, u stores.Unlinker, acct sqlc.StoreAccount) {
 	creds, err := s.sync.OpenCredentials(ctx, s.q, acct.ID)
 	if err != nil {

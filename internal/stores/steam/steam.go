@@ -107,6 +107,9 @@ func New(opts Options) *Connector {
 	if c.client == nil {
 		c.client = &http.Client{Timeout: defaultTimeout}
 	}
+	// Secrets travel in custom headers (x-webapi-key, x-amzn-token) that Go
+	// forwards across hosts on redirect, so never follow one off-origin.
+	c.client = stores.ProtectClient(c.client)
 	if c.now == nil {
 		c.now = time.Now
 	}

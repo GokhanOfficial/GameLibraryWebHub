@@ -30,6 +30,9 @@ const (
 	KindGroup    = "group"
 )
 
+// KindAll selects both kinds when listing as an admin.
+const KindAll = "all"
+
 // Invite statuses as listed to owners and admins.
 const (
 	StatusActive  = "active"
@@ -48,10 +51,12 @@ const (
 
 // Deps are the collaborators of Service.
 type Deps struct {
-	DB      *sql.DB
-	Auth    *auth.Service
-	Limiter *auth.LoginLimiter // invalid-invite attempts count as failures per client IP
-	BaseURL string             // public URL; links are relative paths when empty
+	DB   *sql.DB
+	Auth *auth.Service
+	// Limiter budgets invalid-invite attempts per client IP. It must not be the
+	// login limiter, so spraying invite tokens cannot lock logins out.
+	Limiter *auth.LoginLimiter
+	BaseURL string // public URL; links are relative paths when empty
 	Now     func() time.Time
 }
 
@@ -92,6 +97,9 @@ type Invite struct {
 	RevokedAt *time.Time
 	CreatedAt time.Time
 	CreatedBy string // creator's display name; empty when the creator was deleted
+	Kind      string // KindInstance or KindGroup
+	GroupID   *int64 // group invites only
+	GroupName string // group invites only
 }
 
 // Created is a new invite plus its one-time URL.
@@ -184,10 +192,17 @@ func (s *Service) create(ctx context.Context, actorID int64, in CreateInput, kin
 		Invite: Invite{
 			ID: id, Status: StatusActive, MaxUses: int64(in.MaxUses),
 			ExpiresAt: time.Unix(expires.Unix(), 0).UTC(), CreatedAt: time.Unix(now.Unix(), 0).UTC(),
-			CreatedBy: creator,
+			CreatedBy: creator, Kind: kind, GroupID: nullToPtr(groupID),
 		},
 		URL: s.url(token),
 	}, nil
+}
+
+func nullToPtr(n sql.NullInt64) *int64 {
+	if !n.Valid {
+		return nil
+	}
+	return &n.Int64
 }
 
 func requireGroupOwner(ctx context.Context, q *sqlc.Queries, userID, groupID int64) error {
@@ -216,21 +231,36 @@ func (s *Service) ListGroupInvites(ctx context.Context, actorID, groupID int64) 
 	out := make([]Invite, 0, len(rows))
 	now := s.now().Unix()
 	for _, r := range rows {
-		out = append(out, toInvite(now, r.ID, r.MaxUses, r.UseCount, r.ExpiresAt, r.RevokedAt, r.CreatedAt, r.CreatorName))
+		inv := toInvite(now, r.ID, r.MaxUses, r.UseCount, r.ExpiresAt, r.RevokedAt, r.CreatedAt, r.CreatorName)
+		inv.Kind, inv.GroupID = KindGroup, &groupID
+		out = append(out, inv)
 	}
 	return out, nil
 }
 
-// ListInstanceInvites lists instance invites, newest first.
-func (s *Service) ListInstanceInvites(ctx context.Context) ([]Invite, error) {
-	rows, err := s.q.ListInstanceInvites(ctx)
+// ListInvites lists invites for the instance admin, newest first. kind is
+// KindInstance (also the default for ""), KindGroup or KindAll.
+func (s *Service) ListInvites(ctx context.Context, kind string) ([]Invite, error) {
+	filter := kind
+	switch kind {
+	case "", KindInstance:
+		filter = KindInstance
+	case KindGroup:
+	case KindAll:
+		filter = ""
+	default:
+		return nil, &auth.ValidationError{Field: "kind", Code: "invite_kind_invalid", Message: "Kind must be one of: all, instance, group."}
+	}
+	rows, err := s.q.ListInvites(ctx, filter)
 	if err != nil {
 		return nil, fmt.Errorf("invites: list: %w", err)
 	}
 	out := make([]Invite, 0, len(rows))
 	now := s.now().Unix()
 	for _, r := range rows {
-		out = append(out, toInvite(now, r.ID, r.MaxUses, r.UseCount, r.ExpiresAt, r.RevokedAt, r.CreatedAt, r.CreatorName))
+		inv := toInvite(now, r.ID, r.MaxUses, r.UseCount, r.ExpiresAt, r.RevokedAt, r.CreatedAt, r.CreatorName)
+		inv.Kind, inv.GroupID, inv.GroupName = r.Kind, nullToPtr(r.GroupID), r.GroupName.String
+		out = append(out, inv)
 	}
 	return out, nil
 }
@@ -277,9 +307,10 @@ func (s *Service) RevokeGroupInvite(ctx context.Context, actorID, groupID, invit
 	})
 }
 
-// RevokeInstanceInvite revokes an instance invite.
-func (s *Service) RevokeInstanceInvite(ctx context.Context, inviteID int64) error {
-	n, err := s.q.RevokeInstanceInvite(ctx, sqlc.RevokeInstanceInviteParams{
+// RevokeInvite revokes any invite, either kind (instance admin). Revoking
+// twice is fine.
+func (s *Service) RevokeInvite(ctx context.Context, inviteID int64) error {
+	n, err := s.q.RevokeInvite(ctx, sqlc.RevokeInviteParams{
 		RevokedAt: sql.NullInt64{Int64: s.now().Unix(), Valid: true}, ID: inviteID,
 	})
 	if err != nil {
@@ -314,8 +345,27 @@ func (s *Service) Preview(ctx context.Context, token string) (Preview, error) {
 
 type inviteRow sqlc.GetInviteByTokenHashRow
 
+// valid reports whether the link may be used right now. Besides revocation,
+// use count and expiry, the creator must still hold the authority the invite
+// was minted with: a group invite needs its creator to be an enabled user who
+// still owns the group, an instance invite an enabled admin. Deleted creators
+// (NULL) never qualify. Checked at use time inside the consuming transaction,
+// so a link cannot outlive its creator's role.
 func (r inviteRow) valid(now time.Time) bool {
-	return !r.RevokedAt.Valid && r.UseCount < r.MaxUses && r.ExpiresAt > now.Unix()
+	return !r.RevokedAt.Valid && r.UseCount < r.MaxUses && r.ExpiresAt > now.Unix() && r.creatorAuthorized()
+}
+
+func (r inviteRow) creatorAuthorized() bool {
+	if !r.CreatedBy.Valid || !r.CreatorRole.Valid || r.CreatorDisabledAt.Valid {
+		return false
+	}
+	switch r.Kind {
+	case KindInstance:
+		return r.CreatorRole.String == auth.RoleAdmin
+	case KindGroup:
+		return r.CreatorGroupRole.String == groups.RoleOwner
+	}
+	return false
 }
 
 func (s *Service) find(ctx context.Context, q *sqlc.Queries, token string) (inviteRow, bool, error) {
@@ -349,19 +399,24 @@ func (s *Service) consume(ctx context.Context, q *sqlc.Queries, id int64) error 
 	return nil
 }
 
-func (s *Service) allow(ip string) error {
-	if retry, ok := s.limiter.Allow(ip, ""); !ok {
-		return &auth.RateLimitedError{RetryAfter: retry}
+// begin reserves one invite attempt for the client IP against the invite
+// budget (separate from login). Settle it with settle.
+func (s *Service) begin(ip string) (*auth.Attempt, error) {
+	att, retry, ok := s.limiter.Begin(ip, "")
+	if !ok {
+		return nil, &auth.RateLimitedError{RetryAfter: retry}
 	}
-	return nil
+	return att, nil
 }
 
-// failed records an invalid-invite attempt against the client IP.
-func (s *Service) failed(ip string, err error) error {
+// settle records an invalid-invite attempt as a failure against the client IP
+// and gives every other outcome's reservation back.
+func settle(att *auth.Attempt, err error) {
 	if apierr.Is(err, "invite_invalid") {
-		s.limiter.Fail(ip, "")
+		att.Fail()
+		return
 	}
-	return err
+	att.Release()
 }
 
 // Joined is the group a user joined through an invite.
@@ -372,12 +427,14 @@ type Joined struct {
 
 // Accept lets a signed-in user join the invite's group. Instance invites are
 // for new accounts only. Invalid-link attempts are rate-limited per client IP.
-func (s *Service) Accept(ctx context.Context, ip string, userID int64, token string) (Joined, error) {
-	if err := s.allow(ip); err != nil {
+func (s *Service) Accept(ctx context.Context, ip string, userID int64, token string) (_ Joined, err error) {
+	att, err := s.begin(ip)
+	if err != nil {
 		return Joined{}, err
 	}
+	defer func() { settle(att, err) }()
 	var out Joined
-	err := s.inTx(ctx, func(q *sqlc.Queries) error {
+	err = s.inTx(ctx, func(q *sqlc.Queries) error {
 		row, ok, err := s.find(ctx, q, token)
 		if err != nil {
 			return err
@@ -398,7 +455,7 @@ func (s *Service) Accept(ctx context.Context, ip string, userID int64, token str
 		return nil
 	})
 	if err != nil {
-		return Joined{}, s.failed(ip, err)
+		return Joined{}, err
 	}
 	return out, nil
 }
@@ -414,16 +471,18 @@ type SignupInput struct {
 // group. Everything (use count, user, membership) commits or rolls back
 // together, so a taken username never spends a use. The invite is checked
 // before the password is hashed so invalid links cannot force hashing work.
-func (s *Service) Signup(ctx context.Context, ip, token string, in SignupInput) (sqlc.User, error) {
-	if err := s.allow(ip); err != nil {
+func (s *Service) Signup(ctx context.Context, ip, token string, in SignupInput) (_ sqlc.User, err error) {
+	att, err := s.begin(ip)
+	if err != nil {
 		return sqlc.User{}, err
 	}
+	defer func() { settle(att, err) }()
 	pre, ok, err := s.find(ctx, s.q, token)
 	if err != nil {
 		return sqlc.User{}, err
 	}
 	if !ok || !pre.valid(s.now()) {
-		return sqlc.User{}, s.failed(ip, errInvalid())
+		return sqlc.User{}, errInvalid()
 	}
 	nu := auth.NewUser{Username: in.Username, DisplayName: in.DisplayName, Password: in.Password, Role: auth.RoleUser}
 	if pre.CreatedBy.Valid {
@@ -461,7 +520,7 @@ func (s *Service) Signup(ctx context.Context, ip, token string, in SignupInput) 
 		return nil
 	})
 	if err != nil {
-		return sqlc.User{}, s.failed(ip, err)
+		return sqlc.User{}, err
 	}
 	return user, nil
 }

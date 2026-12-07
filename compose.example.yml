@@ -6,15 +6,22 @@ services:
     env_file: .env
     volumes:
       - ggl-data:/data
+    # The port is published on loopback only: put a reverse proxy in front that
+    # terminates TLS, for example:
+    #   Caddy:   ggl.example.com { reverse_proxy 127.0.0.1:8080 }
+    #   nginx:   proxy_pass http://127.0.0.1:8080;  (forward Host and
+    #            X-Forwarded-For / X-Forwarded-Proto)
+    # Then set in .env:
+    #   GGL_BASE_URL=https://ggl.example.com
+    #   GGL_TRUSTED_PROXIES=<the proxy's address as the container sees it, for
+    #     example 172.16.0.0/12 for a proxy on the Docker bridge network, or the
+    #     bridge gateway when the proxy runs on the host>
+    # Without GGL_TRUSTED_PROXIES every visitor appears to come from the proxy,
+    # so the login rate limit is shared by everyone. Only list proxies that
+    # overwrite X-Forwarded-For. To expose the port directly (not recommended
+    # without TLS), change the mapping to "8080:8080".
     ports:
-      - "8080:8080"
-    # Behind a reverse proxy, publish the port on loopback only and let the
-    # proxy terminate TLS, for example:
-    #   ports: ["127.0.0.1:8080:8080"]
-    # Caddy:   ggl.example.com { reverse_proxy 127.0.0.1:8080 }
-    # nginx:   proxy_pass http://127.0.0.1:8080;  (forward Host and
-    #          X-Forwarded-Proto)
-    # Then set GGL_BASE_URL=https://ggl.example.com in .env.
+      - "127.0.0.1:8080:8080"
 
 volumes:
   ggl-data:

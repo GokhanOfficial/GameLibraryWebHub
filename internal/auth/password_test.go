@@ -98,5 +98,33 @@ func TestDefaultParamsBudget(t *testing.T) {
 }
 
 func TestVerifyDummyDoesNotPanic(t *testing.T) {
-	newTestHasher(t).VerifyDummy(context.Background(), "whatever")
+	if err := newTestHasher(t).VerifyDummy(context.Background(), "whatever"); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestHasherWaitForSlotIsBounded(t *testing.T) {
+	h, _ := NewHasher(testParams, 1)
+	h.waitTimeout = 20 * time.Millisecond
+	h.sem <- struct{}{} // occupy the only slot
+	start := time.Now()
+	_, err := h.Hash(context.Background(), "password123")
+	if !errors.Is(err, ErrHasherBusy) {
+		t.Fatalf("Hash with full semaphore and live context = %v, want ErrHasherBusy", err)
+	}
+	if d := time.Since(start); d > 2*time.Second {
+		t.Fatalf("waited %v for a slot", d)
+	}
+	if err := h.VerifyDummy(context.Background(), "x"); !errors.Is(err, ErrHasherBusy) {
+		t.Fatalf("VerifyDummy = %v, want ErrHasherBusy", err)
+	}
+}
+
+func TestDefaultHashWaitIsShort(t *testing.T) {
+	if DefaultHashWait < 2*time.Second || DefaultHashWait > 5*time.Second {
+		t.Fatalf("DefaultHashWait = %v, want 2-5s", DefaultHashWait)
+	}
+	if h := newTestHasher(t); h.waitTimeout != DefaultHashWait {
+		t.Fatalf("new hashers wait %v", h.waitTimeout)
+	}
 }

@@ -30,7 +30,7 @@ The server refuses to start without a valid `GGL_MASTER_KEY`.
 
 ## Configuration
 
-Environment variables (see `.env.example`): `GGL_MASTER_KEY` (required), `GGL_BASE_URL`, `GGL_DATA_DIR`, `GGL_LISTEN`, `GGL_LOG_FORMAT`, and an optional YAML file via `GGL_CONFIG`. Environment values win over the file.
+Environment variables (see `.env.example`): `GGL_MASTER_KEY` (required), `GGL_BASE_URL`, `GGL_DATA_DIR`, `GGL_LISTEN`, `GGL_LOG_FORMAT`, `GGL_TRUSTED_PROXIES` (set it behind a reverse proxy), `GGL_TRUST_CF_CONNECTING_IP`, `GGL_SETUP_TOKEN` (optionally gates the first-run admin setup), and an optional YAML file via `GGL_CONFIG`. Environment values win over the file.
 
 ## Development
 

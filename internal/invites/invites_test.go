@@ -211,18 +211,16 @@ func TestInstanceInviteListAndRevoke(t *testing.T) {
 	admin := e.user("admin", "admin")
 	alice := e.user("alice", "user")
 	gid := e.group(alice)
-	e.groupInvite(alice, gid, 1, 1) // group invites never show up in the instance list
+	e.groupInvite(alice, gid, 1, 1) // group invites only show up under kind=group or all
 	c, _ := e.instanceInvite(admin, 1, 1)
-	list, err := e.svc.ListInstanceInvites(ctx)
+	list, err := e.svc.ListInvites(ctx, KindInstance)
 	if err != nil || len(list) != 1 || list[0].ID != c.Invite.ID {
 		t.Fatalf("list = %+v %v", list, err)
 	}
-	groupInvites, _ := e.svc.ListGroupInvites(ctx, alice, gid)
-	wantCode(t, e.svc.RevokeInstanceInvite(ctx, groupInvites[0].ID), "not_found") // group invite id
-	if err := e.svc.RevokeInstanceInvite(ctx, c.Invite.ID); err != nil {
+	if err := e.svc.RevokeInvite(ctx, c.Invite.ID); err != nil {
 		t.Fatal(err)
 	}
-	wantCode(t, e.svc.RevokeInstanceInvite(ctx, c.Invite.ID+1000), "not_found")
+	wantCode(t, e.svc.RevokeInvite(ctx, c.Invite.ID+1000), "not_found")
 }
 
 func TestStatusReflectsExpiryAndUse(t *testing.T) {
@@ -235,7 +233,7 @@ func TestStatusReflectsExpiryAndUse(t *testing.T) {
 	}
 	e.instanceInvite(admin, 1, 1)
 	e.now.Add(2 * 3600)
-	list, _ := e.svc.ListInstanceInvites(ctx)
+	list, _ := e.svc.ListInvites(ctx, KindInstance)
 	statuses := map[string]bool{}
 	for _, i := range list {
 		statuses[i.Status] = true
@@ -536,5 +534,175 @@ func TestConsumeQueryGuards(t *testing.T) {
 	}
 	if consume(mk(5, now, false)) != 0 {
 		t.Fatal("expired invite consumed")
+	}
+}
+
+// --- Authority at use time (invites carry their creator's authority) ---
+
+// setGroupRole changes a membership role directly, bypassing the services (and
+// their revocation), to prove the use-time check on its own.
+func (e *env) setGroupRole(gid, uid int64, role string) {
+	e.t.Helper()
+	if _, err := e.db.Exec(`UPDATE group_members SET role = 'member' WHERE group_id = ? AND role = 'owner'`, gid); err != nil {
+		e.t.Fatal(err)
+	}
+	if _, err := e.db.Exec(`UPDATE group_members SET role = ? WHERE group_id = ? AND user_id = ?`, role, gid, uid); err != nil {
+		e.t.Fatal(err)
+	}
+}
+
+func (e *env) useCount(id int64) (n int) {
+	e.t.Helper()
+	if err := e.db.QueryRow(`SELECT use_count FROM invites WHERE id = ?`, id).Scan(&n); err != nil {
+		e.t.Fatal(err)
+	}
+	return n
+}
+
+func TestGroupInviteDiesWhenCreatorIsNoLongerOwner(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	alice, bob, joiner := e.user("alice", "user"), e.user("bob", "user"), e.user("joiner", "user")
+	gid := e.group(alice)
+	if _, err := e.db.Exec(`INSERT INTO group_members (group_id, user_id, role, joined_at) VALUES (?, ?, 'member', 1)`, gid, bob); err != nil {
+		t.Fatal(err)
+	}
+	c, tok := e.groupInvite(alice, gid, 5, 24)
+	e.setGroupRole(gid, bob, "owner") // alice is demoted behind the invite's back
+
+	if p, _ := e.svc.Preview(ctx, tok); p.Valid {
+		t.Fatal("preview must not offer an invite whose creator lost ownership")
+	}
+	_, err := e.svc.Accept(ctx, "1.1.1.1", joiner, tok)
+	wantCode(t, err, "invite_invalid")
+	_, err = e.svc.Signup(ctx, "1.1.1.2", tok, signup("fresh"))
+	wantCode(t, err, "invite_invalid")
+	if e.useCount(c.Invite.ID) != 0 {
+		t.Fatal("a rejected invite must not be spent")
+	}
+	var n int
+	_ = e.db.QueryRow(`SELECT COUNT(*) FROM users WHERE username = 'fresh'`).Scan(&n)
+	if n != 0 {
+		t.Fatal("signup created a user from an unauthorized invite")
+	}
+	// Regaining ownership restores the creator's authority (the row is unrevoked).
+	e.setGroupRole(gid, alice, "owner")
+	if _, err := e.svc.Accept(ctx, "1.1.1.3", joiner, tok); err != nil {
+		t.Fatalf("owner again: %v", err)
+	}
+}
+
+func TestGroupInviteDiesWhenCreatorLeftTheGroupIsDisabledOrDeleted(t *testing.T) {
+	for name, mutate := range map[string]func(e *env, gid, creator int64){
+		"left": func(e *env, gid, creator int64) {
+			_, _ = e.db.Exec(`DELETE FROM group_members WHERE group_id = ? AND user_id = ?`, gid, creator)
+		},
+		"disabled": func(e *env, _, creator int64) {
+			_, _ = e.db.Exec(`UPDATE users SET disabled_at = 5 WHERE id = ?`, creator)
+		},
+		"deleted": func(e *env, _, creator int64) { _, _ = e.db.Exec(`DELETE FROM users WHERE id = ?`, creator) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := newEnv(t)
+			ctx := context.Background()
+			alice, joiner := e.user("alice", "user"), e.user("joiner", "user")
+			gid := e.group(alice)
+			bob := e.user("bob", "user")
+			if _, err := e.db.Exec(`INSERT INTO group_members (group_id, user_id, role, joined_at) VALUES (?, ?, 'member', 1)`, gid, bob); err != nil {
+				t.Fatal(err)
+			}
+			_, tok := e.groupInvite(alice, gid, 5, 24)
+			if name == "deleted" {
+				// FK ON DELETE SET NULL keeps the invite row with no creator.
+				e.setGroupRole(gid, bob, "owner")
+			}
+			mutate(e, gid, alice)
+			_, err := e.svc.Accept(ctx, "1.1.1.1", joiner, tok)
+			wantCode(t, err, "invite_invalid")
+			_, err = e.svc.Signup(ctx, "1.1.1.2", tok, signup("fresh"))
+			wantCode(t, err, "invite_invalid")
+		})
+	}
+}
+
+func TestInstanceInviteNeedsAnEnabledAdminCreator(t *testing.T) {
+	for name, mutate := range map[string]func(e *env, admin int64){
+		"demoted":  func(e *env, a int64) { _, _ = e.db.Exec(`UPDATE users SET role = 'user' WHERE id = ?`, a) },
+		"disabled": func(e *env, a int64) { _, _ = e.db.Exec(`UPDATE users SET disabled_at = 5 WHERE id = ?`, a) },
+		"deleted":  func(e *env, a int64) { _, _ = e.db.Exec(`DELETE FROM users WHERE id = ?`, a) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := newEnv(t)
+			ctx := context.Background()
+			admin := e.user("admin", "admin")
+			c, tok := e.instanceInvite(admin, 3, 24)
+			if _, err := e.svc.Signup(ctx, "1.1.1.1", tok, signup("first")); err != nil {
+				t.Fatalf("valid while the admin is intact: %v", err)
+			}
+			mutate(e, admin)
+			if p, _ := e.svc.Preview(ctx, tok); p.Valid {
+				t.Fatal("preview offered an unauthorized invite")
+			}
+			_, err := e.svc.Signup(ctx, "1.1.1.2", tok, signup("second"))
+			wantCode(t, err, "invite_invalid")
+			if got := e.useCount(c.Invite.ID); got != 1 {
+				t.Fatalf("use_count = %d, want 1", got)
+			}
+		})
+	}
+}
+
+func TestAdminListsAndRevokesEveryInviteKind(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	admin, alice := e.user("admin", "admin"), e.user("alice", "user")
+	gid := e.group(alice)
+	ci, itok := e.instanceInvite(admin, 1, 24)
+	cg, gtok := e.groupInvite(alice, gid, 1, 24)
+
+	for kind, want := range map[string]int{"": 1, KindInstance: 1, KindGroup: 1, KindAll: 2} {
+		list, err := e.svc.ListInvites(ctx, kind)
+		if err != nil || len(list) != want {
+			t.Fatalf("ListInvites(%q) = %d invites, %v; want %d", kind, len(list), err, want)
+		}
+	}
+	if _, err := e.svc.ListInvites(ctx, "bogus"); err == nil {
+		t.Fatal("unknown kind must be rejected")
+	}
+	all, _ := e.svc.ListInvites(ctx, KindAll)
+	var seen int
+	for _, inv := range all {
+		switch inv.ID {
+		case cg.Invite.ID:
+			seen++
+			if inv.Kind != KindGroup || inv.GroupID == nil || *inv.GroupID != gid || inv.GroupName != "Crew" || inv.CreatedBy != "alice" {
+				t.Fatalf("group invite = %+v", inv)
+			}
+		case ci.Invite.ID:
+			seen++
+			if inv.Kind != KindInstance || inv.GroupID != nil {
+				t.Fatalf("instance invite = %+v", inv)
+			}
+		}
+	}
+	if seen != 2 {
+		t.Fatalf("both invites must be listed, saw %d", seen)
+	}
+
+	if err := e.svc.RevokeInvite(ctx, cg.Invite.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.svc.RevokeInvite(ctx, cg.Invite.ID); err != nil { // idempotent
+		t.Fatal(err)
+	}
+	wantCode(t, e.svc.RevokeInvite(ctx, 9999), "not_found")
+	if p, _ := e.svc.Preview(ctx, gtok); p.Valid {
+		t.Fatal("revoked group invite still valid")
+	}
+	if err := e.svc.RevokeInvite(ctx, ci.Invite.ID); err != nil {
+		t.Fatal(err)
+	}
+	if p, _ := e.svc.Preview(ctx, itok); p.Valid {
+		t.Fatal("revoked instance invite still valid")
 	}
 }

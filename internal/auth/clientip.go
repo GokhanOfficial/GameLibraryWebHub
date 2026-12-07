@@ -13,18 +13,24 @@ import (
 // honored only when the direct peer is a configured trusted proxy
 // (GGL_TRUSTED_PROXIES); otherwise they are ignored because anyone can send
 // them. Operators must list only proxies that overwrite these headers.
+//
+// CF-Connecting-IP is honored only when the operator opted in
+// (GGL_TRUST_CF_CONNECTING_IP) and the peer is a trusted proxy: a proxy that
+// is not Cloudflare would pass a client-supplied value through untouched.
 type ClientIP struct {
 	trusted []netip.Prefix
+	trustCF bool
 }
 
-// NewClientIP returns a resolver trusting the given proxy prefixes.
-func NewClientIP(trusted []netip.Prefix) *ClientIP {
-	return &ClientIP{trusted: trusted}
+// NewClientIP returns a resolver trusting the given proxy prefixes. trustCF
+// additionally honors CF-Connecting-IP from those proxies.
+func NewClientIP(trusted []netip.Prefix, trustCF bool) *ClientIP {
+	return &ClientIP{trusted: trusted, trustCF: trustCF}
 }
 
 // Resolve returns the client IP as a string. Behind trusted proxies it uses
-// CF-Connecting-IP when valid, otherwise the right-most X-Forwarded-For entry
-// that is not itself a trusted proxy.
+// CF-Connecting-IP when opted in and valid, otherwise the right-most
+// X-Forwarded-For entry that is not itself a trusted proxy.
 func (c *ClientIP) Resolve(r *http.Request) string {
 	peer, ok := parseHostPort(r.RemoteAddr)
 	if !ok {
@@ -33,8 +39,10 @@ func (c *ClientIP) Resolve(r *http.Request) string {
 	if !c.isTrusted(peer) {
 		return peer.String()
 	}
-	if cf, err := netip.ParseAddr(strings.TrimSpace(r.Header.Get("CF-Connecting-IP"))); err == nil {
-		return cf.Unmap().String()
+	if c.trustCF {
+		if cf, err := netip.ParseAddr(strings.TrimSpace(r.Header.Get("CF-Connecting-IP"))); err == nil {
+			return cf.Unmap().String()
+		}
 	}
 	var hops []string
 	for _, h := range r.Header.Values("X-Forwarded-For") {

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"mime"
 	"net"
 	"net/http"
 	"net/netip"
@@ -123,9 +124,7 @@ func safeTransport(timeout time.Duration) *http.Transport {
 			if err != nil {
 				return err
 			}
-			ip = ip.Unmap()
-			if ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() ||
-				ip.IsMulticast() || ip.IsUnspecified() || !ip.IsGlobalUnicast() {
+			if blockedAddr(ip) {
 				return errors.New("imgproxy: refusing non-public address")
 			}
 			return nil
@@ -139,6 +138,68 @@ func safeTransport(timeout time.Duration) *http.Transport {
 		IdleConnTimeout:       60 * time.Second,
 		DisableCompression:    true, // pass bytes through; sizes are counted as sent
 	}
+}
+
+// blockedPrefixes lists the IANA special-purpose address blocks (IPv4 and IPv6
+// Special-Purpose Address Registries) that a public CDN never uses. The
+// standard library helpers cover loopback, link-local, multicast and the RFC
+// 1918/4193 private ranges; the rest (CGNAT, benchmarking, documentation,
+// NAT64, 6to4, Teredo and so on) would otherwise pass IsGlobalUnicast.
+var blockedPrefixes = func() []netip.Prefix {
+	var out []netip.Prefix
+	for _, s := range []string{
+		// IPv4
+		"0.0.0.0/8",       // "this network"
+		"10.0.0.0/8",      // private
+		"100.64.0.0/10",   // shared address space (CGNAT)
+		"127.0.0.0/8",     // loopback
+		"169.254.0.0/16",  // link-local, cloud metadata
+		"172.16.0.0/12",   // private
+		"192.0.0.0/24",    // IETF protocol assignments
+		"192.0.2.0/24",    // TEST-NET-1
+		"192.88.99.0/24",  // deprecated 6to4 relay anycast
+		"192.168.0.0/16",  // private
+		"198.18.0.0/15",   // benchmarking
+		"198.51.100.0/24", // TEST-NET-2
+		"203.0.113.0/24",  // TEST-NET-3
+		"224.0.0.0/4",     // multicast
+		"240.0.0.0/4",     // reserved, including the limited broadcast address
+		// IPv6
+		"::/128",         // unspecified
+		"::1/128",        // loopback
+		"::ffff:0:0/96",  // IPv4-mapped (also unmapped before the IPv4 checks)
+		"64:ff9b::/96",   // NAT64: embeds an IPv4 address the gateway would dial
+		"64:ff9b:1::/48", // local-use NAT64
+		"100::/64",       // discard-only
+		"2001::/23",      // IETF protocol assignments: Teredo, benchmarking, ORCHID, ...
+		"2001:db8::/32",  // documentation
+		"2002::/16",      // 6to4: embeds an IPv4 address
+		"3fff::/20",      // documentation (RFC 9637)
+		"5f00::/16",      // segment routing SIDs
+		"fc00::/7",       // unique local
+		"fe80::/10",      // link-local
+		"fec0::/10",      // deprecated site-local
+		"ff00::/8",       // multicast
+	} {
+		out = append(out, netip.MustParsePrefix(s))
+	}
+	return out
+}()
+
+// blockedAddr reports whether the proxy must refuse to connect to ip. An
+// IPv4-mapped IPv6 address is judged by the IPv4 address it wraps.
+func blockedAddr(ip netip.Addr) bool {
+	ip = ip.Unmap()
+	if ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() ||
+		ip.IsMulticast() || ip.IsUnspecified() || !ip.IsGlobalUnicast() {
+		return true
+	}
+	for _, p := range blockedPrefixes {
+		if p.Contains(ip) {
+			return true
+		}
+	}
+	return false
 }
 
 func (h *Handler) checkRedirect(req *http.Request, via []*http.Request) error {
@@ -257,8 +318,8 @@ func (h *Handler) fetch(w http.ResponseWriter, r *http.Request, src *url.URL) {
 		http.Error(w, http.StatusText(status), status)
 		return
 	}
-	ct := resp.Header.Get("Content-Type")
-	if !allowedContentType(ct) {
+	ct, ok := canonicalImageType(resp.Header.Get("Content-Type"))
+	if !ok {
 		http.Error(w, "bad gateway", http.StatusBadGateway)
 		return
 	}
@@ -295,14 +356,29 @@ func (h *Handler) fetch(w http.ResponseWriter, r *http.Request, src *url.URL) {
 	panic(http.ErrAbortHandler)
 }
 
-// allowedContentType accepts raster image types. SVG is refused: it can carry
-// script and the proxy serves from the application's own origin.
-func allowedContentType(ct string) bool {
-	mt := strings.ToLower(strings.TrimSpace(strings.SplitN(ct, ";", 2)[0]))
-	if !strings.HasPrefix(mt, "image/") || len(mt) == len("image/") {
-		return false
+// imageTypes are the raster types the proxy serves. SVG is refused: it can
+// carry script and the proxy serves from the application's own origin.
+var imageTypes = map[string]string{
+	"image/jpeg": "image/jpeg",
+	"image/png":  "image/png",
+	"image/webp": "image/webp",
+	"image/gif":  "image/gif",
+	"image/avif": "image/avif",
+}
+
+// canonicalImageType parses an upstream Content-Type and returns the
+// canonical type to serve. Parameters are dropped, so nothing the upstream
+// wrote reaches the response header; anything that is not one of imageTypes
+// (or does not parse) is refused.
+func canonicalImageType(ct string) (string, bool) {
+	mt, _, err := mime.ParseMediaType(ct)
+	// A malformed parameter still leaves a valid type; the parameters are
+	// discarded either way, so tolerate it.
+	if err != nil && !errors.Is(err, mime.ErrInvalidMediaParameter) {
+		return "", false
 	}
-	return !strings.Contains(mt, "svg")
+	canon, ok := imageTypes[mt] // ParseMediaType lower-cases the type
+	return canon, ok
 }
 
 // sanitize reduces a transport error to a loggable class without URLs.

@@ -137,13 +137,25 @@ func runServer(ctx context.Context, cfg config.Config, getenv func(string) strin
 		return err
 	}
 	limiter := auth.NewLoginLimiter(auth.DefaultLimiterConfig)
+	// Invalid invite-token attempts get a budget of their own, so spraying
+	// invite links cannot lock real users out of logging in.
+	inviteLimiter := auth.NewLoginLimiter(auth.DefaultInviteLimiterConfig)
+	if w := cfg.ProxyWarning(); w != "" {
+		log.Warn(w)
+	}
+	if cfg.TrustCFConnectingIP && len(cfg.TrustedProxies) == 0 {
+		log.Warn(config.EnvTrustCFConnectingIP + " has no effect while " + config.EnvTrustedProxies + " is empty")
+	}
+	if cfg.SetupToken == "" {
+		log.Info(config.EnvSetupToken + " is not set: whoever reaches this instance first can create the admin account")
+	}
 	sessionOpts := auth.SessionOptions{Log: log}
 	if u, err := url.Parse(cfg.BaseURL); err == nil && cfg.BaseURL != "" {
 		sessionOpts.Secure = u.Scheme == "https"
 		sessionOpts.TrustedOrigins = []string{u.Scheme + "://" + u.Host}
 	}
 
-	authSvc := auth.NewService(auth.ServiceDeps{DB: conn, Hasher: hasher, Limiter: limiter, Log: log})
+	authSvc := auth.NewService(auth.ServiceDeps{DB: conn, Hasher: hasher, Limiter: limiter, Log: log, SetupToken: cfg.SetupToken})
 	settingsSvc, err := settings.New(conn, settings.Options{Getenv: getenv, Fixed: fixedSettings(cfg)})
 	if err != nil {
 		return fmt.Errorf("configuration error: %w", err)
@@ -160,11 +172,10 @@ func runServer(ctx context.Context, cfg config.Config, getenv func(string) strin
 		BaseURL:  cfg.BaseURL,
 		Auth:     authSvc,
 		Sessions: auth.NewSessions(conn, keys.CSRF, sessionOpts),
-		ClientIP: auth.NewClientIP(cfg.TrustedProxies),
+		ClientIP: auth.NewClientIP(cfg.TrustedProxies, cfg.TrustCFConnectingIP),
 		Groups:   groups.New(conn, nil),
-		// Invalid invite attempts share the login limiter's per-IP budget.
-		Invites:  invites.New(invites.Deps{DB: conn, Auth: authSvc, Limiter: limiter, BaseURL: cfg.BaseURL}),
-		Users:    users.New(conn, nil),
+		Invites:  invites.New(invites.Deps{DB: conn, Auth: authSvc, Limiter: inviteLimiter, BaseURL: cfg.BaseURL}),
+		Users:    users.New(conn, nil).WithAccountUnlinker(store.deps.Accounts),
 		Settings: settingsSvc,
 		Store:    store.deps,
 	})
@@ -189,7 +200,7 @@ func runServer(ctx context.Context, cfg config.Config, getenv func(string) strin
 		stopBg()
 		bg.Wait()
 	}()
-	janitor := auth.NewJanitor(conn, limiter, nil, log)
+	janitor := auth.NewJanitor(conn, limiter, nil, log).WithLimiters(inviteLimiter)
 	bg.Go(func() { janitor.Run(bgCtx, auth.DefaultJanitorInterval) })
 	store.start(bgCtx, &bg)
 

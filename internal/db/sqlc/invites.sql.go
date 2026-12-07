@@ -63,24 +63,35 @@ func (q *Queries) CreateInvite(ctx context.Context, arg CreateInviteParams) (int
 
 const getInviteByTokenHash = `-- name: GetInviteByTokenHash :one
 SELECT i.id, i.kind, i.group_id, i.created_by, i.max_uses, i.use_count, i.expires_at, i.revoked_at,
-       g.name AS group_name
+       g.name AS group_name,
+       u.role AS creator_role, u.disabled_at AS creator_disabled_at,
+       gm.role AS creator_group_role
 FROM invites i
 LEFT JOIN groups g ON g.id = i.group_id
+LEFT JOIN users u ON u.id = i.created_by
+LEFT JOIN group_members gm ON gm.group_id = i.group_id AND gm.user_id = i.created_by
 WHERE i.token_hash = ?
 `
 
 type GetInviteByTokenHashRow struct {
-	ID        int64
-	Kind      string
-	GroupID   sql.NullInt64
-	CreatedBy sql.NullInt64
-	MaxUses   int64
-	UseCount  int64
-	ExpiresAt int64
-	RevokedAt sql.NullInt64
-	GroupName sql.NullString
+	ID                int64
+	Kind              string
+	GroupID           sql.NullInt64
+	CreatedBy         sql.NullInt64
+	MaxUses           int64
+	UseCount          int64
+	ExpiresAt         int64
+	RevokedAt         sql.NullInt64
+	GroupName         sql.NullString
+	CreatorRole       sql.NullString
+	CreatorDisabledAt sql.NullInt64
+	CreatorGroupRole  sql.NullString
 }
 
+// The creator's current authority comes along, so use-time checks run against
+// the same snapshot as the consuming transaction: creator_role and
+// creator_disabled_at are NULL when the creator was deleted, and
+// creator_group_role is NULL when the creator is not (or no longer) a member.
 func (q *Queries) GetInviteByTokenHash(ctx context.Context, tokenHash []byte) (GetInviteByTokenHashRow, error) {
 	row := q.db.QueryRowContext(ctx, getInviteByTokenHash, tokenHash)
 	var i GetInviteByTokenHashRow
@@ -94,6 +105,9 @@ func (q *Queries) GetInviteByTokenHash(ctx context.Context, tokenHash []byte) (G
 		&i.ExpiresAt,
 		&i.RevokedAt,
 		&i.GroupName,
+		&i.CreatorRole,
+		&i.CreatorDisabledAt,
+		&i.CreatorGroupRole,
 	)
 	return i, err
 }
@@ -148,42 +162,50 @@ func (q *Queries) ListGroupInvites(ctx context.Context, groupID sql.NullInt64) (
 	return items, nil
 }
 
-const listInstanceInvites = `-- name: ListInstanceInvites :many
-SELECT i.id, i.max_uses, i.use_count, i.expires_at, i.revoked_at, i.created_at,
-       u.display_name AS creator_name
+const listInvites = `-- name: ListInvites :many
+SELECT i.id, i.kind, i.group_id, i.max_uses, i.use_count, i.expires_at, i.revoked_at, i.created_at,
+       u.display_name AS creator_name, g.name AS group_name
 FROM invites i
 LEFT JOIN users u ON u.id = i.created_by
-WHERE i.kind = 'instance'
+LEFT JOIN groups g ON g.id = i.group_id
+WHERE (CAST(?1 AS TEXT) = '' OR i.kind = ?1)
 ORDER BY i.created_at DESC, i.id DESC
 `
 
-type ListInstanceInvitesRow struct {
+type ListInvitesRow struct {
 	ID          int64
+	Kind        string
+	GroupID     sql.NullInt64
 	MaxUses     int64
 	UseCount    int64
 	ExpiresAt   int64
 	RevokedAt   sql.NullInt64
 	CreatedAt   int64
 	CreatorName sql.NullString
+	GroupName   sql.NullString
 }
 
-func (q *Queries) ListInstanceInvites(ctx context.Context) ([]ListInstanceInvitesRow, error) {
-	rows, err := q.db.QueryContext(ctx, listInstanceInvites)
+// Admin listing. kind is 'instance', 'group' or ” for every invite.
+func (q *Queries) ListInvites(ctx context.Context, kind string) ([]ListInvitesRow, error) {
+	rows, err := q.db.QueryContext(ctx, listInvites, kind)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []ListInstanceInvitesRow
+	var items []ListInvitesRow
 	for rows.Next() {
-		var i ListInstanceInvitesRow
+		var i ListInvitesRow
 		if err := rows.Scan(
 			&i.ID,
+			&i.Kind,
+			&i.GroupID,
 			&i.MaxUses,
 			&i.UseCount,
 			&i.ExpiresAt,
 			&i.RevokedAt,
 			&i.CreatedAt,
 			&i.CreatorName,
+			&i.GroupName,
 		); err != nil {
 			return nil, err
 		}
@@ -196,6 +218,23 @@ func (q *Queries) ListInstanceInvites(ctx context.Context) ([]ListInstanceInvite
 		return nil, err
 	}
 	return items, nil
+}
+
+const revokeAllGroupInvites = `-- name: RevokeAllGroupInvites :execrows
+UPDATE invites SET revoked_at = COALESCE(revoked_at, ?) WHERE group_id = ?
+`
+
+type RevokeAllGroupInvitesParams struct {
+	RevokedAt sql.NullInt64
+	GroupID   sql.NullInt64
+}
+
+func (q *Queries) RevokeAllGroupInvites(ctx context.Context, arg RevokeAllGroupInvitesParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, revokeAllGroupInvites, arg.RevokedAt, arg.GroupID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const revokeGroupInvite = `-- name: RevokeGroupInvite :execrows
@@ -216,17 +255,35 @@ func (q *Queries) RevokeGroupInvite(ctx context.Context, arg RevokeGroupInvitePa
 	return result.RowsAffected()
 }
 
-const revokeInstanceInvite = `-- name: RevokeInstanceInvite :execrows
-UPDATE invites SET revoked_at = COALESCE(revoked_at, ?) WHERE id = ? AND kind = 'instance'
+const revokeInvite = `-- name: RevokeInvite :execrows
+UPDATE invites SET revoked_at = COALESCE(revoked_at, ?) WHERE id = ?
 `
 
-type RevokeInstanceInviteParams struct {
+type RevokeInviteParams struct {
 	RevokedAt sql.NullInt64
 	ID        int64
 }
 
-func (q *Queries) RevokeInstanceInvite(ctx context.Context, arg RevokeInstanceInviteParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, revokeInstanceInvite, arg.RevokedAt, arg.ID)
+// Admin: any invite, either kind.
+func (q *Queries) RevokeInvite(ctx context.Context, arg RevokeInviteParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, revokeInvite, arg.RevokedAt, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const revokeUserInvites = `-- name: RevokeUserInvites :execrows
+UPDATE invites SET revoked_at = COALESCE(revoked_at, ?) WHERE created_by = ?
+`
+
+type RevokeUserInvitesParams struct {
+	RevokedAt sql.NullInt64
+	CreatedBy sql.NullInt64
+}
+
+func (q *Queries) RevokeUserInvites(ctx context.Context, arg RevokeUserInvitesParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, revokeUserInvites, arg.RevokedAt, arg.CreatedBy)
 	if err != nil {
 		return 0, err
 	}

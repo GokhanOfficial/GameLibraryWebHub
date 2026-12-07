@@ -12,6 +12,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -33,6 +34,19 @@ func newTestServer(t *testing.T, dist fs.FS) (*httptest.Server, *sql.DB) {
 // migrated database and fast password hashing.
 func newTestServerWith(t *testing.T, dist fs.FS, baseURL string) (*httptest.Server, *sql.DB) {
 	t.Helper()
+	return newTestServerOpts(t, dist, baseURL, testOpts{})
+}
+
+// testOpts are the knobs tests turn on top of the default wiring.
+type testOpts struct {
+	setupToken string
+	unlinker   users.AccountUnlinker
+	trusted    []netip.Prefix
+	trustCF    bool
+}
+
+func newTestServerOpts(t *testing.T, dist fs.FS, baseURL string, o testOpts) (*httptest.Server, *sql.DB) {
+	t.Helper()
 	ctx := context.Background()
 	conn, err := db.Open(ctx, t.TempDir())
 	if err != nil {
@@ -48,12 +62,13 @@ func newTestServerWith(t *testing.T, dist fs.FS, baseURL string) (*httptest.Serv
 		t.Fatal(err)
 	}
 	limiter := auth.NewLoginLimiter(auth.DefaultLimiterConfig)
+	inviteLimiter := auth.NewLoginLimiter(auth.DefaultInviteLimiterConfig)
 	secure := strings.HasPrefix(baseURL, "https://")
 	var origins []string
 	if baseURL != "" {
 		origins = []string{baseURL}
 	}
-	authSvc := auth.NewService(auth.ServiceDeps{DB: conn, Hasher: hasher, Limiter: limiter, Log: log})
+	authSvc := auth.NewService(auth.ServiceDeps{DB: conn, Hasher: hasher, Limiter: limiter, Log: log, SetupToken: o.setupToken})
 	settingsSvc, err := settings.New(conn, settings.Options{})
 	if err != nil {
 		t.Fatal(err)
@@ -62,10 +77,10 @@ func newTestServerWith(t *testing.T, dist fs.FS, baseURL string) (*httptest.Serv
 		DB: conn, Log: log, Dist: dist, BaseURL: baseURL,
 		Auth:     authSvc,
 		Sessions: auth.NewSessions(conn, bytes.Repeat([]byte{9}, 32), auth.SessionOptions{Secure: secure, TrustedOrigins: origins, Log: log}),
-		ClientIP: auth.NewClientIP(nil),
+		ClientIP: auth.NewClientIP(o.trusted, o.trustCF),
 		Groups:   groups.New(conn, nil),
-		Invites:  invites.New(invites.Deps{DB: conn, Auth: authSvc, Limiter: limiter, BaseURL: baseURL}),
-		Users:    users.New(conn, nil),
+		Invites:  invites.New(invites.Deps{DB: conn, Auth: authSvc, Limiter: inviteLimiter, BaseURL: baseURL}),
+		Users:    newUsersService(conn, o),
 		Settings: settingsSvc,
 	}))
 	t.Cleanup(srv.Close)
@@ -179,4 +194,12 @@ func TestSecurityHeaders(t *testing.T) {
 	if resp.Header.Get("X-Frame-Options") != "DENY" {
 		t.Error("X-Frame-Options must be DENY")
 	}
+}
+
+func newUsersService(conn *sql.DB, o testOpts) *users.Service {
+	svc := users.New(conn, nil)
+	if o.unlinker != nil {
+		svc = svc.WithAccountUnlinker(o.unlinker)
+	}
+	return svc
 }

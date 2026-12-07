@@ -507,3 +507,39 @@ func TestSetAndClearSteamKey(t *testing.T) {
 		t.Error("key not removed")
 	}
 }
+
+func TestUnlinkAllForUserCallsEveryConnectorBestEffortAndKeepsRows(t *testing.T) {
+	e := newEnv(t, stores.GOG, stores.LinkPaste)
+	ctx := context.Background()
+	ls, _ := e.svc.Begin(ctx, alice, stores.GOG)
+	if _, err := e.svc.CompletePaste(ctx, alice, stores.GOG, ls.FlowID, "c"); err != nil {
+		t.Fatal(err)
+	}
+	e.sync.Wait()
+	// A second account of the same user and one of another user.
+	e.conn.account = stores.LinkedAccount{ExternalID: "ext-2", DisplayName: "Second", Credentials: []byte(`{"v":1,"refresh":"r2"}`)}
+	ls, _ = e.svc.Begin(ctx, alice, stores.GOG)
+	if _, err := e.svc.CompletePaste(ctx, alice, stores.GOG, ls.FlowID, "c"); err != nil {
+		t.Fatal(err)
+	}
+	e.conn.account = stores.LinkedAccount{ExternalID: "ext-3", DisplayName: "Bobs", Credentials: []byte(`{"v":1,"refresh":"bob"}`)}
+	ls, _ = e.svc.Begin(ctx, bob, stores.GOG)
+	if _, err := e.svc.CompletePaste(ctx, bob, stores.GOG, ls.FlowID, "c"); err != nil {
+		t.Fatal(err)
+	}
+	e.sync.Wait()
+
+	e.conn.unlinkE = errors.New("remote refused") // failures are logged, not returned
+	e.svc.UnlinkAllForUser(ctx, alice)
+
+	got := map[string]bool{}
+	for _, c := range e.conn.unlinked {
+		got[string(c)] = true
+	}
+	if len(e.conn.unlinked) != 2 || !got[`{"v":1,"refresh":"r1"}`] || !got[`{"v":1,"refresh":"r2"}`] || got[`{"v":1,"refresh":"bob"}`] {
+		t.Fatalf("Unlink calls = %q, want exactly alice's two accounts", e.conn.unlinked)
+	}
+	if n := e.count(t, `SELECT COUNT(*) FROM store_accounts`); n != 3 {
+		t.Fatalf("UnlinkAllForUser must leave row removal to the deletion: %d accounts", n)
+	}
+}

@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"golang.org/x/crypto/argon2"
 )
@@ -31,8 +32,14 @@ type Params struct {
 var DefaultParams = Params{Memory: 19 * 1024, Iterations: 2, Parallelism: 1, SaltLen: 16, KeyLen: 32}
 
 // DefaultMaxConcurrentHashes caps simultaneous hashes so a login burst cannot
-// allocate more than 2 x 19 MiB at once; further requests queue.
+// allocate more than 2 x 19 MiB at once; further requests wait for a slot, but
+// only for DefaultHashWait.
 const DefaultMaxConcurrentHashes = 2
+
+// DefaultHashWait bounds how long a request waits for a hash slot. Past it the
+// request fails with ErrHasherBusy (HTTP 503 with Retry-After) instead of
+// queueing without limit behind an attacker's burst.
+const DefaultHashWait = 3 * time.Second
 
 // maxMemoryKiB bounds parameters parsed from a stored hash, so a corrupted
 // row cannot make one verification allocate gigabytes.
@@ -41,12 +48,18 @@ const maxMemoryKiB = 256 * 1024
 // ErrInvalidHash means a stored password hash could not be parsed.
 var ErrInvalidHash = errors.New("auth: invalid password hash")
 
+// ErrHasherBusy means every hash slot stayed occupied for DefaultHashWait.
+var ErrHasherBusy = errors.New("auth: password hasher busy")
+
 // Hasher hashes and verifies passwords with argon2id. It is safe for
 // concurrent use.
 type Hasher struct {
 	params Params
 	sem    chan struct{}
 	dummy  string
+
+	waitTimeout time.Duration
+	hook        func() // tests only: runs while a slot is held
 }
 
 // NewHasher returns a Hasher using p that runs at most maxConcurrent hashes
@@ -58,7 +71,7 @@ func NewHasher(p Params, maxConcurrent int) (*Hasher, error) {
 	if maxConcurrent < 1 {
 		maxConcurrent = 1
 	}
-	h := &Hasher{params: p, sem: make(chan struct{}, maxConcurrent)}
+	h := &Hasher{params: p, sem: make(chan struct{}, maxConcurrent), waitTimeout: DefaultHashWait}
 	dummy, err := h.Hash(context.Background(), "dummy password for timing equalization")
 	if err != nil {
 		return nil, err
@@ -105,17 +118,27 @@ func (h *Hasher) Verify(ctx context.Context, password, encoded string) (match, n
 
 // VerifyDummy spends the same time as a real verification. Call it when the
 // username does not exist so response timing does not reveal valid names.
-func (h *Hasher) VerifyDummy(ctx context.Context, password string) {
-	_, _, _ = h.Verify(ctx, password, h.dummy)
+// It returns ErrHasherBusy like Verify does, so unknown and known usernames
+// fail the same way under load.
+func (h *Hasher) VerifyDummy(ctx context.Context, password string) error {
+	_, _, err := h.Verify(ctx, password, h.dummy)
+	return err
 }
 
 func (h *Hasher) derive(ctx context.Context, password string, salt []byte, p Params) ([]byte, error) {
+	timer := time.NewTimer(h.waitTimeout)
+	defer timer.Stop()
 	select {
 	case h.sem <- struct{}{}:
 	case <-ctx.Done():
 		return nil, ctx.Err()
+	case <-timer.C:
+		return nil, ErrHasherBusy
 	}
 	defer func() { <-h.sem }()
+	if h.hook != nil {
+		h.hook()
+	}
 	return argon2.IDKey([]byte(password), salt, p.Iterations, p.Memory, p.Parallelism, p.KeyLen), nil
 }
 

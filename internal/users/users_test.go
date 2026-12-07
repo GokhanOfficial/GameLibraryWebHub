@@ -262,3 +262,132 @@ func TestDeleteRemovesUserDataAndSettlesOwnedGroups(t *testing.T) {
 		t.Fatalf("dave default = %+v", u.DefaultGroupID)
 	}
 }
+
+func (e *env) invite(creator int64, kind string, groupID any, token string) {
+	e.t.Helper()
+	if _, err := e.db.Exec(`INSERT INTO invites (token_hash, kind, group_id, created_by, max_uses, expires_at, created_at)
+		VALUES (?, ?, ?, ?, 5, 9999999999, 1)`, []byte(token), kind, groupID, creator); err != nil {
+		e.t.Fatal(err)
+	}
+}
+
+func (e *env) revoked(token string) bool {
+	e.t.Helper()
+	var at sql.NullInt64
+	if err := e.db.QueryRow(`SELECT revoked_at FROM invites WHERE token_hash = ?`, []byte(token)).Scan(&at); err != nil {
+		e.t.Fatal(err)
+	}
+	return at.Valid
+}
+
+func TestDisableRevokesTheUsersOutstandingInvites(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	admin, bob, carol := e.user("admin", "admin"), e.user("bob", "user"), e.user("carol", "user")
+	g, err := e.groups.Create(ctx, bob, "Crew")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cg, err := e.groups.Create(ctx, carol, "Other")
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.invite(bob, "group", g.ID, "bob-group")
+	e.invite(bob, "instance", nil, "bob-instance")
+	e.invite(carol, "group", cg.ID, "carol-group")
+	if _, err := e.svc.Patch(ctx, admin, bob, PatchInput{Disabled: ptr(true)}); err != nil {
+		t.Fatal(err)
+	}
+	if !e.revoked("bob-group") || !e.revoked("bob-instance") {
+		t.Fatal("disabling a user must revoke all of their invites")
+	}
+	if e.revoked("carol-group") {
+		t.Fatal("other users' invites must be untouched")
+	}
+}
+
+func TestDeleteRevokesTheUsersInvitesAndGroupInvitesOfTransferredGroups(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	admin, bob, carol := e.user("admin", "admin"), e.user("bob", "user"), e.user("carol", "user")
+	g, err := e.groups.Create(ctx, bob, "Crew")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := e.groups.AddMember(ctx, bob, g.ID, "carol"); err != nil {
+		t.Fatal(err)
+	}
+	e.invite(bob, "group", g.ID, "bob-group")
+	e.invite(admin, "group", g.ID, "legacy") // minted before an earlier transfer
+	e.invite(bob, "instance", nil, "bob-instance")
+	if err := e.svc.Delete(ctx, admin, bob); err != nil {
+		t.Fatal(err)
+	}
+	for _, tok := range []string{"bob-group", "bob-instance", "legacy"} {
+		if !e.revoked(tok) {
+			t.Fatalf("invite %q survived the deletion", tok)
+		}
+	}
+	_ = carol
+}
+
+type fakeUnlinker struct {
+	called []int64
+	// existed records whether the user still existed when the unlinker ran:
+	// the credentials die with the row, so unlinking must come first.
+	existed []bool
+	db      *sql.DB
+}
+
+func (f *fakeUnlinker) UnlinkAllForUser(_ context.Context, userID int64) {
+	f.called = append(f.called, userID)
+	var n int
+	_ = f.db.QueryRow(`SELECT COUNT(*) FROM users WHERE id = ?`, userID).Scan(&n)
+	f.existed = append(f.existed, n == 1)
+}
+
+func TestDeleteUnlinksStoreAccountsBeforeTheUserIsGone(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	admin, bob := e.user("admin", "admin"), e.user("bob", "user")
+	fu := &fakeUnlinker{db: e.db}
+	svc := e.svc.WithAccountUnlinker(fu)
+
+	// Rejected deletions must not touch the user's store accounts.
+	wantCode(t, svc.Delete(ctx, admin, admin), "cannot_delete_self")
+	wantCode(t, svc.Delete(ctx, admin, 9999), "not_found")
+	if len(fu.called) != 0 {
+		t.Fatalf("unlinked for a rejected deletion: %v", fu.called)
+	}
+	if err := svc.Delete(ctx, admin, bob); err != nil {
+		t.Fatal(err)
+	}
+	if len(fu.called) != 1 || fu.called[0] != bob || !fu.existed[0] {
+		t.Fatalf("unlink calls = %v existed = %v; want one call for bob while he still existed", fu.called, fu.existed)
+	}
+}
+
+func TestDeleteWithoutUnlinkerStillWorks(t *testing.T) {
+	e := newEnv(t)
+	admin, bob := e.user("admin", "admin"), e.user("bob", "user")
+	if err := e.svc.Delete(context.Background(), admin, bob); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestDeleteLastAdminDoesNotUnlink(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	a1, a2 := e.user("a1", "admin"), e.user("a2", "admin")
+	fu := &fakeUnlinker{db: e.db}
+	svc := e.svc.WithAccountUnlinker(fu)
+	if _, err := svc.Patch(ctx, a1, a2, PatchInput{Disabled: ptr(true)}); err != nil {
+		t.Fatal(err)
+	}
+	// a2 is now disabled, so a1 is the last enabled admin; a2 may be deleted
+	// but a1 may not (and an admin cannot delete themselves anyway).
+	wantCode(t, svc.Delete(ctx, a2, a1), "last_admin")
+	if len(fu.called) != 0 {
+		t.Fatalf("unlinked for a rejected deletion: %v", fu.called)
+	}
+}

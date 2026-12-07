@@ -75,7 +75,8 @@ func (a *authAPI) setupStatus(w http.ResponseWriter, r *http.Request) {
 		a.fail(w, r, err)
 		return
 	}
-	WriteJSON(w, http.StatusOK, map[string]bool{"needsSetup": needs})
+	// The token is only worth asking for while setup is still open.
+	WriteJSON(w, http.StatusOK, map[string]bool{"needsSetup": needs, "setupTokenRequired": needs && a.svc.SetupTokenRequired()})
 }
 
 func (a *authAPI) setup(w http.ResponseWriter, r *http.Request) {
@@ -83,11 +84,15 @@ func (a *authAPI) setup(w http.ResponseWriter, r *http.Request) {
 		Username    string `json:"username"`
 		DisplayName string `json:"displayName"`
 		Password    string `json:"password"`
+		SetupToken  string `json:"setupToken"`
 	}
 	if !decode(w, r, &in) {
 		return
 	}
-	u, err := a.svc.Setup(r.Context(), auth.SetupInput{Username: in.Username, DisplayName: in.DisplayName, Password: in.Password})
+	u, err := a.svc.Setup(r.Context(), auth.SetupInput{
+		Username: in.Username, DisplayName: in.DisplayName, Password: in.Password,
+		Token: in.SetupToken, IP: a.clientIP.Resolve(r),
+	})
 	if err != nil {
 		a.fail(w, r, err)
 		return

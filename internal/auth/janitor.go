@@ -21,6 +21,7 @@ const DefaultJanitorInterval = time.Hour
 type Janitor struct {
 	q       *sqlc.Queries
 	limiter *LoginLimiter
+	extra   []*LoginLimiter
 	now     func() time.Time
 	log     *slog.Logger
 }
@@ -36,6 +37,12 @@ func NewJanitor(db *sql.DB, limiter *LoginLimiter, now func() time.Time, log *sl
 	return &Janitor{q: sqlc.New(db), limiter: limiter, now: now, log: log}
 }
 
+// WithLimiters makes the janitor sweep further limiters too.
+func (j *Janitor) WithLimiters(l ...*LoginLimiter) *Janitor {
+	j.extra = append(j.extra, l...)
+	return j
+}
+
 // RunOnce performs one cleanup pass.
 func (j *Janitor) RunOnce(ctx context.Context) error {
 	now := j.now().Unix()
@@ -49,6 +56,9 @@ func (j *Janitor) RunOnce(ctx context.Context) error {
 	}
 	if j.limiter != nil {
 		j.limiter.Sweep()
+	}
+	for _, l := range j.extra {
+		l.Sweep()
 	}
 	if sessions > 0 || pending > 0 {
 		j.log.InfoContext(ctx, "purged expired auth rows", "sessions", sessions, "pending_auth", pending)

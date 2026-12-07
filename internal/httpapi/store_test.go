@@ -92,7 +92,7 @@ func newStoreEnv(t *testing.T) *storeEnv {
 	srv := httptest.NewServer(NewHandler(Deps{
 		DB: conn, Log: log, BaseURL: "", Auth: authSvc,
 		Sessions: auth.NewSessions(conn, keys.CSRF, auth.SessionOptions{Log: log}),
-		ClientIP: auth.NewClientIP(nil),
+		ClientIP: auth.NewClientIP(nil, false),
 		Store: StoreDeps{
 			Library:  library.New(conn, signer, nil),
 			Accounts: accounts.New(accounts.Options{DB: conn, Registry: reg, Sync: syncSvc, Sealer: sealer, BaseURL: "https://ggl.example.com", Log: log}),

@@ -34,6 +34,15 @@ var DefaultLimiterConfig = LimiterConfig{
 	User: LimitPolicy{FreeFailures: 5, BaseLockout: 30 * time.Second, MaxLockout: 15 * time.Minute, Forget: 6 * time.Hour},
 }
 
+// DefaultInviteLimiterConfig budgets invalid invite-token attempts per client
+// IP. It is a limiter of its own, separate from login's, so spraying invite
+// tokens cannot lock real users out of signing in (and the reverse). Only
+// the IP bucket is used.
+var DefaultInviteLimiterConfig = LimiterConfig{
+	IP:   LimitPolicy{FreeFailures: 10, BaseLockout: 30 * time.Second, MaxLockout: 15 * time.Minute, Forget: 6 * time.Hour},
+	User: LimitPolicy{FreeFailures: 10, BaseLockout: 30 * time.Second, MaxLockout: 15 * time.Minute, Forget: 6 * time.Hour},
+}
+
 const defaultMaxLimiterEntries = 10000
 
 // LoginLimiter tracks failed password checks in memory, per client IP and per
@@ -43,6 +52,8 @@ const defaultMaxLimiterEntries = 10000
 type LoginLimiter struct {
 	mu         sync.Mutex
 	ip, user   map[string]*limitEntry
+	inIP       map[string]int // in-flight reservations per IP key
+	inUser     map[string]int // in-flight reservations per username key
 	cfg        LimiterConfig
 	now        func() time.Time
 	maxEntries int
@@ -63,15 +74,145 @@ func NewLoginLimiter(cfg LimiterConfig) *LoginLimiter {
 	return &LoginLimiter{
 		ip:         map[string]*limitEntry{},
 		user:       map[string]*limitEntry{},
+		inIP:       map[string]int{},
+		inUser:     map[string]int{},
 		cfg:        cfg,
 		now:        now,
 		maxEntries: defaultMaxLimiterEntries,
 	}
 }
 
-// Allow reports whether an attempt for this IP and username may proceed. When
-// not, retryAfter is how long the longer of the two lockouts still lasts. An
-// empty ip or username skips that bucket.
+// busyRetry is the Retry-After for an attempt rejected only because too many
+// attempts for the same key are already in flight.
+const busyRetry = time.Second
+
+// Attempt is a reservation made by Begin. It counts against the key's budget
+// while in flight, so a burst of parallel requests cannot all pass the check
+// before any failure is recorded. Exactly one of Fail, Succeed or Release
+// settles it; later calls do nothing.
+type Attempt struct {
+	l        *LoginLimiter
+	ip, user string // normalized keys; empty means the bucket is skipped
+	done     bool
+}
+
+// Begin reserves an attempt for this IP and username. It is rejected while
+// either key is locked out, or when the attempts already in flight would use
+// up everything the key may still try: FreeFailures+1 attempts from a clean
+// slate (the last one may start the first lockout), and a single probe once a
+// lockout has expired. An empty ip or username skips that bucket. Callers
+// must settle the returned Attempt.
+func (l *LoginLimiter) Begin(ip, username string) (a *Attempt, retryAfter time.Duration, ok bool) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	now := l.now()
+	ik, uk := ipKey(ip), userKey(username)
+	e1, e2 := l.ip[ik], l.user[uk]
+	for _, e := range []*limitEntry{e1, e2} {
+		if e != nil && now.Before(e.lockedUntil) {
+			retryAfter = max(retryAfter, e.lockedUntil.Sub(now))
+		}
+	}
+	if retryAfter > 0 {
+		return nil, retryAfter, false
+	}
+	if ik != "" && l.inIP[ik] >= slots(e1, l.cfg.IP, now) || uk != "" && l.inUser[uk] >= slots(e2, l.cfg.User, now) {
+		return nil, busyRetry, false
+	}
+	if ik != "" {
+		l.inIP[ik]++
+	}
+	if uk != "" {
+		l.inUser[uk]++
+	}
+	return &Attempt{l: l, ip: ik, user: uk}, 0, true
+}
+
+// slots is how many attempts may be in flight for a key with entry e.
+func slots(e *limitEntry, p LimitPolicy, now time.Time) int {
+	failures := 0
+	if e != nil && (now.Sub(e.lastFailure) < p.Forget || now.Before(e.lockedUntil)) {
+		failures = e.failures
+	}
+	if failures > p.FreeFailures {
+		return 1 // lockout expired: probe once
+	}
+	return p.FreeFailures + 1 - failures
+}
+
+// release drops the reservation. The caller holds l.mu.
+func (a *Attempt) release() bool {
+	if a == nil || a.done {
+		return false
+	}
+	a.done = true
+	dec(a.l.inIP, a.ip)
+	dec(a.l.inUser, a.user)
+	return true
+}
+
+func dec(m map[string]int, k string) {
+	if k == "" {
+		return
+	}
+	if m[k] <= 1 {
+		delete(m, k)
+		return
+	}
+	m[k]--
+}
+
+// Release gives the reservation back without recording a failure, for
+// attempts that ended for reasons unrelated to the credentials (internal
+// errors, a busy hasher).
+func (a *Attempt) Release() {
+	if a == nil {
+		return
+	}
+	a.l.mu.Lock()
+	defer a.l.mu.Unlock()
+	a.release()
+}
+
+// Fail settles the reservation as a failed attempt.
+func (a *Attempt) Fail() {
+	if a == nil {
+		return
+	}
+	a.l.mu.Lock()
+	defer a.l.mu.Unlock()
+	if !a.release() {
+		return
+	}
+	a.l.recordFail(a.ip, a.user)
+}
+
+// Succeed settles the reservation as a success: it clears the username's
+// failures, and leaves the IP bucket to decay.
+func (a *Attempt) Succeed() {
+	if a == nil {
+		return
+	}
+	a.l.mu.Lock()
+	defer a.l.mu.Unlock()
+	if !a.release() {
+		return
+	}
+	if a.user != "" {
+		delete(a.l.user, a.user)
+	}
+}
+
+func (l *LoginLimiter) inflightSize() int {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return len(l.inIP) + len(l.inUser)
+}
+
+// Allow reports whether an attempt for this IP and username is currently
+// locked out, without reserving anything. When not allowed, retryAfter is how
+// long the longer of the two lockouts still lasts. An empty ip or username
+// skips that bucket. Request paths use Begin instead.
 func (l *LoginLimiter) Allow(ip, username string) (retryAfter time.Duration, ok bool) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -88,12 +229,16 @@ func (l *LoginLimiter) Allow(ip, username string) (retryAfter time.Duration, ok 
 func (l *LoginLimiter) Fail(ip, username string) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	l.recordFail(ipKey(ip), userKey(username))
+}
+
+func (l *LoginLimiter) recordFail(ik, uk string) {
 	now := l.now()
-	if k := ipKey(ip); k != "" {
-		l.fail(l.ip, k, l.cfg.IP, now)
+	if ik != "" {
+		l.fail(l.ip, ik, l.cfg.IP, now)
 	}
-	if k := userKey(username); k != "" {
-		l.fail(l.user, k, l.cfg.User, now)
+	if uk != "" {
+		l.fail(l.user, uk, l.cfg.User, now)
 	}
 }
 

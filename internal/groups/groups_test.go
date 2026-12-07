@@ -349,7 +349,7 @@ func TestResolveOwnedGroupsOnUserRemoval(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := ResolveOwnedGroups(ctx, e.q.WithTx(tx), alice); err != nil {
+	if err := ResolveOwnedGroups(ctx, e.q.WithTx(tx), alice, time.Unix(1_800_000_100, 0)); err != nil {
 		t.Fatal(err)
 	}
 	if err := tx.Commit(); err != nil {
@@ -369,4 +369,65 @@ func TestResolveOwnedGroupsOnUserRemoval(t *testing.T) {
 	}
 	wantDefault(t, e.defaultGroup(carol), shared)
 	_ = carolsOwn
+}
+
+// insertInvite stores a group invite row directly (the invites package sits
+// above groups).
+func (e *env) insertInvite(groupID, creator int64, token string) {
+	e.t.Helper()
+	if _, err := e.db.Exec(`INSERT INTO invites (token_hash, kind, group_id, created_by, max_uses, expires_at, created_at)
+		VALUES (?, 'group', ?, ?, 5, 9999999999, 1)`, []byte(token), groupID, creator); err != nil {
+		e.t.Fatal(err)
+	}
+}
+
+func (e *env) revoked(token string) bool {
+	e.t.Helper()
+	var at sql.NullInt64
+	if err := e.db.QueryRow(`SELECT revoked_at FROM invites WHERE token_hash = ?`, []byte(token)).Scan(&at); err != nil {
+		e.t.Fatal(err)
+	}
+	return at.Valid
+}
+
+func TestTransferOwnershipRevokesGroupInvites(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	alice, bob := e.user("alice"), e.user("bob")
+	gid, other := e.group(alice, "G"), e.group(alice, "Other")
+	e.add(alice, gid, "bob")
+	e.insertInvite(gid, alice, "a")
+	e.insertInvite(other, alice, "b")
+	if err := e.svc.TransferOwnership(ctx, alice, gid, bob); err != nil {
+		t.Fatal(err)
+	}
+	if !e.revoked("a") {
+		t.Fatal("the old owner's group invite must be revoked on transfer")
+	}
+	if e.revoked("b") {
+		t.Fatal("other groups' invites must be untouched")
+	}
+}
+
+func TestResolveOwnedGroupsRevokesInvitesOfTransferredGroups(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	alice := e.user("alice")
+	e.user("carol")
+	shared := e.group(alice, "Shared")
+	e.add(alice, shared, "carol")
+	e.insertInvite(shared, alice, "s")
+	tx, err := e.db.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := ResolveOwnedGroups(ctx, e.q.WithTx(tx), alice, time.Unix(1_800_000_100, 0)); err != nil {
+		t.Fatal(err)
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	if !e.revoked("s") {
+		t.Fatal("invites of a group whose ownership moved must be revoked")
+	}
 }

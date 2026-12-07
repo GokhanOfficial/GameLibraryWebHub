@@ -21,11 +21,26 @@ import (
 	"github.com/GokhanOfficial/GeekGameLibrary/internal/groups"
 )
 
+// AccountUnlinker forgets a user's store accounts at the stores, best effort.
+// It must log and swallow failures; it removes no rows.
+type AccountUnlinker interface {
+	UnlinkAllForUser(ctx context.Context, userID int64)
+}
+
 // Service implements admin user operations.
 type Service struct {
-	db  *sql.DB
-	q   *sqlc.Queries
-	now func() time.Time
+	db       *sql.DB
+	q        *sqlc.Queries
+	now      func() time.Time
+	unlinker AccountUnlinker
+}
+
+// WithAccountUnlinker returns a copy of s that unlinks a user's store
+// accounts at the stores before deleting the user.
+func (s *Service) WithAccountUnlinker(u AccountUnlinker) *Service {
+	c := *s
+	c.unlinker = u
+	return &c
 }
 
 // New returns a Service. now defaults to time.Now.
@@ -136,6 +151,11 @@ func (s *Service) Patch(ctx context.Context, actorID, targetID int64, in PatchIn
 			if err := q.DeleteUserSessions(ctx, targetID); err != nil {
 				return fmt.Errorf("users: revoke sessions: %w", err)
 			}
+			// Invite links carry their creator's authority, which a disabled
+			// user no longer has. Re-enabling does not bring them back.
+			if err := s.revokeInvites(ctx, q, targetID); err != nil {
+				return err
+			}
 		}
 		return nil
 	})
@@ -152,28 +172,25 @@ func (s *Service) Patch(ctx context.Context, actorID, targetID int64, in PatchIn
 // Delete removes a user and, through foreign keys, their sessions, store
 // accounts, credentials and ownerships. Groups they own pass to the
 // longest-standing other member or are deleted when nobody else is in them.
+// Before the rows go, the stores are told to forget the user's linked
+// accounts (best effort), because the credentials needed for that are
+// deleted with them.
 func (s *Service) Delete(ctx context.Context, actorID, targetID int64) error {
+	if s.unlinker != nil {
+		// Run the guards first so a rejected deletion leaves the accounts linked.
+		if err := s.checkDeletable(ctx, s.q, actorID, targetID); err != nil {
+			return err
+		}
+		s.unlinker.UnlinkAllForUser(ctx, targetID)
+	}
 	return s.inTx(ctx, func(q *sqlc.Queries) error {
-		t, err := q.GetUserByID(ctx, targetID)
-		if errors.Is(err, sql.ErrNoRows) {
-			return apierr.ErrNotFound()
+		if err := s.checkDeletable(ctx, q, actorID, targetID); err != nil {
+			return err
 		}
-		if err != nil {
-			return fmt.Errorf("users: get: %w", err)
+		if err := s.revokeInvites(ctx, q, targetID); err != nil {
+			return err
 		}
-		if targetID == actorID {
-			return apierr.Conflict("cannot_delete_self", "You cannot delete your own account.")
-		}
-		if t.Role == auth.RoleAdmin && !t.DisabledAt.Valid {
-			n, err := q.CountEnabledAdmins(ctx)
-			if err != nil {
-				return fmt.Errorf("users: count admins: %w", err)
-			}
-			if n <= 1 {
-				return errLastAdmin()
-			}
-		}
-		if err := groups.ResolveOwnedGroups(ctx, q, targetID); err != nil {
+		if err := groups.ResolveOwnedGroups(ctx, q, targetID, s.now()); err != nil {
 			return err
 		}
 		if _, err := q.DeleteUser(ctx, targetID); err != nil {
@@ -181,6 +198,39 @@ func (s *Service) Delete(ctx context.Context, actorID, targetID int64) error {
 		}
 		return nil
 	})
+}
+
+// checkDeletable applies the deletion guards inside the caller's transaction.
+func (s *Service) checkDeletable(ctx context.Context, q *sqlc.Queries, actorID, targetID int64) error {
+	t, err := q.GetUserByID(ctx, targetID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return apierr.ErrNotFound()
+	}
+	if err != nil {
+		return fmt.Errorf("users: get: %w", err)
+	}
+	if targetID == actorID {
+		return apierr.Conflict("cannot_delete_self", "You cannot delete your own account.")
+	}
+	if t.Role == auth.RoleAdmin && !t.DisabledAt.Valid {
+		n, err := q.CountEnabledAdmins(ctx)
+		if err != nil {
+			return fmt.Errorf("users: count admins: %w", err)
+		}
+		if n <= 1 {
+			return errLastAdmin()
+		}
+	}
+	return nil
+}
+
+func (s *Service) revokeInvites(ctx context.Context, q *sqlc.Queries, userID int64) error {
+	if _, err := q.RevokeUserInvites(ctx, sqlc.RevokeUserInvitesParams{
+		RevokedAt: sql.NullInt64{Int64: s.now().Unix(), Valid: true}, CreatedBy: sql.NullInt64{Int64: userID, Valid: true},
+	}); err != nil {
+		return fmt.Errorf("users: revoke invites: %w", err)
+	}
+	return nil
 }
 
 func (s *Service) inTx(ctx context.Context, fn func(q *sqlc.Queries) error) error {

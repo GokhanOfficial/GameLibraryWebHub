@@ -216,13 +216,21 @@ type inviteJSON struct {
 	RevokedAt *time.Time `json:"revokedAt"`
 	CreatedAt time.Time  `json:"createdAt"`
 	CreatedBy string     `json:"createdBy"`
+	Kind      string     `json:"kind"`
+	GroupID   *int64     `json:"groupId"`
+	GroupName *string    `json:"groupName"`
 }
 
 func toInviteJSON(i invites.Invite) inviteJSON {
-	return inviteJSON{
+	out := inviteJSON{
 		ID: i.ID, Status: i.Status, MaxUses: i.MaxUses, UseCount: i.UseCount,
 		ExpiresAt: i.ExpiresAt, RevokedAt: i.RevokedAt, CreatedAt: i.CreatedAt, CreatedBy: i.CreatedBy,
+		Kind: i.Kind, GroupID: i.GroupID,
 	}
+	if i.GroupName != "" {
+		out.GroupName = &i.GroupName
+	}
+	return out
 }
 
 func toInvitesJSON(list []invites.Invite) []inviteJSON {

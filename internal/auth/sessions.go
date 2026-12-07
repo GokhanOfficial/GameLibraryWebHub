@@ -22,12 +22,26 @@ import (
 	"github.com/GokhanOfficial/GeekGameLibrary/internal/httpjson"
 )
 
-// Cookie and header names.
+// Cookie and header names. Over https the cookies carry the __Host- prefix, so
+// browsers refuse a copy planted from a sibling subdomain or over plain http
+// (Secure, Path=/ and no Domain are required for the prefix). Plain-http
+// development keeps the unprefixed names, which cannot be Secure.
 const (
-	SessionCookie = "ggl_session"
-	CSRFCookie    = "ggl_csrf"
-	CSRFHeader    = "X-CSRF-Token"
+	SessionCookie     = "ggl_session"
+	CSRFCookie        = "ggl_csrf"
+	HostSessionCookie = "__Host-" + SessionCookie
+	HostCSRFCookie    = "__Host-" + CSRFCookie
+	CSRFHeader        = "X-CSRF-Token"
 )
+
+// CookieNames returns the session and CSRF cookie names for a deployment.
+// The SPA does not need them: it reads the CSRF token from /auth/me.
+func CookieNames(secure bool) (session, csrf string) {
+	if secure {
+		return HostSessionCookie, HostCSRFCookie
+	}
+	return SessionCookie, CSRFCookie
+}
 
 // Session defaults.
 const (
@@ -203,7 +217,7 @@ func (s *Sessions) List(ctx context.Context, userID int64) ([]SessionInfo, error
 //   - unsafe methods from a cross-origin browser context are rejected (403
 //     cross_origin) using Sec-Fetch-Site / Origin; this is the only CSRF
 //     defense for unauthenticated endpoints such as login and setup;
-//   - a valid ggl_session cookie puts the Principal into the context; an
+//   - a valid session cookie (ggl_session, __Host-ggl_session over https) puts the Principal into the context; an
 //     invalid one is cleared and the request continues anonymously;
 //   - with a session, unsafe methods also need X-CSRF-Token equal to the
 //     session's CSRF token (403 csrf_invalid).
@@ -216,7 +230,8 @@ func (s *Sessions) Middleware(next http.Handler) http.Handler {
 				return
 			}
 		}
-		c, err := r.Cookie(SessionCookie)
+		sessionName, _ := CookieNames(s.opts.Secure)
+		c, err := r.Cookie(sessionName)
 		if err != nil || c.Value == "" {
 			next.ServeHTTP(w, r)
 			return
@@ -288,24 +303,32 @@ func validCSRF(got, want string) bool {
 
 func (s *Sessions) setCookies(w http.ResponseWriter, token, csrf string) {
 	maxAge := int(s.opts.TTL / time.Second)
+	sessionName, csrfName := CookieNames(s.opts.Secure)
 	// Secure follows GGL_BASE_URL so plain-http development still works.
 	http.SetCookie(w, &http.Cookie{ //nolint:gosec // G124: Secure is set whenever the instance is served over https
-		Name: SessionCookie, Value: token, Path: "/", MaxAge: maxAge,
+		Name: sessionName, Value: token, Path: "/", MaxAge: maxAge,
 		HttpOnly: true, Secure: s.opts.Secure, SameSite: http.SameSiteLaxMode,
 	})
-	// Readable by the SPA, which echoes it in X-CSRF-Token.
+	// The SPA gets the token from /auth/me and echoes it in X-CSRF-Token. The
+	// cookie is kept as a non-HttpOnly convenience for plain-http development
+	// clients; nothing on the server reads it.
 	http.SetCookie(w, &http.Cookie{ //nolint:gosec // G124: must be readable by JS (double-submit token); Secure follows GGL_BASE_URL
-		Name: CSRFCookie, Value: csrf, Path: "/", MaxAge: maxAge,
+		Name: csrfName, Value: csrf, Path: "/", MaxAge: maxAge,
 		HttpOnly: false, Secure: s.opts.Secure, SameSite: http.SameSiteLaxMode,
 	})
 }
 
-// ClearCookies expires the session and CSRF cookies.
+// ClearCookies expires the session and CSRF cookies. Over https it also
+// expires the pre-prefix names that earlier versions set.
 func ClearCookies(w http.ResponseWriter, secure bool) {
-	for _, name := range []string{SessionCookie, CSRFCookie} {
+	names := []string{SessionCookie, CSRFCookie}
+	if secure {
+		names = []string{HostSessionCookie, HostCSRFCookie, SessionCookie, CSRFCookie}
+	}
+	for _, name := range names {
 		http.SetCookie(w, &http.Cookie{ //nolint:gosec // G124: expiring cookie; Secure follows GGL_BASE_URL
 			Name: name, Value: "", Path: "/", MaxAge: -1,
-			HttpOnly: name == SessionCookie, Secure: secure, SameSite: http.SameSiteLaxMode,
+			HttpOnly: name == SessionCookie || name == HostSessionCookie, Secure: secure, SameSite: http.SameSiteLaxMode,
 		})
 	}
 }

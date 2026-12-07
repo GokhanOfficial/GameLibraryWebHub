@@ -186,3 +186,78 @@ func TestTrustedProxiesFromFile(t *testing.T) {
 		t.Fatalf("got %v", cfg.TrustedProxies)
 	}
 }
+
+func TestTrustCFConnectingIP(t *testing.T) {
+	key := newKey(t, 32)
+	cfg, err := Load(env(map[string]string{EnvMasterKey: key}), Options{RequireMasterKey: true})
+	if err != nil || cfg.TrustCFConnectingIP {
+		t.Fatalf("default = %v, %v; want off", cfg.TrustCFConnectingIP, err)
+	}
+	for _, v := range []string{"true", "1", " TRUE "} {
+		cfg, err = Load(env(map[string]string{EnvMasterKey: key, EnvTrustCFConnectingIP: v}), Options{RequireMasterKey: true})
+		if err != nil || !cfg.TrustCFConnectingIP {
+			t.Fatalf("%q = %v, %v; want on", v, cfg.TrustCFConnectingIP, err)
+		}
+	}
+	cfg, err = Load(env(map[string]string{EnvMasterKey: key, EnvTrustCFConnectingIP: "false"}), Options{RequireMasterKey: true})
+	if err != nil || cfg.TrustCFConnectingIP {
+		t.Fatalf("false = %v, %v", cfg.TrustCFConnectingIP, err)
+	}
+	if _, err = Load(env(map[string]string{EnvMasterKey: key, EnvTrustCFConnectingIP: "maybe"}), Options{RequireMasterKey: true}); err == nil || !strings.Contains(err.Error(), EnvTrustCFConnectingIP) {
+		t.Fatalf("invalid value error = %v", err)
+	}
+}
+
+func TestSetupTokenIsEnvOnlyAndRedacted(t *testing.T) {
+	key := newKey(t, 32)
+	cfg, err := Load(env(map[string]string{EnvMasterKey: key, EnvSetupToken: "  s3cret-setup-token  "}), Options{RequireMasterKey: true})
+	if err != nil || cfg.SetupToken != "s3cret-setup-token" {
+		t.Fatalf("SetupToken = %q, %v", cfg.SetupToken, err)
+	}
+	if strings.Contains(cfg.String(), "s3cret-setup-token") {
+		t.Fatal("Config.String leaks the setup token")
+	}
+	cfg, _ = Load(env(map[string]string{EnvMasterKey: key}), Options{RequireMasterKey: true})
+	if cfg.SetupToken != "" {
+		t.Fatalf("default SetupToken = %q", cfg.SetupToken)
+	}
+}
+
+func TestProxyWarning(t *testing.T) {
+	key := newKey(t, 32)
+	load := func(m map[string]string) Config {
+		m[EnvMasterKey] = key
+		cfg, err := Load(env(m), Options{RequireMasterKey: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return cfg
+	}
+	if w := load(map[string]string{EnvBaseURL: "https://ggl.example.com"}).ProxyWarning(); !strings.Contains(w, EnvTrustedProxies) {
+		t.Fatalf("https without trusted proxies: warning = %q", w)
+	}
+	for name, m := range map[string]map[string]string{
+		"proxies set": {EnvBaseURL: "https://ggl.example.com", EnvTrustedProxies: "172.18.0.0/16"},
+		"http":        {EnvBaseURL: "http://localhost:8080"},
+		"no base url": {},
+	} {
+		if w := load(m).ProxyWarning(); w != "" {
+			t.Fatalf("%s: unexpected warning %q", name, w)
+		}
+	}
+}
+
+func TestTrustCFConnectingIPFromFile(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "ggl.yaml")
+	if err := os.WriteFile(path, []byte("trust_cf_connecting_ip: true\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := Load(env(map[string]string{EnvConfig: path}), Options{})
+	if err != nil || !cfg.TrustCFConnectingIP || cfg.Source(SettingTrustCFConnectingIP) != SourceFile {
+		t.Fatalf("file value = %v (%s), %v", cfg.TrustCFConnectingIP, cfg.Source(SettingTrustCFConnectingIP), err)
+	}
+	cfg, err = Load(env(map[string]string{EnvConfig: path, EnvTrustCFConnectingIP: "false"}), Options{})
+	if err != nil || cfg.TrustCFConnectingIP {
+		t.Fatalf("env must override the file: %v, %v", cfg.TrustCFConnectingIP, err)
+	}
+}

@@ -77,9 +77,9 @@ func (f *fixture) login(t *testing.T, userID int64) (session, csrf *http.Cookie,
 	}
 	for _, c := range rec.Result().Cookies() {
 		switch c.Name {
-		case SessionCookie:
+		case SessionCookie, HostSessionCookie:
 			session = c
-		case CSRFCookie:
+		case CSRFCookie, HostCSRFCookie:
 			csrf = c
 		}
 	}

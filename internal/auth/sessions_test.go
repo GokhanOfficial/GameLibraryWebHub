@@ -270,13 +270,13 @@ func TestMiddlewareCrossOrigin(t *testing.T) {
 func TestMiddlewareInvalidCookieIsAnonymousAndCleared(t *testing.T) {
 	f := newFixture(t)
 	h := f.sessions.Middleware(okHandler())
-	r := f.do(t, h, "GET", []*http.Cookie{{Name: SessionCookie, Value: "bogus"}}, nil)
+	r := f.do(t, h, "GET", []*http.Cookie{{Name: HostSessionCookie, Value: "bogus"}}, nil)
 	if r.StatusCode != 200 || r.Header.Get("X-User") != "" {
 		t.Fatalf("bogus cookie: %d %q", r.StatusCode, r.Header.Get("X-User"))
 	}
 	cleared := false
 	for _, c := range r.Cookies() {
-		if c.Name == SessionCookie && c.MaxAge < 0 {
+		if c.Name == HostSessionCookie && c.MaxAge < 0 {
 			cleared = true
 		}
 	}
@@ -338,5 +338,72 @@ func TestContextWithPrincipal(t *testing.T) {
 	}
 	if _, ok := PrincipalFrom(context.Background()); ok {
 		t.Fatal("empty context has no principal")
+	}
+}
+
+func TestSecureCookiesUseHostPrefix(t *testing.T) {
+	f := newFixture(t) // Secure: true
+	sess, csrf, _ := f.login(t, f.addUser(t, "alice", "password-123", RoleUser))
+	if sess.Name != "__Host-ggl_session" || csrf.Name != "__Host-ggl_csrf" {
+		t.Fatalf("cookie names = %q, %q", sess.Name, csrf.Name)
+	}
+	for _, c := range []*http.Cookie{sess, csrf} {
+		// The __Host- prefix demands Secure, Path=/ and no Domain.
+		if !c.Secure || c.Path != "/" || c.Domain != "" {
+			t.Fatalf("%s violates the __Host- rules: %+v", c.Name, c)
+		}
+	}
+}
+
+func TestInsecureCookiesKeepPlainNames(t *testing.T) {
+	f := newFixture(t)
+	f.sessions = NewSessions(f.db, testCSRFKey, SessionOptions{Secure: false, Now: f.clock.Now})
+	sess, csrf, _ := f.login(t, f.addUser(t, "alice", "password-123", RoleUser))
+	if sess.Name != "ggl_session" || csrf.Name != "ggl_csrf" {
+		t.Fatalf("cookie names = %q, %q", sess.Name, csrf.Name)
+	}
+	// The dev-mode middleware reads the plain name.
+	h := f.sessions.Middleware(okHandler())
+	if r := f.do(t, h, "GET", []*http.Cookie{sess}, nil); r.Header.Get("X-User") != RoleUser {
+		t.Fatalf("plain cookie not accepted in insecure mode: %q", r.Header.Get("X-User"))
+	}
+}
+
+func TestSecureMiddlewareIgnoresUnprefixedSessionCookie(t *testing.T) {
+	f := newFixture(t)
+	sess, _, _ := f.login(t, f.addUser(t, "alice", "password-123", RoleUser))
+	h := f.sessions.Middleware(okHandler())
+	// A sibling subdomain can plant a plain ggl_session; the prefixed name is
+	// the only one honored over https.
+	planted := &http.Cookie{Name: SessionCookie, Value: sess.Value}
+	if r := f.do(t, h, "GET", []*http.Cookie{planted}, nil); r.Header.Get("X-User") != "" {
+		t.Fatal("unprefixed cookie must not authenticate over https")
+	}
+	prefixed := &http.Cookie{Name: HostSessionCookie, Value: sess.Value}
+	if r := f.do(t, h, "GET", []*http.Cookie{prefixed}, nil); r.Header.Get("X-User") != RoleUser {
+		t.Fatal("prefixed cookie must authenticate")
+	}
+}
+
+func TestClearCookiesExpiresPrefixedAndLegacyNames(t *testing.T) {
+	rec := httptest.NewRecorder()
+	ClearCookies(rec, true)
+	got := map[string]*http.Cookie{}
+	for _, c := range rec.Result().Cookies() {
+		got[c.Name] = c
+	}
+	for _, name := range []string{HostSessionCookie, HostCSRFCookie, SessionCookie, CSRFCookie} {
+		c := got[name]
+		if c == nil || c.MaxAge >= 0 {
+			t.Fatalf("%s not expired: %+v", name, c)
+		}
+	}
+	if !got[HostSessionCookie].Secure || got[HostSessionCookie].Path != "/" || got[HostSessionCookie].Domain != "" {
+		t.Fatalf("clearing a __Host- cookie needs Secure, Path=/ and no Domain: %+v", got[HostSessionCookie])
+	}
+	rec = httptest.NewRecorder()
+	ClearCookies(rec, false)
+	if n := len(rec.Result().Cookies()); n != 2 {
+		t.Fatalf("insecure clear sets %d cookies, want 2", n)
 	}
 }

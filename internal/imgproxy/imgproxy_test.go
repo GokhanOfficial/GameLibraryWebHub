@@ -10,6 +10,8 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
+	"net/url"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -371,5 +373,96 @@ func TestSafeTransportRefusesPrivateAddresses(t *testing.T) {
 	if resp, err := c.Do(req); err == nil {
 		resp.Body.Close()
 		t.Fatal("loopback must be refused by the default transport")
+	}
+}
+
+func TestContentTypeIsCanonicalizedNotPassedThrough(t *testing.T) {
+	client := upstream(t, func(w http.ResponseWriter, r *http.Request) {
+		// Whatever the upstream sends for the type goes in the query.
+		w.Header().Set("Content-Type", r.URL.Query().Get("ct"))
+		_, _ = w.Write(png())
+	})
+	h, s := newTestHandler(client, nil)
+	cases := []struct {
+		upstream string
+		want     string // canonical type served, empty means refused with 502
+	}{
+		{"image/png", "image/png"},
+		{"IMAGE/PNG", "image/png"},
+		{"image/jpeg; charset=utf-8", "image/jpeg"},
+		{" image/webp ;q=1", "image/webp"},
+		{"image/gif", "image/gif"},
+		{"image/avif", "image/avif"},
+		{"image/png; x=<script>alert(1)</script>", "image/png"},
+		{"image/svg+xml", ""},
+		{"image/x-icon", ""},
+		{"image/jpg", ""},
+		{"image/", ""},
+		{"image/*", ""},
+		{"image/png, text/html", ""}, // not a valid media type
+		{"text/html", ""},
+		{"text/html; image/png", ""},
+		{"application/octet-stream", ""},
+		{"", ""},
+	}
+	for _, c := range cases {
+		rec := get(h, http.MethodGet, s.URL("https://images.igdb.com/a?ct="+url.QueryEscape(c.upstream)))
+		if c.want == "" {
+			if rec.Code != 502 || strings.Contains(rec.Header().Get("Cache-Control"), "immutable") {
+				t.Errorf("%q: status %d cache %q, want uncached 502", c.upstream, rec.Code, rec.Header().Get("Cache-Control"))
+			}
+			continue
+		}
+		if rec.Code != 200 || rec.Header().Get("Content-Type") != c.want {
+			t.Errorf("%q: status %d Content-Type %q, want %q exactly", c.upstream, rec.Code, rec.Header().Get("Content-Type"), c.want)
+		}
+	}
+}
+
+func TestBlockedAddresses(t *testing.T) {
+	blocked := []string{
+		// IPv4 special-purpose registry
+		"0.0.0.0", "0.1.2.3", "10.1.2.3", "100.64.0.1", "100.127.255.254", "127.0.0.1", "127.255.255.255",
+		"169.254.169.254", "172.16.0.1", "172.31.255.255", "192.0.0.1", "192.0.0.170", "192.0.2.1", "192.88.99.1",
+		"192.168.1.1", "198.18.0.1", "198.19.255.255", "198.51.100.1", "203.0.113.1", "224.0.0.1", "239.255.255.250",
+		"240.0.0.1", "255.255.255.255",
+		// IPv4-mapped forms of the above
+		"::ffff:127.0.0.1", "::ffff:100.64.0.1", "::ffff:10.0.0.1", "::ffff:169.254.169.254",
+		// IPv6 special-purpose registry
+		"::", "::1", "64:ff9b::1", "64:ff9b::7f00:1", "64:ff9b:1::1", "64:ff9b:1:ffff::1", "100::1",
+		"2001::1", "2001:2::1", "2001:db8::1", "2001:db8:ffff::1", "2002::1", "2002:7f00:1::1", "3fff::1", "5f00::1",
+		"fc00::1", "fd12:3456::1", "fe80::1", "fec0::1", "ff02::1", "ff0e::1",
+	}
+	for _, s := range blocked {
+		if !blockedAddr(netip.MustParseAddr(s)) {
+			t.Errorf("%s must be blocked", s)
+		}
+	}
+	allowed := []string{
+		"1.1.1.1", "8.8.8.8", "93.184.216.34", "100.63.255.255", "100.128.0.1", "172.15.255.255", "172.32.0.1",
+		"192.0.1.1", "192.169.0.1", "198.17.255.255", "198.20.0.1", "223.255.255.255",
+		"2606:4700:4700::1111", "2a00:1450:4001:81b::200e", "2400:cb00::1",
+	}
+	for _, s := range allowed {
+		if blockedAddr(netip.MustParseAddr(s)) {
+			t.Errorf("%s is public and must be allowed", s)
+		}
+	}
+}
+
+func TestSafeTransportRefusesSpecialPurposeAddresses(t *testing.T) {
+	tr := safeTransport(time.Second)
+	for _, addr := range []string{"100.64.0.1:443", "[64:ff9b::808:808]:443", "[64:ff9b:1::1]:443", "192.0.0.1:443", "198.18.0.1:443", "240.0.0.1:443", "[fc00::1]:443", "[::ffff:10.0.0.1]:443"} {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		conn, err := tr.DialContext(ctx, "tcp", addr)
+		cancel()
+		if err == nil {
+			_ = conn.Close()
+			t.Errorf("dial %s succeeded", addr)
+			continue
+		}
+		if !strings.Contains(err.Error(), "refusing non-public address") {
+			t.Errorf("dial %s failed for the wrong reason: %v", addr, err)
+		}
 	}
 }

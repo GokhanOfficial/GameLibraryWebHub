@@ -108,7 +108,8 @@ func (a *adminAPI) deleteUser(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *adminAPI) listInvites(w http.ResponseWriter, r *http.Request) {
-	list, err := a.invites.ListInstanceInvites(r.Context())
+	// kind=instance (the default, as before), group or all.
+	list, err := a.invites.ListInvites(r.Context(), r.URL.Query().Get("kind"))
 	if err != nil {
 		a.fail(w, r, err)
 		return
@@ -135,7 +136,7 @@ func (a *adminAPI) revokeInvite(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if err := a.invites.RevokeInstanceInvite(r.Context(), id); err != nil {
+	if err := a.invites.RevokeInvite(r.Context(), id); err != nil {
 		a.fail(w, r, err)
 		return
 	}
