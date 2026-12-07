@@ -713,3 +713,58 @@ func TestRegistryFromConfig(t *testing.T) {
 		t.Errorf("stores %v", r.Stores())
 	}
 }
+
+// A product checked at IGDB before its external ids were known (rows from
+// before migration 00003, or a connector that starts reporting ids) is queued
+// again when ids arrive or change, and stays checked when they do not.
+func TestChangedExternalIDsRequeueIGDBLookup(t *testing.T) {
+	e := newEnv(t)
+	e.svc.matcher = &recordingMatcher{}
+	its := items(1)
+	e.conn.set(stores.LibraryResult{Items: its}, nil)
+	e.sync(t)
+
+	checked := func() sql.NullInt64 {
+		t.Helper()
+		var v sql.NullInt64
+		if err := e.db.QueryRow(`SELECT igdb_checked_at FROM store_products WHERE store_product_id = '1000'`).Scan(&v); err != nil {
+			t.Fatal(err)
+		}
+		return v
+	}
+	markChecked := func() {
+		t.Helper()
+		if _, err := e.db.Exec(`UPDATE store_products SET igdb_checked_at = 1 WHERE store_product_id = '1000'`); err != nil {
+			t.Fatal(err)
+		}
+	}
+	resync := func(ids map[string]string) {
+		t.Helper()
+		its[0].ExternalIDs = ids
+		e.conn.set(stores.LibraryResult{Items: its}, nil)
+		e.clock.Add(time.Hour)
+		e.sync(t)
+	}
+
+	markChecked()
+	resync(map[string]string{"gog": "1000"}) // ids arrive
+	if v := checked(); v.Valid {
+		t.Fatalf("igdb_checked_at = %v after ids arrived, want NULL", v)
+	}
+
+	markChecked()
+	resync(map[string]string{"gog": "1000"}) // same ids
+	if v := checked(); !v.Valid {
+		t.Fatal("unchanged ids must keep the product checked")
+	}
+
+	resync(nil) // a fetch without ids keeps the stored ones and the check
+	if v := checked(); !v.Valid {
+		t.Fatal("a fetch without ids must keep the product checked")
+	}
+
+	resync(map[string]string{"gog": "2000"}) // ids change
+	if v := checked(); v.Valid {
+		t.Fatalf("igdb_checked_at = %v after ids changed, want NULL", v)
+	}
+}

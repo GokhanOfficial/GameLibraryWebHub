@@ -246,6 +246,11 @@ ON CONFLICT (store, store_product_id) DO UPDATE SET
     store_url  = COALESCE(excluded.store_url, store_products.store_url),
     raw        = COALESCE(excluded.raw, store_products.raw),
     external_ids = COALESCE(excluded.external_ids, store_products.external_ids),
+    -- New or changed external ids queue the product for another IGDB lookup.
+    -- SET expressions see the row as it was before this update.
+    igdb_checked_at = CASE
+        WHEN excluded.external_ids IS NOT NULL AND excluded.external_ids IS NOT store_products.external_ids THEN NULL
+        ELSE store_products.igdb_checked_at END,
     updated_at = excluded.updated_at
 RETURNING id
 `
