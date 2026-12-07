@@ -15,10 +15,19 @@ export type User = {
   theme: Theme
   avatarHue: number
   defaultGroupId: number | null
+  hasPassword: boolean
 }
 
 export type MeResponse = { user: User; csrfToken: string }
-export type SetupStatus = { needsSetup: boolean; setupTokenRequired: boolean }
+export type OidcStatus = { enabled: boolean; providerName: string; disableLocalLogin: boolean }
+export type SetupStatus = { needsSetup: boolean; setupTokenRequired: boolean; oidc?: OidcStatus }
+export type OidcPendingSetup = {
+  username: string
+  displayName: string
+  providerName: string
+  setupTokenRequired: boolean
+}
+export type OidcCompleteSetupBody = { setupToken: string; username?: string; displayName?: string }
 
 export type Member = {
   userId: number

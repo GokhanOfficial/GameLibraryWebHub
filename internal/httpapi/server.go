@@ -15,6 +15,7 @@ import (
 	"github.com/GokhanOfficial/GeekGameLibrary/internal/auth"
 	"github.com/GokhanOfficial/GeekGameLibrary/internal/groups"
 	"github.com/GokhanOfficial/GeekGameLibrary/internal/invites"
+	"github.com/GokhanOfficial/GeekGameLibrary/internal/oidc"
 	"github.com/GokhanOfficial/GeekGameLibrary/internal/settings"
 	"github.com/GokhanOfficial/GeekGameLibrary/internal/users"
 )
@@ -29,6 +30,7 @@ type Deps struct {
 	Auth     *auth.Service
 	Sessions *auth.Sessions
 	ClientIP *auth.ClientIP
+	OIDC     *oidc.Service // optional; nil when OIDC is disabled
 
 	Groups   *groups.Service
 	Invites  *invites.Service
@@ -48,7 +50,7 @@ func NewHandler(d Deps) http.Handler {
 	// API routes get session loading, CSRF and origin checks, and no-store.
 	api := http.NewServeMux()
 	api.HandleFunc("/api/v1/", apiNotFound)
-	authH := &authAPI{svc: d.Auth, sessions: d.Sessions, clientIP: d.ClientIP, secure: hsts, log: d.Log}
+	authH := &authAPI{svc: d.Auth, sessions: d.Sessions, clientIP: d.ClientIP, oidc: d.OIDC, secure: hsts, log: d.Log}
 	authH.register(api)
 	(&groupsAPI{groups: d.Groups, invites: d.Invites, log: d.Log}).register(api)
 	(&invitesAPI{svc: d.Invites, auth: authH, log: d.Log}).register(api)

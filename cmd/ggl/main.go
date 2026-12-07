@@ -25,6 +25,7 @@ import (
 	"github.com/GokhanOfficial/GeekGameLibrary/internal/groups"
 	"github.com/GokhanOfficial/GeekGameLibrary/internal/httpapi"
 	"github.com/GokhanOfficial/GeekGameLibrary/internal/invites"
+	"github.com/GokhanOfficial/GeekGameLibrary/internal/oidc"
 	"github.com/GokhanOfficial/GeekGameLibrary/internal/settings"
 	"github.com/GokhanOfficial/GeekGameLibrary/internal/users"
 	"github.com/GokhanOfficial/GeekGameLibrary/web"
@@ -165,6 +166,27 @@ func runServer(ctx context.Context, cfg config.Config, getenv func(string) strin
 		return err
 	}
 
+	var oidcSvc *oidc.Service
+	if cfg.OIDC.Enabled {
+		sealer, err := crypto.NewSealer(keys.TokenEncryption)
+		if err != nil {
+			return fmt.Errorf("oidc sealer: %w", err)
+		}
+		oidcSvc = oidc.New(oidc.Deps{
+			Config:  cfg.OIDC,
+			BaseURL: cfg.BaseURL,
+			DB:      conn,
+			Sealer:  sealer,
+			Log:     log,
+		})
+		log.Info("oidc enabled",
+			"provider", cfg.OIDC.ProviderName,
+			"issuer", cfg.OIDC.Issuer,
+			"auto_register", cfg.OIDC.AutoRegister,
+			"disable_local_login", cfg.OIDC.DisableLocalLogin,
+		)
+	}
+
 	handler := httpapi.NewHandler(httpapi.Deps{
 		DB:       conn,
 		Log:      log,
@@ -173,6 +195,7 @@ func runServer(ctx context.Context, cfg config.Config, getenv func(string) strin
 		Auth:     authSvc,
 		Sessions: auth.NewSessions(conn, keys.CSRF, sessionOpts),
 		ClientIP: auth.NewClientIP(cfg.TrustedProxies, cfg.TrustCFConnectingIP),
+		OIDC:     oidcSvc,
 		Groups:   groups.New(conn, nil),
 		Invites:  invites.New(invites.Deps{DB: conn, Auth: authSvc, Limiter: inviteLimiter, BaseURL: cfg.BaseURL}),
 		Users:    users.New(conn, nil).WithAccountUnlinker(store.deps.Accounts),

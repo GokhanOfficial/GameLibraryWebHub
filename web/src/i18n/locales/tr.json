@@ -360,7 +360,8 @@
     "username": "Kullanıcı adı",
     "displayName": "Görünen ad",
     "displayNameHint": "Arkadaşların bunu görür. Boş bırakırsan kullanıcı adın kullanılır.",
-    "password": "Parola"
+    "password": "Parola",
+    "or": "veya"
   },
   "setup": {
     "title": "Hoş geldin",
@@ -368,13 +369,20 @@
     "submit": "Hesap oluştur",
     "creating": "Oluşturuluyor…",
     "token": "Kurulum anahtarı",
-    "tokenHint": "Sunucu yöneticisi bu sunucuda GGL_SETUP_TOKEN ayarlamış; değeri oradan kopyala."
+    "tokenHint": "Sunucu yöneticisi bu sunucuda GGL_SETUP_TOKEN ayarlamış; değeri oradan kopyala.",
+    "oidcSubmit": "{{provider}} ile devam et",
+    "oidcTokenHint": "Giriş yaptıktan sonra kurulum anahtarı istenecek.",
+    "oidcTitle": "Yönetici erişimini al",
+    "oidcLead": "Bu kimlikle ilk yönetici hesabını oluşturmak için kurulum anahtarını gir.",
+    "oidcConfirm": "Anahtarı doğrula ve giriş yap",
+    "oidcRetry": "Girişi yeniden başlat"
   },
   "login": {
     "title": "Giriş yap",
     "lead": "Senin ve arkadaşlarının kütüphaneleri tek bir yerde.",
     "submit": "Giriş yap",
-    "submitting": "Giriş yapılıyor…"
+    "submitting": "Giriş yapılıyor…",
+    "oidcSubmit": "{{provider}} ile giriş yap"
   },
   "invite": {
     "checking": "Davet kontrol ediliyor…",
@@ -397,6 +405,14 @@
   },
   "errors": {
     "invalid_credentials": "Kullanıcı adı ya da parola yanlış.",
+    "local_login_disabled": "Bu sunucuda yerel giriş kapalı. Tek oturum açma (SSO) kullan.",
+    "password_not_set": "Bu hesap SSO ile giriş yapıyor, yerel parolası yok.",
+    "oidc_provider_error": "Kimlik sağlayıcıda giriş iptal edildi veya reddedildi.",
+    "oidc_provider_unavailable": "Kimlik sağlayıcıya ulaşılamadı. Birazdan tekrar dene.",
+    "oidc_callback_failed": "Tek oturum açma başarısız oldu. Lütfen tekrar giriş yap.",
+    "oidc_account_disabled": "Hesabın devre dışı bırakılmış.",
+    "oidc_registration_disabled": "Bu sunucuda SSO ile yeni hesap açma kapalı.",
+    "oidc_setup_expired": "Giriş oturumunun süresi doldu. Yeniden başla.",
     "unauthenticated": "Devam etmek için lütfen giriş yap.",
     "rate_limited": "Çok fazla deneme yaptın. Birkaç dakika sonra tekrar dene.",
     "already_set_up": "Bu sunucu zaten kurulu. Mevcut hesabınla giriş yapabilirsin.",

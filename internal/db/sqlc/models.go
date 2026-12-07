@@ -62,6 +62,14 @@ type Invite struct {
 	CreatedAt int64
 }
 
+type OidcFlow struct {
+	TokenHash  []byte
+	Kind       string
+	Ciphertext []byte
+	ExpiresAt  int64
+	CreatedAt  int64
+}
+
 type Ownership struct {
 	AccountID       int64
 	ProductID       int64
@@ -158,4 +166,12 @@ type User struct {
 	PasswordChangedAt int64
 	CreatedAt         int64
 	DisabledAt        sql.NullInt64
+}
+
+type UserOidcIdentity struct {
+	UserID    int64
+	Issuer    string
+	Subject   string
+	Email     string
+	CreatedAt int64
 }

@@ -96,3 +96,6 @@ Deviation (owner decision): the prototype's large library header card (group nam
 
 **D25. Testing.**
 Core rules (permissions, group visibility, matching, sync safety) are test-driven. Store connectors are tested against recorded, anonymized responses; CI never uses real tokens. Live end-to-end testing with real store accounts happens on a private test deployment.
+
+**D27. Optional OpenID Connect (OIDC) authentication.**
+Extends D9. Instances may enable OIDC via `GGL_OIDC_ISSUER`, `GGL_OIDC_CLIENT_ID` and `GGL_OIDC_CLIENT_SECRET` (requires `GGL_BASE_URL`); when unset, authentication remains local username and password only. The flow uses OIDC discovery, Authorization Code with PKCE (`S256`), single-use encrypted state/nonce rows bound to an HttpOnly cookie, and JWKS signature verification. Verified identities are linked by `(issuer, subject)` in `user_oidc_identities` and issue normal server-side sessions (no JWTs to the browser). With `GGL_OIDC_AUTO_REGISTER=true` (the default when OIDC is enabled), authenticated OIDC members get an account automatically on first sign-in. When no users exist yet and `GGL_SETUP_TOKEN` is set, the first OIDC user is prompted for the setup token before receiving the `admin` role. `GGL_OIDC_DISABLE_LOCAL_LOGIN=true` optionally disables local password login and setup.

@@ -26,7 +26,7 @@ export function SettingsPage() {
     <Page title={t('settings.title')} lead={t('settings.lead')}>
       <ProfileSection user={user} />
       <PreferencesSection user={user} />
-      <PasswordSection />
+      {user.hasPassword !== false && <PasswordSection />}
       <SessionsSection />
     </Page>
   )

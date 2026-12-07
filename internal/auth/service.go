@@ -257,7 +257,7 @@ func (s *Service) Login(ctx context.Context, ip, username, password string) (sql
 			return sqlc.User{}, fmt.Errorf("auth: get user: %w", err)
 		}
 	}
-	if !found {
+	if !found || u.PasswordHash == "" {
 		if err := s.hasher.VerifyDummy(ctx, password); err != nil {
 			return sqlc.User{}, err
 		}
@@ -305,6 +305,9 @@ func (s *Service) ChangePassword(ctx context.Context, p Principal, current, next
 	u, err := s.User(ctx, p.UserID)
 	if err != nil {
 		return err
+	}
+	if u.PasswordHash == "" {
+		return ErrPasswordNotSet
 	}
 	match := false
 	if len(current) <= PasswordMaxBytes {

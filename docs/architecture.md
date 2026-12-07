@@ -60,6 +60,8 @@ All ids are integers unless noted. Timestamps are UTC Unix seconds.
 | `store_products` | A product in one store's catalog | unique (`store`, `store_product_id`), `title`, `game_id`, `match_source` (`igdb`/`title`/`new`/`manual`), `match_locked`, store artwork URLs, `launch_ref`, `store_url`, `raw` (JSON), `external_ids` (JSON, connector ids for IGDB), `igdb_id` (what IGDB resolved them to), `igdb_checked_at` |
 | `ownerships` | Account owns product | PK (`account_id`, `product_id`), `playtime_minutes`, `last_played_at`, `first_seen_at`, `missing_since` |
 | `hidden_games` | User hides a game from group views | PK (`user_id`, `game_id`) |
+| `user_oidc_identities` | Linked OIDC identities | PK (`issuer`, `subject`), `user_id`, `email`, `created_at` |
+| `oidc_flows` | Short-lived encrypted OIDC auth and first-run setup state | PK `token_hash`, `kind` (`auth`/`setup`), `ciphertext`, `expires_at` |
 | `settings` | Admin-panel runtime settings | `key`, `value` (JSON) |
 | `games_fts` | FTS5 index over `games.title` | maintained by triggers |
 
@@ -147,7 +149,8 @@ Order of precedence: environment > config file > admin-panel setting > default. 
 | Data dir | `GGL_DATA_DIR` | Default `/data`. |
 | Trusted proxies | `GGL_TRUSTED_PROXIES` | Comma-separated IPs/CIDRs of reverse proxies whose `X-Forwarded-For` is trusted for the client IP. Default: none (a startup warning is logged when `GGL_BASE_URL` is https). List only proxies that overwrite this header. |
 | Trust CF-Connecting-IP | `GGL_TRUST_CF_CONNECTING_IP`, file key `trust_cf_connecting_ip` | Default `false`. When `true`, trusted proxies' `CF-Connecting-IP` header identifies the client. Enable it only behind Cloudflare (or a proxy that overwrites the header); any other proxy passes a client-supplied value through, which lets an attacker pick their rate-limit identity. Has no effect without `GGL_TRUSTED_PROXIES`. |
-| Setup token | `GGL_SETUP_TOKEN` | Optional secret, environment only. When set, `POST /setup` must carry it as `setupToken` (`GET /setup/status` reports `setupTokenRequired`). Recommended for instances exposed before the admin account exists. |
+| Setup token | `GGL_SETUP_TOKEN` | Optional secret, environment only. When set, `POST /setup` (and first-run OIDC admin claim `POST /auth/oidc/complete-setup`) must carry it as `setupToken` (`GET /setup/status` reports `setupTokenRequired`). Recommended for instances exposed before the admin account exists. |
+| OIDC SSO | `GGL_OIDC_ISSUER`, `GGL_OIDC_CLIENT_ID`, `GGL_OIDC_CLIENT_SECRET`, `GGL_OIDC_PROVIDER_NAME`, `GGL_OIDC_SCOPES`, `GGL_OIDC_AUTO_REGISTER`, `GGL_OIDC_DISABLE_LOCAL_LOGIN` | Optional. All three of issuer, client ID and client secret (env only) plus `GGL_BASE_URL` enable OIDC (`<GGL_BASE_URL>/api/v1/auth/oidc/callback`). Off by default. |
 | Steam Web API key | `GGL_STEAM_API_KEY` | Instance-wide key. |
 | IGDB credentials | `GGL_IGDB_CLIENT_ID`, `GGL_IGDB_CLIENT_SECRET` | Twitch application (environment only). Optional: without both, products are matched by title only. With them, a background job matches every product through IGDB and fills metadata. |
 | Sync interval | `GGL_SYNC_INTERVAL`, file key `sync_interval` | Default `12h`, between 15m and 720h. The admin-panel setting `sync.interval` (same range) applies only when neither the environment nor the file sets it; `internal/settings` is the single runtime source and the sync engine reads the value at every scheduling decision. |

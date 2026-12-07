@@ -13,6 +13,8 @@ import type {
   LibrarySummary,
   LoginBody,
   MeResponse,
+  OidcCompleteSetupBody,
+  OidcPendingSetup,
   RecentPlay,
   SetupBody,
   SetupStatus,
@@ -25,6 +27,7 @@ import type {
 export const keys = {
   me: ['me'] as const,
   setup: ['setup-status'] as const,
+  oidcPending: ['oidc-pending'] as const,
   libraries: ['libraries'] as const,
   library: (scope: string) => ['library', scope] as const,
   recent: (scope: string) => ['recent', scope] as const,
@@ -65,6 +68,12 @@ export const setupStatusQuery = queryOptions({
   queryKey: keys.setup,
   queryFn: () => get<SetupStatus>('/setup/status'),
   staleTime: 60_000,
+})
+
+export const oidcPendingQuery = queryOptions({
+  queryKey: keys.oidcPending,
+  queryFn: () => get<OidcPendingSetup>('/auth/oidc/pending'),
+  retry: false,
 })
 
 export const librariesQuery = queryOptions({
@@ -146,7 +155,27 @@ export function useSetup() {
     mutationFn: (body: SetupBody) => post<MeResponse>('/setup', body, true),
     onSuccess: async (session) => {
       setCsrfToken(session.csrfToken)
-      qc.setQueryData<SetupStatus>(keys.setup, { needsSetup: false, setupTokenRequired: false })
+      qc.setQueryData<SetupStatus>(keys.setup, (prev) => ({
+        needsSetup: false,
+        setupTokenRequired: false,
+        oidc: prev?.oidc,
+      }))
+      await refreshMe(qc)
+    },
+  })
+}
+
+export function useCompleteOidcSetup() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (body: OidcCompleteSetupBody) => post<MeResponse>('/auth/oidc/complete-setup', body, true),
+    onSuccess: async (session) => {
+      setCsrfToken(session.csrfToken)
+      qc.setQueryData<SetupStatus>(keys.setup, (prev) => ({
+        needsSetup: false,
+        setupTokenRequired: false,
+        oidc: prev?.oidc,
+      }))
       await refreshMe(qc)
     },
   })

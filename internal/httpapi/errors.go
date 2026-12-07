@@ -34,6 +34,8 @@ func failRequest(log *slog.Logger, w http.ResponseWriter, r *http.Request, err e
 		WriteError(w, http.StatusServiceUnavailable, "server_busy", "The server is busy. Try again in a moment.")
 	case errors.Is(err, auth.ErrInvalidCredentials):
 		WriteError(w, http.StatusUnauthorized, "invalid_credentials", "Wrong username or password.")
+	case errors.Is(err, auth.ErrPasswordNotSet):
+		WriteError(w, http.StatusBadRequest, "password_not_set", "This account signs in with SSO and has no local password.")
 	case errors.Is(err, auth.ErrSetupTokenInvalid):
 		WriteError(w, http.StatusForbidden, "setup_token_invalid", "The setup token is missing or wrong.")
 	case errors.Is(err, auth.ErrAlreadySetUp):

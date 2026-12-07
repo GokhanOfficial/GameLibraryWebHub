@@ -54,14 +54,18 @@ func (j *Janitor) RunOnce(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("auth: delete expired pending auth: %w", err)
 	}
+	oidcFlows, err := j.q.DeleteExpiredOIDCFlows(ctx, now)
+	if err != nil {
+		return fmt.Errorf("auth: delete expired oidc flows: %w", err)
+	}
 	if j.limiter != nil {
 		j.limiter.Sweep()
 	}
 	for _, l := range j.extra {
 		l.Sweep()
 	}
-	if sessions > 0 || pending > 0 {
-		j.log.InfoContext(ctx, "purged expired auth rows", "sessions", sessions, "pending_auth", pending)
+	if sessions > 0 || pending > 0 || oidcFlows > 0 {
+		j.log.InfoContext(ctx, "purged expired auth rows", "sessions", sessions, "pending_auth", pending, "oidc_flows", oidcFlows)
 	}
 	return nil
 }

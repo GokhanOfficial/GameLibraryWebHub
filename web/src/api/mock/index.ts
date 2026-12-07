@@ -103,6 +103,7 @@ export function installMockApi(): void {
     theme: 'system',
     avatarHue: 70,
     defaultGroupId: groups[0]?.id ?? null,
+    hasPassword: true,
   }
 
   let needsSetup = flag === 'setup' || flag === 'setuptoken'

@@ -360,7 +360,8 @@
     "username": "Username",
     "displayName": "Display name",
     "displayNameHint": "Shown to your friends. Defaults to your username.",
-    "password": "Password"
+    "password": "Password",
+    "or": "or"
   },
   "setup": {
     "title": "Welcome",
@@ -368,13 +369,20 @@
     "submit": "Create account",
     "creating": "Creating…",
     "token": "Setup token",
-    "tokenHint": "The operator set GGL_SETUP_TOKEN on this server; copy it from there."
+    "tokenHint": "The operator set GGL_SETUP_TOKEN on this server; copy it from there.",
+    "oidcSubmit": "Continue with {{provider}}",
+    "oidcTokenHint": "You will be asked for the setup token after signing in.",
+    "oidcTitle": "Claim admin access",
+    "oidcLead": "Enter the setup token to create the first admin account with this identity.",
+    "oidcConfirm": "Verify token and sign in",
+    "oidcRetry": "Start sign-in again"
   },
   "login": {
     "title": "Sign in",
     "lead": "Your libraries and your friends' libraries, in one place.",
     "submit": "Sign in",
-    "submitting": "Signing in…"
+    "submitting": "Signing in…",
+    "oidcSubmit": "Sign in with {{provider}}"
   },
   "invite": {
     "checking": "Checking invite…",
@@ -397,6 +405,14 @@
   },
   "errors": {
     "invalid_credentials": "Incorrect username or password.",
+    "local_login_disabled": "Local sign-in is disabled on this instance. Use SSO instead.",
+    "password_not_set": "This account signs in with SSO and has no local password.",
+    "oidc_provider_error": "Sign-in was cancelled or rejected by the identity provider.",
+    "oidc_provider_unavailable": "The identity provider could not be reached. Try again in a moment.",
+    "oidc_callback_failed": "Single sign-on failed. Please try signing in again.",
+    "oidc_account_disabled": "Your account has been disabled.",
+    "oidc_registration_disabled": "New accounts via SSO are disabled on this instance.",
+    "oidc_setup_expired": "Your sign-in session expired. Start again.",
     "unauthenticated": "Please sign in to continue.",
     "rate_limited": "Too many attempts. Try again in a few minutes.",
     "already_set_up": "This instance is already set up. Sign in instead.",

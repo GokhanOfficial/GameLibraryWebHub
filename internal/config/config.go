@@ -51,6 +51,15 @@ const (
 	EnvIGDBClientSecret = "GGL_IGDB_CLIENT_SECRET" //nolint:gosec // G101: variable name, not a credential
 	// EnvSyncInterval is how often each store account syncs, e.g. "12h".
 	EnvSyncInterval = "GGL_SYNC_INTERVAL"
+	// OIDC configuration. Setting any of Issuer, ClientID or ClientSecret
+	// enables OIDC; all three plus GGL_BASE_URL are then required.
+	EnvOIDCIssuer            = "GGL_OIDC_ISSUER"
+	EnvOIDCClientID          = "GGL_OIDC_CLIENT_ID"
+	EnvOIDCClientSecret      = "GGL_OIDC_CLIENT_SECRET" //nolint:gosec // G101: variable name, not a credential
+	EnvOIDCProviderName      = "GGL_OIDC_PROVIDER_NAME"
+	EnvOIDCScopes            = "GGL_OIDC_SCOPES"
+	EnvOIDCAutoRegister      = "GGL_OIDC_AUTO_REGISTER"
+	EnvOIDCDisableLocalLogin = "GGL_OIDC_DISABLE_LOCAL_LOGIN"
 )
 
 // Setting identifiers, shared by the YAML file keys and Source lookups.
@@ -66,6 +75,13 @@ const (
 	SettingTrustCFConnectingIP = "trust_cf_connecting_ip"
 	// SettingSyncInterval is the per-account sync period.
 	SettingSyncInterval = "sync_interval"
+	// OIDC settings. ClientSecret is environment-only and has no file key.
+	SettingOIDCIssuer            = "oidc_issuer"
+	SettingOIDCClientID          = "oidc_client_id"
+	SettingOIDCProviderName      = "oidc_provider_name"
+	SettingOIDCScopes            = "oidc_scopes"
+	SettingOIDCAutoRegister      = "oidc_auto_register"
+	SettingOIDCDisableLocalLogin = "oidc_disable_local_login"
 )
 
 // Sync interval bounds. The default matches decision D14. internal/settings
@@ -89,6 +105,18 @@ const (
 	SourceFile    Source = "file"
 	SourceEnv     Source = "env"
 )
+
+// OIDCConfig configures optional OpenID Connect authentication.
+type OIDCConfig struct {
+	Enabled           bool
+	Issuer            string
+	ClientID          string
+	ClientSecret      string // secret; never printed or logged
+	ProviderName      string
+	Scopes            []string
+	AutoRegister      bool
+	DisableLocalLogin bool
+}
 
 // Config is the validated process configuration.
 type Config struct {
@@ -123,10 +151,15 @@ type Config struct {
 	IGDBClientSecret string
 	// SyncInterval is the period between automatic syncs of one account.
 	SyncInterval time.Duration
+	// OIDC holds optional OpenID Connect settings.
+	OIDC OIDCConfig
 
-	trustedProxiesRaw string
-	trustCFRaw        string
-	syncIntervalRaw   string
+	trustedProxiesRaw   string
+	trustCFRaw          string
+	syncIntervalRaw     string
+	oidcScopesRaw       string
+	oidcAutoRegisterRaw string
+	oidcDisableLocalRaw string
 
 	sources map[string]Source
 }
@@ -169,6 +202,12 @@ type fileConfig struct {
 	// TrustCFConnectingIP is a YAML bool or string; parsed like the environment.
 	TrustCFConnectingIP *string `yaml:"trust_cf_connecting_ip"`
 	SyncInterval        *string `yaml:"sync_interval"`
+	OIDCIssuer          *string `yaml:"oidc_issuer"`
+	OIDCClientID        *string `yaml:"oidc_client_id"`
+	OIDCProviderName    *string `yaml:"oidc_provider_name"`
+	OIDCScopes          *string `yaml:"oidc_scopes"`
+	OIDCAutoRegister    *string `yaml:"oidc_auto_register"`
+	OIDCDisableLocal    *string `yaml:"oidc_disable_local_login"`
 }
 
 // Load builds the configuration. getenv is os.Getenv in production. An empty
@@ -201,6 +240,13 @@ func Load(getenv func(string) string, opts Options) (Config, error) {
 	apply(EnvTrustedProxies, SettingTrustedProxies, &cfg.trustedProxiesRaw)
 	apply(EnvSyncInterval, SettingSyncInterval, &cfg.syncIntervalRaw)
 	apply(EnvTrustCFConnectingIP, SettingTrustCFConnectingIP, &cfg.trustCFRaw)
+	apply(EnvOIDCIssuer, SettingOIDCIssuer, &cfg.OIDC.Issuer)
+	apply(EnvOIDCClientID, SettingOIDCClientID, &cfg.OIDC.ClientID)
+	apply(EnvOIDCProviderName, SettingOIDCProviderName, &cfg.OIDC.ProviderName)
+	apply(EnvOIDCScopes, SettingOIDCScopes, &cfg.oidcScopesRaw)
+	apply(EnvOIDCAutoRegister, SettingOIDCAutoRegister, &cfg.oidcAutoRegisterRaw)
+	apply(EnvOIDCDisableLocalLogin, SettingOIDCDisableLocalLogin, &cfg.oidcDisableLocalRaw)
+	cfg.OIDC.ClientSecret = strings.TrimSpace(getenv(EnvOIDCClientSecret))
 	cfg.SetupToken = strings.TrimSpace(getenv(EnvSetupToken))
 	cfg.SteamAPIKey = strings.TrimSpace(getenv(EnvSteamAPIKey))
 	cfg.IGDBClientID = strings.TrimSpace(getenv(EnvIGDBClientID))
@@ -218,6 +264,9 @@ func Load(getenv func(string) string, opts Options) (Config, error) {
 		return Config{}, err
 	}
 	if cfg.SyncInterval, err = parseSyncInterval(cfg.syncIntervalRaw); err != nil {
+		return Config{}, err
+	}
+	if err := cfg.parseOIDC(); err != nil {
 		return Config{}, err
 	}
 
@@ -257,6 +306,12 @@ func (c *Config) applyFile(path string) error {
 	set(SettingTrustedProxies, fc.TrustedProxies, &c.trustedProxiesRaw)
 	set(SettingSyncInterval, fc.SyncInterval, &c.syncIntervalRaw)
 	set(SettingTrustCFConnectingIP, fc.TrustCFConnectingIP, &c.trustCFRaw)
+	set(SettingOIDCIssuer, fc.OIDCIssuer, &c.OIDC.Issuer)
+	set(SettingOIDCClientID, fc.OIDCClientID, &c.OIDC.ClientID)
+	set(SettingOIDCProviderName, fc.OIDCProviderName, &c.OIDC.ProviderName)
+	set(SettingOIDCScopes, fc.OIDCScopes, &c.oidcScopesRaw)
+	set(SettingOIDCAutoRegister, fc.OIDCAutoRegister, &c.oidcAutoRegisterRaw)
+	set(SettingOIDCDisableLocalLogin, fc.OIDCDisableLocal, &c.oidcDisableLocalRaw)
 	return nil
 }
 
@@ -358,8 +413,70 @@ func parseMasterKey(raw string) ([]byte, error) {
 	return key, nil
 }
 
-// String redacts the master key so a Config is safe to print.
+// parseOIDC validates and normalizes OIDC settings.
+func (c *Config) parseOIDC() error {
+	autoReg := true
+	if strings.TrimSpace(c.oidcAutoRegisterRaw) != "" {
+		b, err := parseBool(EnvOIDCAutoRegister, c.oidcAutoRegisterRaw)
+		if err != nil {
+			return err
+		}
+		autoReg = b
+	}
+	disableLocal, err := parseBool(EnvOIDCDisableLocalLogin, c.oidcDisableLocalRaw)
+	if err != nil {
+		return err
+	}
+	c.OIDC.AutoRegister = autoReg
+	c.OIDC.DisableLocalLogin = disableLocal
+
+	anySet := c.OIDC.Issuer != "" || c.OIDC.ClientID != "" || c.OIDC.ClientSecret != ""
+	if !anySet {
+		if c.OIDC.DisableLocalLogin {
+			return fmt.Errorf("%s cannot be true when OIDC is not configured", EnvOIDCDisableLocalLogin)
+		}
+		return nil
+	}
+	if c.OIDC.Issuer == "" || c.OIDC.ClientID == "" || c.OIDC.ClientSecret == "" {
+		return fmt.Errorf("OIDC requires %s, %s and %s to all be set", EnvOIDCIssuer, EnvOIDCClientID, EnvOIDCClientSecret)
+	}
+	u, err := url.Parse(c.OIDC.Issuer)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+		return fmt.Errorf("%s must be an absolute http(s) URL", EnvOIDCIssuer)
+	}
+	if c.BaseURL == "" {
+		return fmt.Errorf("%s is required when OIDC is enabled", EnvBaseURL)
+	}
+	c.OIDC.Enabled = true
+	if c.OIDC.ProviderName == "" {
+		c.OIDC.ProviderName = "SSO"
+	}
+	c.OIDC.Scopes = parseOIDCScopes(c.oidcScopesRaw)
+	return nil
+}
+
+func parseOIDCScopes(raw string) []string {
+	raw = strings.ReplaceAll(raw, ",", " ")
+	fields := strings.Fields(raw)
+	if len(fields) == 0 {
+		return []string{"openid", "profile", "email"}
+	}
+	seen := make(map[string]struct{}, len(fields)+1)
+	out := make([]string, 0, len(fields)+1)
+	for _, f := range fields {
+		if _, ok := seen[f]; !ok {
+			seen[f] = struct{}{}
+			out = append(out, f)
+		}
+	}
+	if _, ok := seen["openid"]; !ok {
+		out = append([]string{"openid"}, out...)
+	}
+	return out
+}
+
+// String redacts secrets so a Config is safe to print.
 func (c Config) String() string {
-	return fmt.Sprintf("Config{DataDir:%q Listen:%q BaseURL:%q LogFormat:%q TrustedProxies:%v MasterKey:[redacted]}",
-		c.DataDir, c.Listen, c.BaseURL, c.LogFormat, c.TrustedProxies)
+	return fmt.Sprintf("Config{DataDir:%q Listen:%q BaseURL:%q LogFormat:%q TrustedProxies:%v OIDCEnabled:%t MasterKey:[redacted]}",
+		c.DataDir, c.Listen, c.BaseURL, c.LogFormat, c.TrustedProxies, c.OIDC.Enabled)
 }
