@@ -3,9 +3,6 @@
     "name": "GeekGameLibrary",
     "tagline": "Your game libraries, together."
   },
-  "home": {
-    "placeholder": "Early rewrite in progress. This page only proves the frontend wiring."
-  },
   "theme": {
     "label": "Theme",
     "light": "Light",
@@ -16,5 +13,173 @@
     "label": "Language",
     "en": "English",
     "tr": "Türkçe"
+  },
+  "time": {
+    "minutes": "{{count}} min",
+    "hours": "{{formatted}} h",
+    "justNow": "just now"
+  },
+  "store": {
+    "steam": { "name": "Steam", "short": "Steam" },
+    "epic": { "name": "Epic Games Store", "short": "Epic" },
+    "gog": { "name": "GOG", "short": "GOG" },
+    "amazon": { "name": "Amazon Games", "short": "Amazon" }
+  },
+  "rail": {
+    "libraries": "Libraries",
+    "mine": "Mine",
+    "mineInitial": "M",
+    "accounts": "Accounts",
+    "theme": "Theme",
+    "switchToLight": "Switch to the light theme",
+    "switchToDark": "Switch to the dark theme"
+  },
+  "user": {
+    "menu": "Profile: {{name}}",
+    "logout": "Sign out"
+  },
+  "library": {
+    "mine": "My library",
+    "loading": "Loading library",
+    "notFound": "This library does not exist or you no longer have access to it.",
+    "error": "The library could not be loaded.",
+    "goHome": "Go to my library",
+    "retry": "Try again"
+  },
+  "search": {
+    "label": "Search games",
+    "placeholder": "Search games"
+  },
+  "recent": {
+    "title": "Recently played",
+    "group": "Everyone in the group",
+    "mine": "Your accounts"
+  },
+  "filters": {
+    "label": "Filters",
+    "own": {
+      "all": "All",
+      "mine": "I own it",
+      "missing": "I don't own it",
+      "everyone": "Everyone owns it"
+    },
+    "ownerCount_one": "{{count}} game",
+    "ownerCount_other": "{{count}} games",
+    "you": "{{name}} (you)",
+    "hintBrowse": "browse,",
+    "hintOpen": "open",
+    "count": "<b>{{shown}}</b> / {{total}} games",
+    "sort": {
+      "label": "Sort",
+      "title": "A–Z",
+      "recent": "Recently played",
+      "playtime": "Playtime"
+    },
+    "view": {
+      "label": "View",
+      "grid": "Cover grid",
+      "list": "List"
+    }
+  },
+  "grid": {
+    "label": "Games",
+    "emptyTitle": "No games match these filters",
+    "emptyHint": "Remove a filter or change the search."
+  },
+  "card": {
+    "mine": "You own it",
+    "labelMine": "{{title}}, you own it"
+  },
+  "detail": {
+    "loading": "Loading",
+    "released": "Released in {{year}}",
+    "error": "Could not load this game's details.",
+    "play": "Play",
+    "openWith": "Open with {{store}}",
+    "startsWith": "Starts with {{store}}",
+    "notMine_one": "You don't own it. {{names}} owns it.",
+    "notMine_other": "You don't own it. {{names}} own it.",
+    "whoHas": "Who has it",
+    "you": "(you)",
+    "noPlaytime": "no playtime",
+    "storePage": "{{store}} page",
+    "hide": "Hide this game from my groups",
+    "hideHint": "People in your groups will not see that you own this game.",
+    "hideDisabled": "You can only hide games you own.",
+    "close": "Close"
+  },
+  "accounts": {
+    "title": "Store accounts",
+    "triggerIssue": "Store accounts, one needs attention",
+    "subtitle": "Synced automatically every 12 hours.",
+    "none": "No store accounts linked yet.",
+    "loading": "Loading accounts",
+    "sync": "Sync",
+    "syncing": "Syncing",
+    "syncingNow": "Syncing now",
+    "synced": "Synced {{when}}",
+    "needsReauth": "You need to reconnect",
+    "ok": "Working",
+    "connect": "Connect",
+    "fix": "Fix",
+    "soon": "Account linking is coming soon",
+    "code": {
+      "private_profile": "Profile is private",
+      "empty_fetch": "Last sync returned nothing"
+    },
+    "status": {
+      "warning": "Needs attention",
+      "error": "Last sync failed"
+    }
+  },
+  "auth": {
+    "username": "Username",
+    "displayName": "Display name",
+    "displayNameHint": "Shown to your friends. Defaults to your username.",
+    "password": "Password"
+  },
+  "setup": {
+    "title": "Welcome",
+    "lead": "Create the first account. It becomes the administrator of this instance.",
+    "submit": "Create account",
+    "creating": "Creating"
+  },
+  "login": {
+    "title": "Sign in",
+    "lead": "Your libraries and your friends' libraries, in one place.",
+    "submit": "Sign in",
+    "submitting": "Signing in"
+  },
+  "invite": {
+    "checking": "Checking invite",
+    "invalidTitle": "This invite does not work",
+    "invalidLead": "It may have expired or already been used. Ask for a new one.",
+    "toLogin": "Sign in",
+    "toLibrary": "Go to my library",
+    "joinTitle": "Join {{group}}",
+    "joinLead": "You are signed in. Accept the invite to see this group's pooled library.",
+    "join": "Join group",
+    "haveAccountTitle": "You already have an account",
+    "haveAccountLead": "This invite is for new accounts, so there is nothing to accept.",
+    "signupTitle": "Create your account",
+    "signupGroupTitle": "Join {{group}}",
+    "signupLead": "Create an account to get started.",
+    "signup": "Create account",
+    "signupJoin": "Create account and join",
+    "creating": "Creating",
+    "haveAccount": "Already have an account?"
+  },
+  "errors": {
+    "invalid_credentials": "Wrong username or password.",
+    "unauthenticated": "Please sign in.",
+    "rate_limited": "Too many attempts. Try again in a few minutes.",
+    "already_setup": "This instance is already set up.",
+    "unknown": "Something went wrong.",
+    "network": "Could not reach the server."
+  },
+  "notFound": {
+    "title": "Page not found",
+    "lead": "This page does not exist.",
+    "home": "Go home"
   }
 }

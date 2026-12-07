@@ -1,82 +1,157 @@
+@import "@fontsource/m-plus-rounded-1c/latin-400.css";
+@import "@fontsource/m-plus-rounded-1c/latin-500.css";
+@import "@fontsource/m-plus-rounded-1c/latin-700.css";
+@import "@fontsource/m-plus-rounded-1c/latin-800.css";
+@import "@fontsource/m-plus-rounded-1c/latin-ext-400.css";
+@import "@fontsource/m-plus-rounded-1c/latin-ext-500.css";
+@import "@fontsource/m-plus-rounded-1c/latin-ext-700.css";
+@import "@fontsource/m-plus-rounded-1c/latin-ext-800.css";
 @import "tailwindcss";
 @import "tw-animate-css";
+@import "./styles/shell.css" layer(components);
+@import "./styles/library.css" layer(components);
+@import "./styles/detail.css" layer(components);
+@import "./styles/auth.css" layer(components);
 
 @custom-variant dark (&:is(.dark *));
 
-@theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --color-card: var(--card);
-  --color-card-foreground: var(--card-foreground);
-  --color-popover: var(--popover);
-  --color-popover-foreground: var(--popover-foreground);
-  --color-primary: var(--primary);
-  --color-primary-foreground: var(--primary-foreground);
-  --color-secondary: var(--secondary);
-  --color-secondary-foreground: var(--secondary-foreground);
-  --color-muted: var(--muted);
-  --color-muted-foreground: var(--muted-foreground);
-  --color-accent: var(--accent);
-  --color-accent-foreground: var(--accent-foreground);
-  --color-destructive: var(--destructive);
-  --color-border: var(--border);
-  --color-input: var(--input);
-  --color-ring: var(--ring);
-  --radius-sm: calc(var(--radius) - 4px);
-  --radius-md: calc(var(--radius) - 2px);
-  --radius-lg: var(--radius);
-  --radius-xl: calc(var(--radius) + 4px);
-}
-
-/* Placeholder neutral palette; the real design lands in a later phase. */
+/*
+ * Vitrin design tokens (docs/design/vitrin-reference.html).
+ * Light is the default; `.dark` is applied on <html> by lib/theme.ts
+ * (user setting, falling back to the system preference).
+ */
 :root {
-  --radius: 0.625rem;
-  --background: oklch(1 0 0);
-  --foreground: oklch(0.145 0 0);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.145 0 0);
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.145 0 0);
-  --primary: oklch(0.205 0 0);
-  --primary-foreground: oklch(0.985 0 0);
-  --secondary: oklch(0.97 0 0);
-  --secondary-foreground: oklch(0.205 0 0);
-  --muted: oklch(0.97 0 0);
-  --muted-foreground: oklch(0.45 0 0);
-  --accent: oklch(0.97 0 0);
-  --accent-foreground: oklch(0.205 0 0);
-  --destructive: oklch(0.577 0.245 27.325);
-  --border: oklch(0.922 0 0);
-  --input: oklch(0.922 0 0);
-  --ring: oklch(0.708 0 0);
+  --bg: #e9ecf1;
+  --surface: #ffffff;
+  --surface-2: #f4f6f9;
+  --ink: #1b1f27;
+  --dim: #626a78; /* secondary text (the prototype's --muted) */
+  --line: #d9dee6;
+  --rail: #ffffff;
+  --cursor: #1b1f27;
+  --cursor-in: #ffffff;
+  --tint: #6b7a96;
+  --tint-mix: 16%;
+  --scrim: rgba(20, 24, 32, 0.5);
+  /* Member avatar colour: oklch(L C hue) with the member's avatarHue. */
+  --m-l: 0.68;
+  --m-c: 0.16;
+  --on-m: #ffffff;
+  --ok: #1f9f74;
+  --warn: #c66a00;
+  --danger: #c93a4b;
+  --btn: #1b1f27;
+  --on-btn: #ffffff;
+  --r-lg: 22px;
+  --r-md: 14px;
+  --r-sm: 10px;
+  --radius: 14px;
+  color-scheme: light;
 }
 
 .dark {
-  --background: oklch(0.145 0 0);
-  --foreground: oklch(0.985 0 0);
-  --card: oklch(0.205 0 0);
-  --card-foreground: oklch(0.985 0 0);
-  --popover: oklch(0.205 0 0);
-  --popover-foreground: oklch(0.985 0 0);
-  --primary: oklch(0.922 0 0);
-  --primary-foreground: oklch(0.205 0 0);
-  --secondary: oklch(0.269 0 0);
-  --secondary-foreground: oklch(0.985 0 0);
-  --muted: oklch(0.269 0 0);
-  --muted-foreground: oklch(0.72 0 0);
-  --accent: oklch(0.269 0 0);
-  --accent-foreground: oklch(0.985 0 0);
-  --destructive: oklch(0.704 0.191 22.216);
-  --border: oklch(1 0 0 / 10%);
-  --input: oklch(1 0 0 / 15%);
-  --ring: oklch(0.556 0 0);
+  --bg: #1d2025;
+  --surface: #282b32;
+  --surface-2: #23262c;
+  --ink: #eef0f4;
+  --dim: #9aa1ad;
+  --line: #363a44;
+  --rail: #17191d;
+  --cursor: #ffffff;
+  --cursor-in: #1d2025;
+  --tint-mix: 38%;
+  --scrim: rgba(6, 8, 12, 0.65);
+  --m-l: 0.78;
+  --m-c: 0.14;
+  --on-m: #17191d;
+  --ok: #3cc493;
+  --warn: #f3a447;
+  --danger: #f0707c;
+  --btn: #eef0f4;
+  --on-btn: #17191d;
+  color-scheme: dark;
+}
+
+@theme inline {
+  --font-sans: "M PLUS Rounded 1c", system-ui, sans-serif;
+
+  /* Vitrin names */
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-ink: var(--ink);
+  --color-dim: var(--dim);
+  --color-line: var(--line);
+  --color-rail: var(--rail);
+  --color-ok: var(--ok);
+  --color-warn: var(--warn);
+  --color-btn: var(--btn);
+  --color-on-btn: var(--on-btn);
+
+  /* shadcn/ui names, mapped onto Vitrin */
+  --color-background: var(--bg);
+  --color-foreground: var(--ink);
+  --color-card: var(--surface);
+  --color-card-foreground: var(--ink);
+  --color-popover: var(--surface);
+  --color-popover-foreground: var(--ink);
+  --color-primary: var(--btn);
+  --color-primary-foreground: var(--on-btn);
+  --color-secondary: var(--surface-2);
+  --color-secondary-foreground: var(--ink);
+  --color-muted: var(--surface-2);
+  --color-muted-foreground: var(--dim);
+  --color-accent: var(--surface-2);
+  --color-accent-foreground: var(--ink);
+  --color-destructive: var(--danger);
+  --color-border: var(--line);
+  --color-input: var(--line);
+  --color-ring: var(--cursor);
+
+  --radius-sm: var(--r-sm);
+  --radius-md: var(--r-md);
+  --radius-lg: var(--r-lg);
+  --radius-xl: calc(var(--r-lg) + 4px);
 }
 
 @layer base {
   * {
-    @apply border-border outline-ring/50;
+    @apply border-border;
+  }
+  html,
+  body {
+    margin: 0;
   }
   body {
-    @apply bg-background text-foreground antialiased;
+    background: var(--bg);
+    color: var(--ink);
+    font: 500 15px/1.55 "M PLUS Rounded 1c", system-ui, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  button:not(:disabled),
+  [role="button"]:not([aria-disabled="true"]),
+  select {
+    cursor: pointer;
+  }
+  a {
+    color: inherit;
+  }
+  :focus-visible {
+    outline: 3px solid var(--cursor);
+    outline-offset: 3px;
+    border-radius: 10px;
+  }
+  ::selection {
+    background: color-mix(in oklab, var(--ink) 22%, transparent);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition: none !important;
+    animation: none !important;
+    scroll-behavior: auto !important;
   }
 }

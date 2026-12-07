@@ -4,22 +4,42 @@ import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import './i18n'
 import './index.css'
+import { setUnauthorizedHandler } from '@/api/client'
+import { keys } from '@/api/queries'
 import { initTheme } from '@/lib/theme'
-import { router } from '@/router'
+import { createAppRouter } from '@/router'
 
-const queryClient = new QueryClient({
-  defaultOptions: { queries: { staleTime: 30_000, retry: 1 } },
-})
+async function boot() {
+  // Dev only: replaces fetch with an in-browser fake API. The branch is
+  // removed from production builds, where VITE_MOCK_API is never "1".
+  if (import.meta.env.VITE_MOCK_API === '1') {
+    const { installMockApi } = await import('@/api/mock')
+    installMockApi()
+  }
 
-initTheme()
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { staleTime: 30_000, retry: 1 } },
+  })
+  const router = createAppRouter(queryClient)
 
-const root = document.getElementById('root')
-if (!root) throw new Error('missing #root element')
+  // Any 401 outside the session probe means the session ended.
+  setUnauthorizedHandler(() => {
+    queryClient.setQueryData(keys.me, null)
+    if (!window.location.pathname.startsWith('/login')) void router.navigate({ to: '/login' })
+  })
 
-createRoot(root).render(
-  <StrictMode>
-    <QueryClientProvider client={queryClient}>
-      <RouterProvider router={router} />
-    </QueryClientProvider>
-  </StrictMode>,
-)
+  initTheme()
+
+  const root = document.getElementById('root')
+  if (!root) throw new Error('missing #root element')
+
+  createRoot(root).render(
+    <StrictMode>
+      <QueryClientProvider client={queryClient}>
+        <RouterProvider router={router} />
+      </QueryClientProvider>
+    </StrictMode>,
+  )
+}
+
+void boot()

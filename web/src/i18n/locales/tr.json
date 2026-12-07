@@ -3,9 +3,6 @@
     "name": "GeekGameLibrary",
     "tagline": "Oyun kütüphaneleriniz, bir arada."
   },
-  "home": {
-    "placeholder": "Yeniden yazım sürüyor. Bu sayfa yalnızca arayüz altyapısının çalıştığını gösterir."
-  },
   "theme": {
     "label": "Tema",
     "light": "Açık",
@@ -16,5 +13,173 @@
     "label": "Dil",
     "en": "English",
     "tr": "Türkçe"
+  },
+  "time": {
+    "minutes": "{{count}} dk",
+    "hours": "{{formatted}} sa",
+    "justNow": "az önce"
+  },
+  "store": {
+    "steam": { "name": "Steam", "short": "Steam" },
+    "epic": { "name": "Epic Games Store", "short": "Epic" },
+    "gog": { "name": "GOG", "short": "GOG" },
+    "amazon": { "name": "Amazon Games", "short": "Amazon" }
+  },
+  "rail": {
+    "libraries": "Kütüphaneler",
+    "mine": "Benim",
+    "mineInitial": "B",
+    "accounts": "Hesaplar",
+    "theme": "Tema",
+    "switchToLight": "Açık temaya geç",
+    "switchToDark": "Koyu temaya geç"
+  },
+  "user": {
+    "menu": "Profil: {{name}}",
+    "logout": "Çıkış yap"
+  },
+  "library": {
+    "mine": "Benim kütüphanem",
+    "loading": "Kütüphane yükleniyor",
+    "notFound": "Bu kütüphane yok ya da artık erişimin yok.",
+    "error": "Kütüphane yüklenemedi.",
+    "goHome": "Kütüphaneme git",
+    "retry": "Tekrar dene"
+  },
+  "search": {
+    "label": "Oyun ara",
+    "placeholder": "Oyun ara"
+  },
+  "recent": {
+    "title": "Son oynananlar",
+    "group": "Gruptan herkes",
+    "mine": "Senin hesapların"
+  },
+  "filters": {
+    "label": "Filtreler",
+    "own": {
+      "all": "Hepsi",
+      "mine": "Bende var",
+      "missing": "Bende yok",
+      "everyone": "Herkeste var"
+    },
+    "ownerCount_one": "{{count}} oyun",
+    "ownerCount_other": "{{count}} oyun",
+    "you": "{{name}} (sen)",
+    "hintBrowse": "gez,",
+    "hintOpen": "aç",
+    "count": "<b>{{shown}}</b> / {{total}} oyun",
+    "sort": {
+      "label": "Sırala",
+      "title": "A–Z",
+      "recent": "Son oynanan",
+      "playtime": "Oynama süresi"
+    },
+    "view": {
+      "label": "Görünüm",
+      "grid": "Kapak ızgarası",
+      "list": "Liste"
+    }
+  },
+  "grid": {
+    "label": "Oyunlar",
+    "emptyTitle": "Bu filtrelere uyan oyun yok",
+    "emptyHint": "Bir filtreyi kaldır ya da aramayı değiştir."
+  },
+  "card": {
+    "mine": "Sende var",
+    "labelMine": "{{title}}, sende var"
+  },
+  "detail": {
+    "loading": "Yükleniyor",
+    "released": "{{year}} yılında çıktı",
+    "error": "Bu oyunun ayrıntıları yüklenemedi.",
+    "play": "Oyna",
+    "openWith": "{{store}} ile aç",
+    "startsWith": "{{store}} ile başlar",
+    "notMine_one": "Sende yok. {{names}} sahip.",
+    "notMine_other": "Sende yok. {{names}} sahip.",
+    "whoHas": "Kimde var",
+    "you": "(sen)",
+    "noPlaytime": "süre yok",
+    "storePage": "{{store}} sayfası",
+    "hide": "Bu oyunu gruplarımdan gizle",
+    "hideHint": "Gruptakiler bu oyunun sende olduğunu görmez.",
+    "hideDisabled": "Yalnızca sende olan oyunları gizleyebilirsin.",
+    "close": "Kapat"
+  },
+  "accounts": {
+    "title": "Mağaza hesapları",
+    "triggerIssue": "Mağaza hesapları, birinin ilgi bekliyor",
+    "subtitle": "Her 12 saatte bir kendiliğinden senkronize edilir.",
+    "none": "Henüz bağlı mağaza hesabı yok.",
+    "loading": "Hesaplar yükleniyor",
+    "sync": "Senkronize et",
+    "syncing": "Senkronize ediliyor",
+    "syncingNow": "Şu an senkronize ediliyor",
+    "synced": "Senkronize: {{when}}",
+    "needsReauth": "Yeniden bağlanman gerekiyor",
+    "ok": "Çalışıyor",
+    "connect": "Bağla",
+    "fix": "Düzelt",
+    "soon": "Hesap bağlama yakında geliyor",
+    "code": {
+      "private_profile": "Profil gizli",
+      "empty_fetch": "Son senkronizasyon boş döndü"
+    },
+    "status": {
+      "warning": "İlgi bekliyor",
+      "error": "Son senkronizasyon başarısız"
+    }
+  },
+  "auth": {
+    "username": "Kullanıcı adı",
+    "displayName": "Görünen ad",
+    "displayNameHint": "Arkadaşların bunu görür. Boş bırakırsan kullanıcı adın kullanılır.",
+    "password": "Parola"
+  },
+  "setup": {
+    "title": "Hoş geldin",
+    "lead": "İlk hesabı oluştur. Bu hesap, bu kurulumun yöneticisi olur.",
+    "submit": "Hesap oluştur",
+    "creating": "Oluşturuluyor"
+  },
+  "login": {
+    "title": "Giriş yap",
+    "lead": "Senin ve arkadaşlarının kütüphaneleri, tek yerde.",
+    "submit": "Giriş yap",
+    "submitting": "Giriş yapılıyor"
+  },
+  "invite": {
+    "checking": "Davet kontrol ediliyor",
+    "invalidTitle": "Bu davet çalışmıyor",
+    "invalidLead": "Süresi dolmuş ya da zaten kullanılmış olabilir. Yenisini iste.",
+    "toLogin": "Giriş yap",
+    "toLibrary": "Kütüphaneme git",
+    "joinTitle": "{{group}} grubuna katıl",
+    "joinLead": "Giriş yaptın. Bu grubun ortak kütüphanesini görmek için daveti kabul et.",
+    "join": "Gruba katıl",
+    "haveAccountTitle": "Zaten bir hesabın var",
+    "haveAccountLead": "Bu davet yeni hesaplar içindir, kabul edecek bir şey yok.",
+    "signupTitle": "Hesabını oluştur",
+    "signupGroupTitle": "{{group}} grubuna katıl",
+    "signupLead": "Başlamak için bir hesap oluştur.",
+    "signup": "Hesap oluştur",
+    "signupJoin": "Hesap oluştur ve katıl",
+    "creating": "Oluşturuluyor",
+    "haveAccount": "Zaten hesabın var mı?"
+  },
+  "errors": {
+    "invalid_credentials": "Kullanıcı adı ya da parola yanlış.",
+    "unauthenticated": "Lütfen giriş yap.",
+    "rate_limited": "Çok fazla deneme. Birkaç dakika sonra tekrar dene.",
+    "already_setup": "Bu kurulum zaten tamamlanmış.",
+    "unknown": "Bir şeyler ters gitti.",
+    "network": "Sunucuya ulaşılamadı."
+  },
+  "notFound": {
+    "title": "Sayfa bulunamadı",
+    "lead": "Bu sayfa yok.",
+    "home": "Ana sayfaya git"
   }
 }

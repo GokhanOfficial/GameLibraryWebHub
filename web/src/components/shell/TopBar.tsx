@@ -1,0 +1,86 @@
+import { Link } from '@tanstack/react-router'
+import { Search } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
+import { useMe } from '@/api/queries'
+import { Mark } from '@/components/brand/Mark'
+import { Avatar } from '@/components/member/Avatar'
+import { UserMenu } from './UserMenu'
+
+type Props = { query: string; onQueryChange: (q: string) => void }
+
+/** Wordmark and search. `/` focuses the search from anywhere outside a text field. */
+export function TopBar({ query, onQueryChange }: Props) {
+  const { t } = useTranslation()
+  const user = useMe().data?.user
+  const inputRef = useRef<HTMLInputElement>(null)
+  const [value, setValue] = useState(query)
+
+  // Follow external changes (navigation, cleared filters).
+  const [seen, setSeen] = useState(query)
+  if (seen !== query) {
+    setSeen(query)
+    setValue(query)
+  }
+
+  // Debounce URL updates while typing.
+  useEffect(() => {
+    if (value === query) return
+    const timer = window.setTimeout(() => onQueryChange(value.trim()), 160)
+    return () => window.clearTimeout(timer)
+  }, [value, query, onQueryChange])
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== '/' || e.metaKey || e.ctrlKey || e.altKey) return
+      const el = document.activeElement
+      const typing =
+        el instanceof HTMLElement &&
+        (el.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName))
+      if (typing) return
+      e.preventDefault()
+      inputRef.current?.focus()
+      inputRef.current?.select()
+    }
+    document.addEventListener('keydown', onKey)
+    return () => document.removeEventListener('keydown', onKey)
+  }, [])
+
+  return (
+    <div className="bar">
+      <Link className="word" to="/" aria-label="GeekGameLibrary">
+        <Mark size={34} />
+        <span>GeekGameLibrary</span>
+      </Link>
+      <span className="fill" />
+      <div className="search" role="search">
+        <label>
+          <span className="sr-only-v">{t('search.label')}</span>
+          <Search size={18} strokeWidth={2} aria-hidden="true" />
+          <input
+            ref={inputRef}
+            type="search"
+            value={value}
+            placeholder={t('search.placeholder')}
+            autoComplete="off"
+            enterKeyHint="search"
+            aria-keyshortcuts="/"
+            onChange={(e) => setValue(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Escape' && value) {
+                e.stopPropagation()
+                setValue('')
+                onQueryChange('')
+              }
+            }}
+          />
+        </label>
+      </div>
+      {user && (
+        <UserMenu user={user} className="bar-user">
+          <Avatar name={user.displayName} hue={user.avatarHue} size={44} decorative />
+        </UserMenu>
+      )}
+    </div>
+  )
+}

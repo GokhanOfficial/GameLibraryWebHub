@@ -1,0 +1,446 @@
+// In-browser mock of the /api/v1 backend, installed as a fetch shim.
+// Only imported when VITE_MOCK_API=1 (see main.tsx); production bundles exclude it.
+//
+// Flags via ?mock=<flag> (kept in sessionStorage): `setup` (fresh instance), `anon`
+// (signed out), `large` (3000 games), `empty` (no groups, no games).
+import type {
+  AccountStatus,
+  DetailOwner,
+  GameCard,
+  GameDetail,
+  InviteInfo,
+  LibrarySnapshot,
+  LibrarySummary,
+  RecentPlay,
+  Store,
+  StoreAccount,
+  User,
+  UserPatch,
+} from '../types'
+import { STORES } from '../types'
+import {
+  generateLargeFixture,
+  ME_ID,
+  MOCK_ACCOUNT_SEED,
+  MOCK_GAMES,
+  MOCK_GROUPS,
+  MOCK_MEMBERS,
+  type MockGame,
+} from './fixtures'
+
+const CDN = 'https://shared.steamstatic.com/store_item_assets/steam/apps'
+const HOUR = 3_600_000
+const SESSION_KEY = 'ggl.mock.session'
+const FLAG_KEY = 'ggl.mock.flag'
+
+type Body = Record<string, unknown>
+type RouteCtx = { params: string[]; query: URLSearchParams; body: Body }
+type Result = { status?: number; json?: unknown; headers?: Record<string, string> }
+type Route = [method: string, pattern: RegExp, handler: (ctx: RouteCtx) => Result | Promise<Result>]
+
+function readFlag(): string {
+  try {
+    const fromUrl = new URLSearchParams(location.search).get('mock')
+    if (fromUrl) sessionStorage.setItem(FLAG_KEY, fromUrl)
+    return sessionStorage.getItem(FLAG_KEY) ?? ''
+  } catch {
+    return ''
+  }
+}
+
+const slugOf = (title: string) =>
+  title
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/(^-|-$)/g, '')
+
+const memberOf = (id: number) => MOCK_MEMBERS.find((m) => m.id === id)
+
+function launchUrl(store: Store, game: MockGame): string {
+  const slug = slugOf(game.title)
+  switch (store) {
+    case 'steam':
+      return `steam://rungameid/${game.id}`
+    case 'epic':
+      return `com.epicgames.launcher://apps/${slug}?action=launch&silent=true`
+    case 'gog':
+      return `goggalaxy://openGameView/${slug}`
+    case 'amazon':
+      return `amazon-games://play/${slug}`
+  }
+}
+
+function storeUrl(store: Store, game: MockGame): string {
+  const slug = slugOf(game.title)
+  switch (store) {
+    case 'steam':
+      return `https://store.steampowered.com/app/${game.id}`
+    case 'epic':
+      return `https://store.epicgames.com/p/${slug}`
+    case 'gog':
+      return `https://www.gog.com/game/${slug.replace(/-/g, '_')}`
+    case 'amazon':
+      return 'https://gaming.amazon.com/'
+  }
+}
+
+export function installMockApi(): void {
+  const flag = readFlag()
+  const games: MockGame[] = flag === 'large' ? generateLargeFixture(3000) : MOCK_GAMES
+  const groups = flag === 'empty' ? [] : MOCK_GROUPS
+  const hidden = new Set<number>()
+  const now = Date.now()
+
+  const me: User = {
+    id: ME_ID,
+    username: 'deniz',
+    displayName: 'Deniz',
+    role: 'admin',
+    locale: null,
+    theme: 'system',
+    avatarHue: 70,
+    defaultGroupId: groups[0]?.id ?? null,
+  }
+
+  let needsSetup = flag === 'setup'
+  let signedIn = flag === 'anon' || flag === 'setup' ? false : true
+  try {
+    const stored = sessionStorage.getItem(SESSION_KEY)
+    if (stored === '1') signedIn = true
+    if (stored === '0') signedIn = false
+  } catch {
+    // storage unavailable: keep the default
+  }
+  const setSession = (v: boolean) => {
+    signedIn = v
+    try {
+      sessionStorage.setItem(SESSION_KEY, v ? '1' : '0')
+    } catch {
+      // ignore
+    }
+  }
+
+  const accounts: StoreAccount[] = MOCK_ACCOUNT_SEED.map((a, i) => ({
+    id: i + 1,
+    store: a.store,
+    displayName: a.displayName,
+    status: (a.ok ? 'ok' : 'needs_reauth') as AccountStatus,
+    statusCode: a.ok ? null : 'token_expired',
+    lastError: null,
+    lastSyncAt: new Date(now - a.hoursAgo * HOUR).toISOString(),
+    lastSuccessAt: a.ok ? new Date(now - a.hoursAgo * HOUR).toISOString() : null,
+    syncing: false,
+    itemCount: a.items,
+    manualSyncAvailableAt: null,
+    hasOwnApiKey: false,
+  }))
+
+  const scopeMembers = (scope: string): number[] | null => {
+    if (scope === 'me') return [ME_ID]
+    const id = Number(/^group-(\d+)$/.exec(scope)?.[1])
+    return groups.find((g) => g.id === id)?.memberIds ?? null
+  }
+
+  const gamesIn = (memberIds: number[]) =>
+    games
+      .map((game) => ({ game, own: game.own.filter(([u]) => memberIds.includes(u)) }))
+      .filter((x) => x.own.length > 0)
+
+  function toCard(game: MockGame, own: MockGame['own'], memberIds: number[]): GameCard {
+    const byUser = new Map<number, Store[]>()
+    for (const [u, s] of own) byUser.set(u, [...(byUser.get(u) ?? []), s])
+    const myStores = STORES.filter((s) => game.own.some(([u, st]) => u === ME_ID && st === s))
+    const played = own.filter((o) => o[2] != null)
+    const lastIn = memberIds.includes(game.lastBy)
+    return {
+      id: game.id,
+      title: game.title,
+      sortTitle: game.title.toLowerCase().replace(/^the /, ''),
+      coverUrl: game.art ? `${CDN}/${game.id}/library_600x900.jpg` : null,
+      heroUrl: game.art ? `${CDN}/${game.id}/library_hero.jpg` : null,
+      owners: [...byUser.entries()].map(([userId, stores]) => ({
+        userId,
+        stores: STORES.filter((s) => stores.includes(s)),
+      })),
+      mine: myStores.length > 0,
+      myStores,
+      playtimeMinutes: played.length ? played.reduce((t, o) => t + (o[2] ?? 0), 0) : null,
+      lastPlayedAt: new Date(now - (lastIn ? game.lastHours : game.lastHours + 720) * HOUR).toISOString(),
+      genres: game.genres,
+      releaseYear: game.year,
+    }
+  }
+
+  function summaryOf(scope: string): LibrarySummary | null {
+    const ids = scopeMembers(scope)
+    if (!ids) return null
+    const list = gamesIn(ids)
+    const group = groups.find((g) => `group-${g.id}` === scope)
+    return {
+      scope,
+      kind: group ? 'group' : 'personal',
+      groupId: group?.id ?? null,
+      name: group?.name ?? 'My library',
+      members: ids.map((id) => {
+        const m = memberOf(id)
+        return {
+          userId: id,
+          displayName: m?.displayName ?? 'Unknown',
+          avatarHue: m?.hue ?? 0,
+          gameCount: list.filter((x) => x.own.some(([u]) => u === id)).length,
+        }
+      }),
+      gameCount: list.length,
+    }
+  }
+
+  const notFound = (): Result => ({ status: 404, json: err('not_found', 'Not found') })
+  const err = (code: string, message: string) => ({ error: { code, message } })
+
+  const routes: Route[] = [
+    ['GET', /^\/setup\/status$/, () => ({ json: { needsSetup } })],
+    [
+      'POST',
+      /^\/setup$/,
+      ({ body }) => {
+        if (!needsSetup) return { status: 409, json: err('already_setup', 'Setup is already complete') }
+        needsSetup = false
+        me.username = String(body.username ?? 'admin')
+        me.displayName = String(body.displayName ?? me.username)
+        setSession(true)
+        return { status: 201, json: {} }
+      },
+    ],
+    [
+      'POST',
+      /^\/auth\/login$/,
+      ({ body }) => {
+        if (!body.username || !body.password) {
+          return { status: 401, json: err('invalid_credentials', 'Wrong username or password') }
+        }
+        if (body.password === 'wrong') {
+          return { status: 401, json: err('invalid_credentials', 'Wrong username or password') }
+        }
+        setSession(true)
+        return { json: {} }
+      },
+    ],
+    [
+      'POST',
+      /^\/auth\/logout$/,
+      () => {
+        setSession(false)
+        return { status: 204 }
+      },
+    ],
+    [
+      'GET',
+      /^\/auth\/me$/,
+      () => (signedIn ? { json: { user: me, csrfToken: 'mock-csrf-token' } } : { status: 401, json: err('unauthenticated', 'Sign in required') }),
+    ],
+    [
+      'PATCH',
+      /^\/me$/,
+      ({ body }) => {
+        Object.assign(me, body as UserPatch)
+        return { json: me }
+      },
+    ],
+    [
+      'GET',
+      /^\/libraries$/,
+      () => ({
+        json: ['me', ...groups.map((g) => `group-${g.id}`)]
+          .map(summaryOf)
+          .filter((s): s is LibrarySummary => s !== null),
+      }),
+    ],
+    [
+      'GET',
+      /^\/libraries\/([^/]+)\/recent$/,
+      ({ params }) => {
+        const scope = params[0] ?? ''
+        const ids = scopeMembers(scope)
+        if (!ids) return notFound()
+        const recent: RecentPlay[] = gamesIn(ids)
+          .map(({ game }) => ({ game, by: ids.includes(game.lastBy) ? game.lastBy : (ids[0] ?? ME_ID) }))
+          .sort((a, b) => a.game.lastHours - b.game.lastHours)
+          .slice(0, 12)
+          .map(({ game, by }) => ({
+            gameId: game.id,
+            title: game.title,
+            heroUrl: game.art ? `${CDN}/${game.id}/library_hero.jpg` : null,
+            userId: scope === 'me' ? ME_ID : by,
+            lastPlayedAt: new Date(now - game.lastHours * HOUR).toISOString(),
+          }))
+        return { json: recent }
+      },
+    ],
+    [
+      'GET',
+      /^\/libraries\/([^/]+)$/,
+      ({ params }) => {
+        const scope = params[0] ?? ''
+        const ids = scopeMembers(scope)
+        const summary = summaryOf(scope)
+        if (!ids || !summary) return notFound()
+        const snapshot: LibrarySnapshot = {
+          summary,
+          games: gamesIn(ids).map(({ game, own }) => toCard(game, own, ids)),
+          generatedAt: new Date(now).toISOString(),
+        }
+        return { json: snapshot }
+      },
+    ],
+    [
+      'GET',
+      /^\/games\/(\d+)$/,
+      ({ params, query }) => {
+        const game = games.find((x) => x.id === Number(params[0]))
+        const ids = scopeMembers(query.get('scope') ?? 'me')
+        if (!game || !ids) return notFound()
+        const own = game.own.filter(([u]) => ids.includes(u))
+        if (own.length === 0) return notFound()
+        const card = toCard(game, own, ids)
+        const owners: DetailOwner[] = card.owners.map((o) => {
+          const m = memberOf(o.userId)
+          return {
+            userId: o.userId,
+            displayName: m?.displayName ?? 'Unknown',
+            avatarHue: m?.hue ?? 0,
+            entries: own
+              .filter(([u]) => u === o.userId)
+              .map(([, store, minutes]) => ({
+                store,
+                accountName: o.userId === ME_ID ? (accounts.find((a) => a.store === store)?.displayName ?? null) : null,
+                playtimeMinutes: minutes ?? null,
+                lastPlayedAt: minutes != null ? card.lastPlayedAt : null,
+                launchUrl: o.userId === ME_ID ? launchUrl(store, game) : null,
+              })),
+          }
+        })
+        const detail: GameDetail = {
+          ...card,
+          owners,
+          summary: game.summary,
+          releaseDate: `${game.year}-06-15`,
+          storeLinks: STORES.filter((s) => game.own.some(([, st]) => st === s)).map((store) => ({
+            store,
+            url: storeUrl(store, game),
+          })),
+          hiddenByMe: hidden.has(game.id),
+        }
+        return { json: detail }
+      },
+    ],
+    [
+      'PUT',
+      /^\/games\/(\d+)\/hidden$/,
+      ({ params }) => {
+        hidden.add(Number(params[0]))
+        return { status: 204 }
+      },
+    ],
+    [
+      'DELETE',
+      /^\/games\/(\d+)\/hidden$/,
+      ({ params }) => {
+        hidden.delete(Number(params[0]))
+        return { status: 204 }
+      },
+    ],
+    ['GET', /^\/accounts$/, () => ({ json: accounts })],
+    [
+      'POST',
+      /^\/accounts\/(\d+)\/sync$/,
+      ({ params }) => {
+        const acc = accounts.find((a) => a.id === Number(params[0]))
+        if (!acc) return notFound()
+        if (acc.manualSyncAvailableAt && Date.parse(acc.manualSyncAvailableAt) > Date.now()) {
+          return { status: 429, json: err('cooldown', 'Try again later'), headers: { 'Retry-After': '120' } }
+        }
+        acc.syncing = true
+        setTimeout(() => {
+          acc.syncing = false
+          if (acc.status === 'ok') {
+            acc.lastSyncAt = new Date().toISOString()
+            acc.lastSuccessAt = acc.lastSyncAt
+          }
+          acc.manualSyncAvailableAt = new Date(Date.now() + 5 * 60_000).toISOString()
+        }, 1600)
+        return { status: 202 }
+      },
+    ],
+    [
+      'GET',
+      /^\/invites\/([^/]+)$/,
+      ({ params }) => {
+        const token = params[0] ?? ''
+        const info: InviteInfo =
+          token === 'group-demo'
+            ? { kind: 'group', groupName: 'Cuma Gecesi', valid: true }
+            : token === 'instance-demo'
+              ? { kind: 'instance', groupName: null, valid: true }
+              : { kind: 'instance', groupName: null, valid: false }
+        return { json: info }
+      },
+    ],
+    [
+      'POST',
+      /^\/invites\/([^/]+)\/signup$/,
+      ({ body }) => {
+        me.username = String(body.username ?? 'newcomer')
+        me.displayName = String(body.displayName ?? me.username)
+        setSession(true)
+        return { status: 201, json: {} }
+      },
+    ],
+    [
+      'POST',
+      /^\/invites\/([^/]+)\/accept$/,
+      () => ({ status: 204 }),
+    ],
+  ]
+
+  const PUBLIC = /^\/(setup|auth\/login|auth\/me|invites\/)/
+  const realFetch = window.fetch.bind(window)
+  const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
+
+  window.fetch = async (input, init) => {
+    const raw = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
+    const url = new URL(raw, location.origin)
+    if (url.origin !== location.origin || !url.pathname.startsWith('/api/v1/')) {
+      return realFetch(input, init)
+    }
+    const path = url.pathname.slice('/api/v1'.length)
+    const method = (init?.method ?? (input instanceof Request ? input.method : 'GET')).toUpperCase()
+    let body: Body = {}
+    if (typeof init?.body === 'string' && init.body) {
+      try {
+        body = JSON.parse(init.body) as Body
+      } catch {
+        body = {}
+      }
+    }
+    await sleep(40 + Math.random() * 80)
+
+    if (!signedIn && !PUBLIC.test(path)) {
+      return respond({ status: 401, json: err('unauthenticated', 'Sign in required') })
+    }
+    for (const [m, pattern, handler] of routes) {
+      if (m !== method) continue
+      const match = pattern.exec(path)
+      if (!match) continue
+      return respond(await handler({ params: match.slice(1).map(decodeURIComponent), query: url.searchParams, body }))
+    }
+    return respond(notFound())
+  }
+}
+
+function respond(r: Result): Response {
+  const status = r.status ?? 200
+  const headers = new Headers(r.headers)
+  if (r.json !== undefined) headers.set('Content-Type', 'application/json')
+  const bodyless = status === 204 || r.json === undefined
+  return new Response(bodyless ? null : JSON.stringify(r.json), { status, headers })
+}

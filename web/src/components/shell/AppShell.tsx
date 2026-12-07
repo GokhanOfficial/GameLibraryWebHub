@@ -1,0 +1,32 @@
+import { Outlet, useParams } from '@tanstack/react-router'
+import { useLibraries, useMe } from '@/api/queries'
+import { cssVars } from '@/lib/members'
+import { useApplyUserPreferences } from '@/lib/preferences'
+import { Rail } from './Rail'
+
+/** Authenticated layout: rail on the left (bottom bar on mobile), page content on the right. */
+export function AppShell() {
+  const me = useMe().data
+  const libraries = useLibraries().data
+  const { scope } = useParams({ strict: false })
+  if (!me) return null
+  return <Shell user={me.user} libraries={libraries ?? []} scope={scope ?? null} />
+}
+
+type ShellProps = {
+  user: NonNullable<ReturnType<typeof useMe>['data']>['user']
+  libraries: NonNullable<ReturnType<typeof useLibraries>['data']>
+  scope: string | null
+}
+
+function Shell({ user, libraries, scope }: ShellProps) {
+  useApplyUserPreferences(user)
+  return (
+    <div className="app" style={cssVars({ '--me-h': user.avatarHue })}>
+      <Rail user={user} libraries={libraries} activeScope={scope} />
+      <main id="main">
+        <Outlet />
+      </main>
+    </div>
+  )
+}

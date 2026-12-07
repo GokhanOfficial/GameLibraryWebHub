@@ -1,0 +1,89 @@
+/* Auth pages: setup, login, invite. Same surfaces and tokens as the app. */
+
+.auth {
+  min-height: 100vh;
+  display: grid;
+  place-items: center;
+  padding: 24px 16px;
+  background: var(--bg);
+}
+.auth-card {
+  width: min(440px, 100%);
+  display: grid;
+  gap: 22px;
+  padding: 34px 32px 30px;
+  border-radius: var(--r-lg);
+  background: color-mix(in oklab, var(--tint) var(--tint-mix), var(--surface));
+}
+.auth-brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-weight: 800;
+  font-size: 16px;
+  letter-spacing: -0.01em;
+}
+.auth-card h1 {
+  margin: 0;
+  font-weight: 800;
+  font-size: clamp(34px, 8vw, 48px);
+  line-height: 0.98;
+  letter-spacing: -0.035em;
+  text-wrap: balance;
+}
+.auth-card .lead {
+  margin: 10px 0 0;
+  color: color-mix(in oklab, var(--ink) 75%, transparent);
+}
+.auth-form {
+  display: grid;
+  gap: 14px;
+}
+.field {
+  display: grid;
+  gap: 6px;
+}
+.field label {
+  font-weight: 800;
+  font-size: 13.5px;
+}
+.field input {
+  height: 46px;
+  border-radius: 99px;
+  border: 1.5px solid var(--line);
+  background: var(--surface);
+  padding: 0 18px;
+  font: inherit;
+  color: inherit;
+}
+.field input:focus {
+  outline: none;
+  border-color: var(--cursor);
+}
+.field small {
+  color: var(--dim);
+  font-size: 12.5px;
+  padding: 0 6px;
+}
+.auth-error {
+  margin: 0;
+  padding: 10px 16px;
+  border-radius: var(--r-md);
+  background: color-mix(in oklab, var(--danger) 14%, var(--surface));
+  color: var(--ink);
+  font-weight: 700;
+  font-size: 13.5px;
+}
+.auth-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 13px;
+  color: var(--dim);
+}
+.auth-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}

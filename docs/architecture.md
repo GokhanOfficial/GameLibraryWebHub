@@ -138,6 +138,8 @@ Order of precedence: environment > config file > admin-panel setting > default. 
 
 React, Vite, TypeScript, Tailwind CSS, shadcn/ui. TanStack Router for type-safe routes and TanStack Query for server state. i18next for EN and TR. Light and dark themes come from CSS variables and follow the system theme unless the user picks one. The app is built in CI and embedded into the binary.
 
+UI notes: Vitrin tokens live in `web/src/index.css` (light, and `.dark` on `<html>`); component CSS ported from the prototype is in `web/src/styles/`. Library filter state lives in URL search params (`web/src/lib/search.ts`). The cover wall is virtualized (`@tanstack/react-virtual`), with the detail panel as a virtual row below the selected tile. `npm run dev:mock` (vite mode `mock`) replaces `fetch` with an in-browser fake API from `web/src/api/mock/`; the import is compiled out of every other build. Mock flags via `?mock=`: `large` (3000 games), `anon`, `setup`, `empty`.
+
 ## Deployment
 
 A multi-stage Dockerfile: Node builds `web/dist`, Go builds a static binary, and the final image is distroless and non-root with `/data` as a volume. CI publishes `linux/amd64` and `linux/arm64` images to GHCR. A `compose.example.yml` shows a minimal deployment behind a reverse proxy.

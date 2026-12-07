@@ -19,7 +19,10 @@ function keepGitkeep(): Plugin {
 
 const backend = 'http://127.0.0.1:8080'
 
-export default defineConfig({
+// `npm run dev:mock` runs vite in mode "mock": the in-browser fake API is switched on
+// at compile time, so ordinary dev and production builds never contain it.
+export default defineConfig(({ mode }) => ({
+  define: mode === 'mock' ? { 'import.meta.env.VITE_MOCK_API': JSON.stringify('1') } : {},
   plugins: [react(), tailwindcss(), keepGitkeep()],
   resolve: {
     alias: { '@': path.resolve(import.meta.dirname, 'src') },
@@ -34,5 +37,17 @@ export default defineConfig({
   build: {
     outDir: 'dist',
     emptyOutDir: true,
+    rolldownOptions: {
+      output: {
+        // Stable vendor chunks keep each file small and cache well across releases.
+        codeSplitting: {
+          groups: [
+            { name: 'react', test: /node_modules[\\/](react|react-dom|scheduler)[\\/]/, priority: 30 },
+            { name: 'router', test: /node_modules[\\/]@tanstack[\\/](react-router|router-core|history|store)[\\/]/, priority: 20 },
+            { name: 'ui', test: /node_modules[\\/](radix-ui|@radix-ui|lucide-react|@floating-ui)[\\/]/, priority: 10 },
+          ],
+        },
+      },
+    },
   },
-})
+}))
