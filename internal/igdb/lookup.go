@@ -225,6 +225,8 @@ func (g Game) ReleaseDate() string {
 
 type imageRow struct {
 	ImageID string `json:"image_id"`
+	Width   int    `json:"width"`
+	Height  int    `json:"height"`
 }
 
 type gameRow struct {
@@ -258,9 +260,16 @@ func validImageID(s string) bool {
 func imageIDs(rows []imageRow) []string {
 	var out []string
 	for _, r := range rows {
-		if validImageID(r.ImageID) {
-			out = append(out, r.ImageID)
+		if !validImageID(r.ImageID) {
+			continue
 		}
+		// Skip portrait or square images when dimensions are known; IGDB
+		// artworks often contain vertical posters or character renders that
+		// crop poorly in the 460/215 horizontal banner slots.
+		if r.Width > 0 && r.Height > 0 && r.Width <= r.Height {
+			continue
+		}
+		out = append(out, r.ImageID)
 	}
 	return out
 }
@@ -286,7 +295,7 @@ func (c *Client) Games(ctx context.Context, ids []int64) (map[int64]Game, error)
 		for i, id := range chunk {
 			parts[i] = strconv.FormatInt(id, 10)
 		}
-		body := fmt.Sprintf("fields name,slug,summary,genres.name,first_release_date,cover.image_id,artworks.image_id,screenshots.image_id; where id = (%s); limit %d;",
+		body := fmt.Sprintf("fields name,slug,summary,genres.name,first_release_date,cover.image_id,artworks.image_id,artworks.width,artworks.height,screenshots.image_id,screenshots.width,screenshots.height; where id = (%s); limit %d;",
 			strings.Join(parts, ","), pageLimit)
 		data, err := c.query(ctx, "games", body)
 		if err != nil {

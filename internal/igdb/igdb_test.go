@@ -316,7 +316,7 @@ func TestGamesParsesMetadataAndImages(t *testing.T) {
 		fmt.Fprint(w, `[
 		 {"id":113112,"name":"Example Hero","slug":"example-hero","summary":" A summary. ","first_release_date":1600300800,
 		  "genres":[{"name":"Adventure"},{"name":"Indie"}],"cover":{"image_id":"co1abc"},
-		  "artworks":[{"image_id":"ar1xyz"},{"image_id":"../evil"}],"screenshots":[{"image_id":"sc1aaa"}]},
+		  "artworks":[{"image_id":"ar0port","width":600,"height":900},{"image_id":"ar1xyz","width":1920,"height":1080},{"image_id":"../evil"}],"screenshots":[{"image_id":"sc1aaa"}]},
 		 {"id":1942,"name":"Shots Only","screenshots":[{"image_id":"sc2bbb"}]},
 		 {"id":999,"name":"Not requested"}
 		]`)

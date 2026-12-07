@@ -23,7 +23,7 @@ type artwork struct {
 // fallback when the store lookup is unavailable.
 func (c *Connector) classicArtwork(appID int64) artwork {
 	base := c.assets + "/steam/apps/" + strconv.FormatInt(appID, 10) + "/"
-	return artwork{cover: base + "library_600x900.jpg", hero: base + "library_hero.jpg"}
+	return artwork{cover: base + "library_600x900.jpg", hero: base + "header.jpg"}
 }
 
 type browseItemsResponse struct {
@@ -34,6 +34,7 @@ type browseItemsResponse struct {
 			Assets  *struct {
 				AssetURLFormat string `json:"asset_url_format"`
 				Header         string `json:"header"`
+				Header2x       string `json:"header_2x"`
 				LibraryCapsule string `json:"library_capsule"`
 				LibraryHero    string `json:"library_hero"`
 			} `json:"assets"`
@@ -90,9 +91,16 @@ func (c *Connector) lookupBatch(ctx context.Context, ids []int64, out map[int64]
 		if it.Success != 1 || it.Assets == nil || it.ID <= 0 {
 			continue
 		}
+		hero := c.assetURL(it.Assets.AssetURLFormat, it.Assets.Header2x)
+		if hero == "" {
+			hero = c.assetURL(it.Assets.AssetURLFormat, it.Assets.Header)
+		}
+		if hero == "" {
+			hero = c.assetURL(it.Assets.AssetURLFormat, it.Assets.LibraryHero)
+		}
 		a := artwork{
 			cover: c.assetURL(it.Assets.AssetURLFormat, it.Assets.LibraryCapsule),
-			hero:  c.assetURL(it.Assets.AssetURLFormat, it.Assets.LibraryHero),
+			hero:  hero,
 		}
 		if a.cover == "" {
 			// No portrait capsule: the landscape header is the best

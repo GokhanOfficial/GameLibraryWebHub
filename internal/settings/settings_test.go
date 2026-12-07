@@ -181,7 +181,7 @@ func TestPatchStoresAndResets(t *testing.T) {
 	if err != nil || all["sync.interval"].Source != SourceDefault || all["sync.interval"].Value != "12h" {
 		t.Fatalf("after reset = %+v %v", all["sync.interval"], err)
 	}
-	if all, err = patch(t, s, `{}`); err != nil || len(all) != 4 {
+	if all, err = patch(t, s, `{}`); err != nil || len(all) != len(registry) {
 		t.Fatalf("empty patch = %v %v", all, err)
 	}
 }

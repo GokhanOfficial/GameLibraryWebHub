@@ -109,6 +109,14 @@ export function useUpdateAdminSettings() {
   })
 }
 
+export function useRefreshAdminBanners() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: () => post<{ queued: number; steamgriddbEnabled: boolean }>('/admin/banners/refresh'),
+    onSuccess: () => invalidateLibraries(qc),
+  })
+}
+
 export const useAdminSync = () =>
   useQuery({
     queryKey: keys.adminSync,

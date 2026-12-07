@@ -112,6 +112,9 @@ var DefaultAllowedHosts = []string{
 	"images-*.ssl-images-amazon.com", // images-na, images-eu, images-fe
 	// IGDB
 	"images.igdb.com",
+	// SteamGridDB
+	"cdn2.steamgriddb.com",
+	"cdn.steamgriddb.com",
 }
 
 // hostAllowed matches host against the allowlist patterns.

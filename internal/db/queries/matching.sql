@@ -95,14 +95,17 @@ WHERE igdb_id IS NOT NULL AND (metadata_updated_at IS NULL OR metadata_updated_a
 ORDER BY metadata_updated_at, id
 LIMIT ?;
 
--- IGDB values replace store values; a value IGDB lacks keeps what is there.
+-- IGDB values replace store summary/genres/release_date/cover, but never
+-- overwrite an existing hero banner: hero priority is SteamGridDB > store >
+-- IGDB landscape fallback (D15).
 -- name: MatchApplyIGDBMetadata :exec
 UPDATE games
 SET summary             = COALESCE(sqlc.narg(summary), summary),
     genres              = sqlc.arg(genres),
     release_date        = COALESCE(sqlc.narg(release_date), release_date),
     cover_url           = COALESCE(sqlc.narg(cover_url), cover_url),
-    hero_url            = COALESCE(sqlc.narg(hero_url), hero_url),
+    hero_url            = CASE WHEN hero_url IS NULL OR hero_url = '' THEN sqlc.narg(hero_url) ELSE hero_url END,
+    hero_source         = CASE WHEN (hero_url IS NULL OR hero_url = '') AND sqlc.narg(hero_url) IS NOT NULL THEN 'igdb' ELSE hero_source END,
     metadata_source     = 'igdb',
     metadata_updated_at = sqlc.arg(at)
 WHERE id = sqlc.arg(id) AND igdb_id IS NOT NULL;
@@ -110,3 +113,50 @@ WHERE id = sqlc.arg(id) AND igdb_id IS NOT NULL;
 -- A game IGDB no longer knows is retried later, not in a loop.
 -- name: MatchTouchGameMetadata :exec
 UPDATE games SET metadata_updated_at = ? WHERE id = ?;
+
+-- SteamGridDB banner queue: games never checked or due for a periodic refresh.
+-- Includes the linked Steam product id (when any) so SteamGridDB can be queried
+-- directly by Steam AppID without a title search.
+-- name: MatchListGamesNeedingBanners :many
+SELECT g.id, g.title,
+       CAST(COALESCE((SELECT sp.store_product_id FROM store_products sp
+                      WHERE sp.game_id = g.id AND sp.store = 'steam'
+                      ORDER BY sp.id LIMIT 1), '') AS TEXT) AS steam_app_id
+FROM games g
+WHERE g.sgdb_checked_at IS NULL OR g.sgdb_checked_at < ?
+ORDER BY g.sgdb_checked_at, g.id
+LIMIT ?;
+
+-- name: MatchCountBannersPending :one
+SELECT COUNT(*) FROM games WHERE sgdb_checked_at IS NULL;
+
+-- name: MatchApplySteamGridDBBanner :exec
+UPDATE games
+SET hero_url        = sqlc.arg(hero_url),
+    hero_source     = 'steamgriddb',
+    sgdb_checked_at = sqlc.arg(at)
+WHERE id = sqlc.arg(id);
+
+-- name: MatchTouchGameBanner :exec
+UPDATE games SET sgdb_checked_at = ? WHERE id = ?;
+
+-- Restore store hero banners on games currently holding an IGDB banner, and
+-- clear sgdb_checked_at so the background job re-fetches from SteamGridDB.
+-- name: MatchRestoreStoreHeroesFromIGDB :exec
+UPDATE games
+SET hero_url = COALESCE(
+        (SELECT sp.hero_url FROM store_products sp
+         WHERE sp.game_id = games.id AND sp.hero_url IS NOT NULL AND sp.hero_url != ''
+         ORDER BY CASE sp.store WHEN 'steam' THEN 0 WHEN 'epic' THEN 1 WHEN 'gog' THEN 2 ELSE 3 END, sp.id
+         LIMIT 1),
+        hero_url
+    ),
+    hero_source = CASE
+        WHEN EXISTS (SELECT 1 FROM store_products sp WHERE sp.game_id = games.id AND sp.hero_url IS NOT NULL AND sp.hero_url != '')
+        THEN 'store'
+        ELSE hero_source
+    END
+WHERE hero_source = 'igdb' OR hero_url LIKE 'https://images.igdb.com/%';
+
+-- name: MatchResetAllBanners :execrows
+UPDATE games SET sgdb_checked_at = NULL;

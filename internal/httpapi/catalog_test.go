@@ -143,3 +143,16 @@ func TestCatalogMergeAndSplit(t *testing.T) {
 		t.Errorf("split bad id = %d", st)
 	}
 }
+
+func TestAdminRefreshBanners(t *testing.T) {
+	e := newStoreEnv(t)
+	e.catalogFixture(t)
+
+	if st, _, _ := e.bob.call("POST", "/api/v1/admin/banners/refresh", nil); st != 403 {
+		t.Fatalf("member refresh banners = %d, want 403", st)
+	}
+	st, body, _ := e.admin.call("POST", "/api/v1/admin/banners/refresh", nil)
+	if st != 200 || body["queued"] != float64(2) || body["steamgriddbEnabled"] != false {
+		t.Fatalf("admin refresh banners = %d %v", st, body)
+	}
+}

@@ -23,6 +23,8 @@ type Game struct {
 	MetadataSource    string
 	MetadataUpdatedAt sql.NullInt64
 	CreatedAt         int64
+	HeroSource        string
+	SgdbCheckedAt     sql.NullInt64
 }
 
 type GamesFt struct {

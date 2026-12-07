@@ -38,10 +38,11 @@ const (
 
 // Setting keys.
 const (
-	KeySyncInterval     = "sync.interval"
-	KeySteamAPIKey      = "steam.api_key" //nolint:gosec // G101: a key name, not a credential
-	KeyIGDBClientID     = "igdb.client_id"
-	KeyIGDBClientSecret = "igdb.client_secret" //nolint:gosec // G101: a key name, not a credential
+	KeySyncInterval      = "sync.interval"
+	KeySteamAPIKey       = "steam.api_key" //nolint:gosec // G101: a key name, not a credential
+	KeyIGDBClientID      = "igdb.client_id"
+	KeyIGDBClientSecret  = "igdb.client_secret"  //nolint:gosec // G101: a key name, not a credential
+	KeySteamGridDBAPIKey = "steamgriddb.api_key" //nolint:gosec // G101: a key name, not a credential
 )
 
 type kind int
@@ -68,6 +69,7 @@ var registry = []def{
 	{key: KeySteamAPIKey, kind: kindSecret, env: config.EnvSteamAPIKey},
 	{key: KeyIGDBClientID, kind: kindString, env: "GGL_IGDB_CLIENT_ID"},
 	{key: KeyIGDBClientSecret, kind: kindSecret, env: "GGL_IGDB_CLIENT_SECRET"},
+	{key: KeySteamGridDBAPIKey, kind: kindSecret, env: config.EnvSteamGridDBAPIKey},
 }
 
 func lookup(key string) (def, bool) {
