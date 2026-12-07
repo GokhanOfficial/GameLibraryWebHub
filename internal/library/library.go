@@ -690,7 +690,7 @@ func (s *Service) loadScopeMeta(ctx context.Context, userID int64, sc Scope) (sc
 // launchSchemes are the URI schemes store launchers register. Anything else
 // stored in launch_ref is not offered as a link.
 var launchSchemes = map[string]bool{
-	"steam": true, "goggalaxy": true, "com.epicgames.launcher": true, "amazongames": true,
+	"steam": true, "goggalaxy": true, "com.epicgames.launcher": true, "amazon-games": true,
 }
 
 func safeLaunchURL(ref string) string {
