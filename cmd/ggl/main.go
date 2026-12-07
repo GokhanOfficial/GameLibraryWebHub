@@ -1,0 +1,193 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+// Command ggl is the GeekGameLibrary server.
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"net"
+	"net/http"
+	"os"
+	"os/signal"
+	"syscall"
+	"time"
+
+	"github.com/GokhanOfficial/GeekGameLibrary/internal/config"
+	"github.com/GokhanOfficial/GeekGameLibrary/internal/db"
+	"github.com/GokhanOfficial/GeekGameLibrary/internal/httpapi"
+	"github.com/GokhanOfficial/GeekGameLibrary/web"
+)
+
+// version is set at build time with -ldflags "-X main.version=...".
+var version = "dev"
+
+const shutdownTimeout = 15 * time.Second
+
+func main() {
+	os.Exit(run(os.Args[1:], os.Getenv, os.Stdout, os.Stderr))
+}
+
+func run(args []string, getenv func(string) string, stdout, stderr io.Writer) int {
+	cmd := "serve"
+	if len(args) > 0 {
+		cmd = args[0]
+	}
+	switch cmd {
+	case "serve":
+		return serve(getenv, stderr)
+	case "healthcheck":
+		return healthcheck(getenv, stderr)
+	case "version", "--version", "-v":
+		fmt.Fprintln(stdout, "ggl", version)
+		return 0
+	case "help", "--help", "-h":
+		usage(stdout)
+		return 0
+	default:
+		fmt.Fprintf(stderr, "ggl: unknown command %q\n\n", cmd)
+		usage(stderr)
+		return 2
+	}
+}
+
+func usage(w io.Writer) {
+	fmt.Fprint(w, `Usage: ggl [command]
+
+Commands:
+  serve        Run the server (default)
+  healthcheck  Probe the local server's /healthz and exit 0 or 1
+  version      Print the version
+
+Configuration is read from GGL_* environment variables; see .env.example.
+`)
+}
+
+func newLogger(w io.Writer, format string) *slog.Logger {
+	if format == "json" {
+		return slog.New(slog.NewJSONHandler(w, nil))
+	}
+	return slog.New(slog.NewTextHandler(w, nil))
+}
+
+func serve(getenv func(string) string, stderr io.Writer) int {
+	cfg, err := config.Load(getenv, config.Options{RequireMasterKey: true})
+	if err != nil {
+		fmt.Fprintf(stderr, "ggl: configuration error: %v\n", err)
+		return 1
+	}
+	log := newLogger(stderr, cfg.LogFormat)
+	slog.SetDefault(log)
+
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	if err := runServer(ctx, cfg, log); err != nil {
+		log.Error("fatal", "err", err)
+		return 1
+	}
+	return 0
+}
+
+func runServer(ctx context.Context, cfg config.Config, log *slog.Logger) error {
+	conn, err := db.Open(ctx, cfg.DataDir)
+	if err != nil {
+		return err
+	}
+	defer conn.Close()
+
+	applied, err := db.Migrate(ctx, conn)
+	if err != nil {
+		return err
+	}
+
+	handler := httpapi.NewHandler(httpapi.Deps{
+		DB:      conn,
+		Log:     log,
+		Dist:    web.Dist(),
+		BaseURL: cfg.BaseURL,
+	})
+	srv := httpapi.NewServer(cfg.Listen, handler, log)
+
+	var lc net.ListenConfig
+	ln, err := lc.Listen(ctx, "tcp", cfg.Listen)
+	if err != nil {
+		return fmt.Errorf("listen on %s: %w", cfg.Listen, err)
+	}
+	log.Info("starting",
+		"version", version,
+		"listen", ln.Addr().String(),
+		"data_dir", cfg.DataDir,
+		"migrations_applied", applied,
+	)
+
+	errc := make(chan error, 1)
+	go func() { errc <- srv.Serve(ln) }()
+
+	select {
+	case err := <-errc:
+		if !errors.Is(err, http.ErrServerClosed) {
+			return fmt.Errorf("serve: %w", err)
+		}
+		return nil
+	case <-ctx.Done():
+	}
+
+	log.Info("shutting down")
+	shutCtx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
+	defer cancel()
+	if err := srv.Shutdown(shutCtx); err != nil {
+		return fmt.Errorf("shutdown: %w", err)
+	}
+	return nil
+}
+
+// healthcheck probes the local /healthz. It exists because the distroless
+// runtime image has no curl.
+func healthcheck(getenv func(string) string, stderr io.Writer) int {
+	cfg, err := config.Load(getenv, config.Options{})
+	if err != nil {
+		fmt.Fprintf(stderr, "ggl healthcheck: %v\n", err)
+		return 1
+	}
+	url, err := healthURL(cfg.Listen)
+	if err != nil {
+		fmt.Fprintf(stderr, "ggl healthcheck: %v\n", err)
+		return 1
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	if err != nil {
+		fmt.Fprintf(stderr, "ggl healthcheck: %v\n", err)
+		return 1
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		fmt.Fprintf(stderr, "ggl healthcheck: %v\n", err)
+		return 1
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		fmt.Fprintf(stderr, "ggl healthcheck: unexpected status %d\n", resp.StatusCode)
+		return 1
+	}
+	return 0
+}
+
+// healthURL turns a listen address such as ":8080" or "0.0.0.0:8080" into the
+// loopback health URL.
+func healthURL(listen string) (string, error) {
+	host, port, err := net.SplitHostPort(listen)
+	if err != nil {
+		return "", fmt.Errorf("invalid listen address %q: %w", listen, err)
+	}
+	switch host {
+	case "", "0.0.0.0", "::":
+		host = "127.0.0.1"
+	}
+	return "http://" + net.JoinHostPort(host, port) + "/healthz", nil
+}

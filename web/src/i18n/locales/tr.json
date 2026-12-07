@@ -1,0 +1,20 @@
+{
+  "app": {
+    "name": "GeekGameLibrary",
+    "tagline": "Oyun kütüphaneleriniz, bir arada."
+  },
+  "home": {
+    "placeholder": "Yeniden yazım sürüyor. Bu sayfa yalnızca arayüz altyapısının çalıştığını gösterir."
+  },
+  "theme": {
+    "label": "Tema",
+    "light": "Açık",
+    "dark": "Koyu",
+    "system": "Sistem"
+  },
+  "language": {
+    "label": "Dil",
+    "en": "English",
+    "tr": "Türkçe"
+  }
+}

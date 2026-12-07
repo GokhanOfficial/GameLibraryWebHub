@@ -1,0 +1,71 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+// Package db opens the SQLite database and applies embedded migrations.
+package db
+
+import (
+	"context"
+	"database/sql"
+	"fmt"
+	"net/url"
+	"os"
+	"path/filepath"
+
+	"github.com/pressly/goose/v3"
+	_ "modernc.org/sqlite" // registers the "sqlite" driver
+
+	"github.com/GokhanOfficial/GeekGameLibrary/internal/db/migrations"
+)
+
+// FileName is the database file name inside the data directory.
+const FileName = "ggl.db"
+
+// Open creates the data directory if needed and opens <dataDir>/ggl.db with
+// WAL, a 5s busy timeout, enforced foreign keys and synchronous=NORMAL applied
+// to every pooled connection.
+func Open(ctx context.Context, dataDir string) (*sql.DB, error) {
+	if err := os.MkdirAll(dataDir, 0o700); err != nil {
+		return nil, fmt.Errorf("create data dir: %w", err)
+	}
+	return openPath(ctx, filepath.Join(dataDir, FileName))
+}
+
+func openPath(ctx context.Context, path string) (*sql.DB, error) {
+	q := url.Values{}
+	for _, p := range []string{
+		"journal_mode(WAL)",
+		"busy_timeout(5000)",
+		"foreign_keys(1)",
+		"synchronous(NORMAL)",
+	} {
+		q.Add("_pragma", p)
+	}
+	// Write transactions take the lock up front so busy_timeout applies
+	// instead of failing on a read-to-write upgrade.
+	q.Set("_txlock", "immediate")
+	dsn := (&url.URL{Scheme: "file", Path: path, RawQuery: q.Encode()}).String()
+
+	conn, err := sql.Open("sqlite", dsn)
+	if err != nil {
+		return nil, fmt.Errorf("open database: %w", err)
+	}
+	if err := conn.PingContext(ctx); err != nil {
+		_ = conn.Close()
+		return nil, fmt.Errorf("open database: %w", err)
+	}
+	return conn, nil
+}
+
+// Migrate applies all pending embedded goose migrations and returns how many
+// were applied.
+func Migrate(ctx context.Context, conn *sql.DB) (int, error) {
+	provider, err := goose.NewProvider(goose.DialectSQLite3, conn, migrations.FS)
+	if err != nil {
+		return 0, fmt.Errorf("init migrations: %w", err)
+	}
+	results, err := provider.Up(ctx)
+	if err != nil {
+		return 0, fmt.Errorf("apply migrations: %w", err)
+	}
+	return len(results), nil
+}

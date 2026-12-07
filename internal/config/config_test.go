@@ -1,0 +1,144 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package config
+
+import (
+	"crypto/rand"
+	"encoding/base64"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func env(m map[string]string) func(string) string {
+	return func(k string) string { return m[k] }
+}
+
+func newKey(t *testing.T, n int) string {
+	t.Helper()
+	b := make([]byte, n)
+	if _, err := rand.Read(b); err != nil {
+		t.Fatal(err)
+	}
+	return base64.StdEncoding.EncodeToString(b)
+}
+
+func TestLoadDefaults(t *testing.T) {
+	cfg, err := Load(env(map[string]string{EnvMasterKey: newKey(t, 32)}), Options{RequireMasterKey: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.DataDir != "/data" || cfg.Listen != ":8080" || cfg.LogFormat != "text" || cfg.BaseURL != "" {
+		t.Fatalf("unexpected defaults: %v", cfg)
+	}
+	if len(cfg.MasterKey) != MasterKeyLen {
+		t.Fatalf("master key length %d", len(cfg.MasterKey))
+	}
+	if cfg.Source(SettingListen) != SourceDefault || cfg.Source(SettingMasterKey) != SourceEnv {
+		t.Fatalf("unexpected sources")
+	}
+}
+
+func TestMasterKeyValidation(t *testing.T) {
+	short := newKey(t, 16)
+	cases := map[string]string{
+		"missing":   "",
+		"not b64":   "this is not base64!!",
+		"too short": short,
+		"too long":  newKey(t, 48),
+	}
+	for name, key := range cases {
+		t.Run(name, func(t *testing.T) {
+			_, err := Load(env(map[string]string{EnvMasterKey: key}), Options{RequireMasterKey: true})
+			if err == nil {
+				t.Fatal("expected error")
+			}
+			if key != "" && strings.Contains(err.Error(), key) {
+				t.Fatalf("error leaks the key: %v", err)
+			}
+		})
+	}
+}
+
+func TestMasterKeyOptional(t *testing.T) {
+	cfg, err := Load(env(nil), Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.MasterKey != nil {
+		t.Fatal("key should be unset")
+	}
+}
+
+func TestFilePrecedenceAndSources(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "ggl.yaml")
+	yml := "listen: \":9000\"\ndata_dir: /srv/ggl\nlog_format: json\n"
+	if err := os.WriteFile(path, []byte(yml), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := Load(env(map[string]string{
+		EnvConfig:    path,
+		EnvListen:    ":7000", // env beats file
+		EnvBaseURL:   "https://ggl.example.com",
+		EnvMasterKey: newKey(t, 32),
+	}), Options{RequireMasterKey: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]Source{
+		SettingListen:    SourceEnv,
+		SettingDataDir:   SourceFile,
+		SettingLogFormat: SourceFile,
+		SettingBaseURL:   SourceEnv,
+	}
+	for k, v := range want {
+		if got := cfg.Source(k); got != v {
+			t.Errorf("source of %s = %s, want %s", k, got, v)
+		}
+	}
+	if cfg.Listen != ":7000" || cfg.DataDir != "/srv/ggl" || cfg.LogFormat != "json" {
+		t.Fatalf("unexpected values: %v", cfg)
+	}
+}
+
+func TestFileRejectsUnknownKeys(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "ggl.yaml")
+	// Secrets must not be configurable through the file.
+	if err := os.WriteFile(path, []byte("master_key: abc\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Load(env(map[string]string{EnvConfig: path}), Options{}); err == nil {
+		t.Fatal("expected error for unknown key")
+	}
+}
+
+func TestEmptyEnvCountsAsUnset(t *testing.T) {
+	cfg, err := Load(env(map[string]string{EnvListen: "", EnvBaseURL: ""}), Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Listen != ":8080" || cfg.Source(SettingListen) != SourceDefault {
+		t.Fatalf("empty env must not override defaults: %v", cfg)
+	}
+}
+
+func TestInvalidValues(t *testing.T) {
+	for k, v := range map[string]string{EnvLogFormat: "xml", EnvBaseURL: "not a url"} {
+		if _, err := Load(env(map[string]string{k: v}), Options{}); err == nil {
+			t.Errorf("%s=%q should fail", k, v)
+		}
+	}
+}
+
+func TestStringRedactsKey(t *testing.T) {
+	k := newKey(t, 32)
+	cfg, err := Load(env(map[string]string{EnvMasterKey: k}), Options{RequireMasterKey: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(cfg.String(), k) {
+		t.Fatal("String leaks key")
+	}
+}

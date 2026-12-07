@@ -1,0 +1,197 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+// Package config loads runtime configuration from defaults, an optional YAML
+// file and environment variables (highest precedence), and records where each
+// value came from so the admin panel can later show environment- and
+// file-provided values as locked.
+package config
+
+import (
+	"bytes"
+	"encoding/base64"
+	"errors"
+	"fmt"
+	"io"
+	"net/url"
+	"os"
+	"strings"
+
+	"gopkg.in/yaml.v3"
+)
+
+// Names of the environment variables read by Load.
+const (
+	EnvMasterKey = "GGL_MASTER_KEY"
+	EnvDataDir   = "GGL_DATA_DIR"
+	EnvListen    = "GGL_LISTEN"
+	EnvBaseURL   = "GGL_BASE_URL"
+	EnvLogFormat = "GGL_LOG_FORMAT"
+	EnvConfig    = "GGL_CONFIG"
+)
+
+// Setting identifiers, shared by the YAML file keys and Source lookups.
+const (
+	SettingMasterKey = "master_key"
+	SettingDataDir   = "data_dir"
+	SettingListen    = "listen"
+	SettingBaseURL   = "base_url"
+	SettingLogFormat = "log_format"
+)
+
+// MasterKeyLen is the required decoded length of the master key in bytes.
+const MasterKeyLen = 32
+
+// Source says where a configuration value came from.
+type Source string
+
+// Possible value sources, from lowest to highest precedence.
+const (
+	SourceDefault Source = "default"
+	SourceFile    Source = "file"
+	SourceEnv     Source = "env"
+)
+
+// Config is the validated process configuration.
+type Config struct {
+	// MasterKey is the 32-byte root secret. It is never printed or logged.
+	MasterKey []byte
+	// DataDir holds the SQLite database and any other persistent state.
+	DataDir string
+	// Listen is the TCP address the HTTP server binds to.
+	Listen string
+	// BaseURL is the public URL of the instance (optional until features need it).
+	BaseURL string
+	// LogFormat is "text" or "json".
+	LogFormat string
+
+	sources map[string]Source
+}
+
+// Source reports where the named setting (one of the Setting* constants) came from.
+func (c Config) Source(setting string) Source {
+	if s, ok := c.sources[setting]; ok {
+		return s
+	}
+	return SourceDefault
+}
+
+// Options tune Load.
+type Options struct {
+	// RequireMasterKey makes a missing or malformed master key an error.
+	// Subcommands that never touch secrets (healthcheck) turn it off.
+	RequireMasterKey bool
+}
+
+// fileConfig is the on-disk YAML shape. Secrets are deliberately absent: they
+// come from the environment only. Pointers distinguish "unset" from "empty".
+type fileConfig struct {
+	DataDir   *string `yaml:"data_dir"`
+	Listen    *string `yaml:"listen"`
+	BaseURL   *string `yaml:"base_url"`
+	LogFormat *string `yaml:"log_format"`
+}
+
+// Load builds the configuration. getenv is os.Getenv in production. An empty
+// environment variable counts as unset, so a blank line in an .env file does
+// not override the config file or the default.
+func Load(getenv func(string) string, opts Options) (Config, error) {
+	cfg := Config{
+		DataDir:   "/data",
+		Listen:    ":8080",
+		LogFormat: "text",
+		sources:   map[string]Source{},
+	}
+
+	if path := strings.TrimSpace(getenv(EnvConfig)); path != "" {
+		if err := cfg.applyFile(path); err != nil {
+			return Config{}, err
+		}
+	}
+
+	apply := func(env, setting string, dst *string) {
+		if v := strings.TrimSpace(getenv(env)); v != "" {
+			*dst = v
+			cfg.sources[setting] = SourceEnv
+		}
+	}
+	apply(EnvDataDir, SettingDataDir, &cfg.DataDir)
+	apply(EnvListen, SettingListen, &cfg.Listen)
+	apply(EnvBaseURL, SettingBaseURL, &cfg.BaseURL)
+	apply(EnvLogFormat, SettingLogFormat, &cfg.LogFormat)
+
+	if err := cfg.validate(); err != nil {
+		return Config{}, err
+	}
+
+	if raw := strings.TrimSpace(getenv(EnvMasterKey)); raw != "" || opts.RequireMasterKey {
+		key, err := parseMasterKey(raw)
+		if err != nil {
+			return Config{}, err
+		}
+		cfg.MasterKey = key
+		cfg.sources[SettingMasterKey] = SourceEnv
+	}
+
+	return cfg, nil
+}
+
+func (c *Config) applyFile(path string) error {
+	data, err := os.ReadFile(path) //nolint:gosec // path is operator-provided configuration
+	if err != nil {
+		return fmt.Errorf("read config file: %w", err)
+	}
+	var fc fileConfig
+	dec := yaml.NewDecoder(bytes.NewReader(data))
+	dec.KnownFields(true)
+	if err := dec.Decode(&fc); err != nil && !errors.Is(err, io.EOF) {
+		return fmt.Errorf("parse config file %s: %w", path, err)
+	}
+	set := func(setting string, src *string, dst *string) {
+		if src != nil && strings.TrimSpace(*src) != "" {
+			*dst = strings.TrimSpace(*src)
+			c.sources[setting] = SourceFile
+		}
+	}
+	set(SettingDataDir, fc.DataDir, &c.DataDir)
+	set(SettingListen, fc.Listen, &c.Listen)
+	set(SettingBaseURL, fc.BaseURL, &c.BaseURL)
+	set(SettingLogFormat, fc.LogFormat, &c.LogFormat)
+	return nil
+}
+
+func (c Config) validate() error {
+	switch c.LogFormat {
+	case "text", "json":
+	default:
+		return fmt.Errorf("%s must be \"text\" or \"json\", got %q", EnvLogFormat, c.LogFormat)
+	}
+	if c.BaseURL != "" {
+		u, err := url.Parse(c.BaseURL)
+		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+			return fmt.Errorf("%s must be an absolute http(s) URL", EnvBaseURL)
+		}
+	}
+	return nil
+}
+
+// parseMasterKey decodes the base64 master key. Error messages must never
+// include the value.
+func parseMasterKey(raw string) ([]byte, error) {
+	if raw == "" {
+		return nil, fmt.Errorf("%s is required: set it to 32 random bytes, base64 encoded (generate one with: openssl rand -base64 32)", EnvMasterKey)
+	}
+	key, err := base64.StdEncoding.DecodeString(raw)
+	if err != nil {
+		return nil, fmt.Errorf("%s is not valid standard base64 (generate one with: openssl rand -base64 32)", EnvMasterKey)
+	}
+	if len(key) != MasterKeyLen {
+		return nil, fmt.Errorf("%s must decode to exactly %d bytes, got %d (generate one with: openssl rand -base64 32)", EnvMasterKey, MasterKeyLen, len(key))
+	}
+	return key, nil
+}
+
+// String redacts the master key so a Config is safe to print.
+func (c Config) String() string {
+	return fmt.Sprintf("Config{DataDir:%q Listen:%q BaseURL:%q LogFormat:%q MasterKey:[redacted]}",
+		c.DataDir, c.Listen, c.BaseURL, c.LogFormat)
+}

@@ -1,0 +1,76 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+// Package httpapi wires the HTTP router, middleware and handlers.
+package httpapi
+
+import (
+	"context"
+	"database/sql"
+	"io/fs"
+	"log/slog"
+	"net/http"
+	"net/url"
+	"time"
+)
+
+// Deps are the collaborators the HTTP layer needs.
+type Deps struct {
+	DB      *sql.DB
+	Log     *slog.Logger
+	Dist    fs.FS  // built SPA; may be empty or missing index.html
+	BaseURL string // public URL; enables HSTS when https
+}
+
+// NewHandler builds the full HTTP handler tree.
+func NewHandler(d Deps) http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /healthz", healthz(d.DB))
+	mux.HandleFunc("/api/v1/", apiNotFound)
+	mux.HandleFunc("/img/", func(w http.ResponseWriter, r *http.Request) {
+		http.NotFound(w, r) // image proxy arrives in a later phase
+	})
+	mux.Handle("/", spaHandler(d.Dist))
+
+	hsts := false
+	if u, err := url.Parse(d.BaseURL); err == nil && u.Scheme == "https" {
+		hsts = true
+	}
+
+	var h http.Handler = mux
+	h = securityHeaders(hsts, h)
+	h = logRequests(d.Log, h)
+	h = recoverPanics(d.Log, h)
+	return h
+}
+
+// NewServer returns an http.Server with conservative timeouts.
+func NewServer(addr string, h http.Handler, log *slog.Logger) *http.Server {
+	return &http.Server{
+		Addr:              addr,
+		Handler:           h,
+		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       30 * time.Second,
+		IdleTimeout:       120 * time.Second,
+		ErrorLog:          slog.NewLogLogger(log.Handler(), slog.LevelWarn),
+		// No WriteTimeout: the image proxy streams responses and enforces its
+		// own per-request deadlines.
+	}
+}
+
+func healthz(conn *sql.DB) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
+		defer cancel()
+		w.Header().Set("Cache-Control", "no-store")
+		if err := conn.PingContext(ctx); err != nil {
+			WriteJSON(w, http.StatusServiceUnavailable, map[string]string{"status": "unavailable"})
+			return
+		}
+		WriteJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+	}
+}
+
+func apiNotFound(w http.ResponseWriter, _ *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	WriteError(w, http.StatusNotFound, "not_found", "The requested resource was not found.")
+}

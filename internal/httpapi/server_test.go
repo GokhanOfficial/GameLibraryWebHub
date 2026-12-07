@@ -1,0 +1,141 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package httpapi
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"io"
+	"io/fs"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"testing/fstest"
+
+	"github.com/GokhanOfficial/GeekGameLibrary/internal/db"
+)
+
+func newTestServer(t *testing.T, dist fs.FS) (*httptest.Server, *sql.DB) {
+	t.Helper()
+	conn, err := db.Open(context.Background(), t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = conn.Close() })
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	srv := httptest.NewServer(NewHandler(Deps{DB: conn, Log: log, Dist: dist, BaseURL: "https://ggl.example.com"}))
+	t.Cleanup(srv.Close)
+	return srv, conn
+}
+
+func get(t *testing.T, url string) (*http.Response, string) {
+	t.Helper()
+	resp, err := http.Get(url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	b, _ := io.ReadAll(resp.Body)
+	return resp, string(b)
+}
+
+var testDist = fstest.MapFS{
+	"index.html":        {Data: []byte("<html>app</html>")},
+	"assets/app-abc.js": {Data: []byte("console.log(1)")},
+	"favicon.svg":       {Data: []byte("<svg/>")},
+}
+
+func TestHealthz(t *testing.T) {
+	srv, conn := newTestServer(t, testDist)
+	resp, body := get(t, srv.URL+"/healthz")
+	if resp.StatusCode != 200 || strings.TrimSpace(body) != `{"status":"ok"}` {
+		t.Fatalf("healthz = %d %q", resp.StatusCode, body)
+	}
+	_ = conn.Close()
+	resp, body = get(t, srv.URL+"/healthz")
+	if resp.StatusCode != http.StatusServiceUnavailable || strings.Contains(body, "closed") {
+		t.Fatalf("healthz with dead DB = %d %q", resp.StatusCode, body)
+	}
+}
+
+func TestAPINotFoundShape(t *testing.T) {
+	srv, _ := newTestServer(t, testDist)
+	resp, body := get(t, srv.URL+"/api/v1/nope")
+	if resp.StatusCode != 404 || !strings.HasPrefix(resp.Header.Get("Content-Type"), "application/json") {
+		t.Fatalf("got %d %s", resp.StatusCode, resp.Header.Get("Content-Type"))
+	}
+	var parsed struct {
+		Error struct{ Code, Message string } `json:"error"`
+	}
+	if err := json.Unmarshal([]byte(body), &parsed); err != nil || parsed.Error.Code != "not_found" || parsed.Error.Message == "" {
+		t.Fatalf("bad error body %q (%v)", body, err)
+	}
+}
+
+func TestSPA(t *testing.T) {
+	srv, _ := newTestServer(t, testDist)
+
+	resp, body := get(t, srv.URL+"/")
+	if resp.StatusCode != 200 || body != "<html>app</html>" || resp.Header.Get("Cache-Control") != "no-cache" {
+		t.Fatalf("index: %d %q %q", resp.StatusCode, body, resp.Header.Get("Cache-Control"))
+	}
+
+	resp, body = get(t, srv.URL+"/library/groups/3")
+	if resp.StatusCode != 200 || body != "<html>app</html>" {
+		t.Fatalf("fallback: %d %q", resp.StatusCode, body)
+	}
+
+	resp, _ = get(t, srv.URL+"/assets/app-abc.js")
+	if resp.StatusCode != 200 || resp.Header.Get("Cache-Control") != "public, max-age=31536000, immutable" {
+		t.Fatalf("asset: %d %q", resp.StatusCode, resp.Header.Get("Cache-Control"))
+	}
+
+	resp, _ = get(t, srv.URL+"/assets/missing.js")
+	if resp.StatusCode != 404 {
+		t.Fatalf("missing asset = %d, want 404", resp.StatusCode)
+	}
+
+	resp, _ = get(t, srv.URL+"/favicon.svg")
+	if resp.StatusCode != 200 || resp.Header.Get("Cache-Control") != "no-cache" {
+		t.Fatalf("favicon: %d %q", resp.StatusCode, resp.Header.Get("Cache-Control"))
+	}
+
+	// Path traversal attempts never escape the embedded FS.
+	resp, _ = get(t, srv.URL+"/..%2f..%2fetc/passwd")
+	if resp.StatusCode != 200 && resp.StatusCode != 404 {
+		t.Fatalf("traversal: %d", resp.StatusCode)
+	}
+
+	r, err := http.Post(srv.URL+"/", "text/plain", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.Body.Close()
+	if r.StatusCode != http.StatusMethodNotAllowed {
+		t.Fatalf("POST / = %d", r.StatusCode)
+	}
+}
+
+func TestSPAMissingIndex(t *testing.T) {
+	srv, _ := newTestServer(t, fstest.MapFS{".gitkeep": {}})
+	resp, body := get(t, srv.URL+"/")
+	if resp.StatusCode != http.StatusServiceUnavailable || !strings.Contains(body, "not embedded") {
+		t.Fatalf("fallback: %d %q", resp.StatusCode, body)
+	}
+}
+
+func TestSecurityHeaders(t *testing.T) {
+	srv, _ := newTestServer(t, testDist)
+	resp, _ := get(t, srv.URL+"/")
+	for _, h := range []string{"Content-Security-Policy", "X-Content-Type-Options", "Referrer-Policy", "X-Frame-Options", "Strict-Transport-Security"} {
+		if resp.Header.Get(h) == "" {
+			t.Errorf("missing header %s", h)
+		}
+	}
+	if resp.Header.Get("X-Frame-Options") != "DENY" {
+		t.Error("X-Frame-Options must be DENY")
+	}
+}

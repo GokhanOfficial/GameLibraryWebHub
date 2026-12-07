@@ -1,0 +1,20 @@
+{
+  "app": {
+    "name": "GeekGameLibrary",
+    "tagline": "Your game libraries, together."
+  },
+  "home": {
+    "placeholder": "Early rewrite in progress. This page only proves the frontend wiring."
+  },
+  "theme": {
+    "label": "Theme",
+    "light": "Light",
+    "dark": "Dark",
+    "system": "System"
+  },
+  "language": {
+    "label": "Language",
+    "en": "English",
+    "tr": "Türkçe"
+  }
+}

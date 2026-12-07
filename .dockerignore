@@ -1,0 +1,17 @@
+.git
+.github
+.claude
+.agents
+.env*
+!.env.example
+bin/
+data/
+node_modules/
+web/node_modules/
+web/dist/*
+!web/dist/.gitkeep
+docs/
+*.md
+Dockerfile
+.dockerignore
+compose*.yml

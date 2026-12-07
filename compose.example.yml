@@ -1,0 +1,20 @@
+# Minimal deployment. Copy to compose.yml and create .env from .env.example.
+services:
+  ggl:
+    image: ghcr.io/gokhanofficial/geekgamelibrary:edge
+    restart: unless-stopped
+    env_file: .env
+    volumes:
+      - ggl-data:/data
+    ports:
+      - "8080:8080"
+    # Behind a reverse proxy, publish the port on loopback only and let the
+    # proxy terminate TLS, for example:
+    #   ports: ["127.0.0.1:8080:8080"]
+    # Caddy:   ggl.example.com { reverse_proxy 127.0.0.1:8080 }
+    # nginx:   proxy_pass http://127.0.0.1:8080;  (forward Host and
+    #          X-Forwarded-Proto)
+    # Then set GGL_BASE_URL=https://ggl.example.com in .env.
+
+volumes:
+  ggl-data:

@@ -15,7 +15,16 @@ Self-hosted, invite-only web app that unifies users' Steam, Epic, GOG and Amazon
 
 ## Commands
 
-Filled in by F0 once the skeleton exists: build, test, lint, generate, run.
+Run from the repository root. Go 1.27 (auto-fetched via the `toolchain` line), Node 24 and `make` are required; `CGO_ENABLED=0` everywhere.
+
+- `make generate`: regenerate `internal/db/sqlc` (installs the pinned `sqlc` into `./bin` via `scripts/install-sqlc.sh`). Commit the output; CI fails on a diff.
+- `make migration name=<snake_case>`: new goose migration in `internal/db/migrations` (`go tool goose`).
+- `make test`: `go test ./...`. Frontend has no tests yet.
+- `make lint`: `go vet`, `golangci-lint` (uses `./bin/golangci-lint` or `$PATH`, skipped if absent; CI always runs it), then `npm run lint` and `npm run typecheck` in `web/`.
+- `make build`: `npm ci && npm run build` in `web/`, then a static `bin/ggl` with the SPA embedded.
+- `make run`: backend on `:8080`, data in `./data`; needs `GGL_MASTER_KEY` (`openssl rand -base64 32`).
+- `make web-dev`: Vite dev server proxying `/api`, `/img`, `/healthz` to `127.0.0.1:8080` (run `make run` alongside).
+- `docker build -t ggl:dev .`: full image build (not on the `tritron` live server).
 
 ## Friction log
 
