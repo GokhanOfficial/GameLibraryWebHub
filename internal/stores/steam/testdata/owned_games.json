@@ -1,0 +1,1 @@
+{"response":{"game_count":3,"games":[{"appid":10001,"name":"Fixture Game One","playtime_forever":125,"img_icon_url":"aaaa1111","rtime_last_played":1700000000},{"appid":10002,"name":"Fixture Game Two","playtime_forever":0,"img_icon_url":"bbbb2222","rtime_last_played":0},{"appid":10003,"name":"Fixture Game Three","playtime_forever":30,"rtime_last_played":1600000000}]}}
