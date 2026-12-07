@@ -66,8 +66,12 @@ type Options struct {
 	Registry *Registry
 	Log      *slog.Logger
 
-	// Interval between automatic syncs of one account (default 12h).
-	Interval time.Duration
+	// IntervalFunc returns the current interval between automatic syncs of
+	// one account (default DefaultInterval). It is called when a run
+	// schedules the next one, so an operator change applies without a
+	// restart. A nil func, an error or a non-positive result falls back to
+	// DefaultInterval.
+	IntervalFunc func(context.Context) time.Duration
 	// ManualCooldown is the minimum time between manual syncs of one
 	// account (default 5 minutes).
 	ManualCooldown time.Duration
@@ -89,9 +93,10 @@ type Service struct {
 	registry *Registry
 	log      *slog.Logger
 
-	interval, cooldown, fetchTimeout time.Duration
-	now                              func() time.Time
-	jitter                           func(time.Duration) time.Duration
+	interval               func(context.Context) time.Duration
+	cooldown, fetchTimeout time.Duration
+	now                    func() time.Time
+	jitter                 func(time.Duration) time.Duration
 
 	sem chan struct{}
 
@@ -105,16 +110,13 @@ type Service struct {
 func New(o Options) *Service {
 	s := &Service{
 		db: o.DB, q: sqlc.New(o.DB), sealer: o.Sealer, registry: o.Registry, log: o.Log,
-		interval: o.Interval, cooldown: o.ManualCooldown, fetchTimeout: o.FetchTimeout,
+		interval: o.IntervalFunc, cooldown: o.ManualCooldown, fetchTimeout: o.FetchTimeout,
 		now: o.Now, jitter: o.Jitter,
 		running: map[int64]bool{},
 		base:    context.Background(),
 	}
 	if s.log == nil {
 		s.log = slog.Default()
-	}
-	if s.interval <= 0 {
-		s.interval = DefaultInterval
 	}
 	if s.cooldown <= 0 {
 		s.cooldown = DefaultManualCooldown
@@ -153,8 +155,17 @@ func (s *Service) Start(ctx context.Context) {
 // Wait blocks until all background runs have finished.
 func (s *Service) Wait() { s.wg.Wait() }
 
-// Interval returns the configured automatic sync interval.
-func (s *Service) Interval() time.Duration { return s.interval }
+// intervalAt reads the current automatic sync interval. A source that fails or
+// reports a non-positive value falls back to DefaultInterval.
+func (s *Service) intervalAt(ctx context.Context) time.Duration {
+	if s.interval == nil {
+		return DefaultInterval
+	}
+	if d := s.interval(ctx); d > 0 {
+		return d
+	}
+	return DefaultInterval
+}
 
 // IsSyncing reports whether a run for the account is queued or in progress.
 func (s *Service) IsSyncing(accountID int64) bool {
@@ -314,16 +325,19 @@ func (s *Service) run(ctx context.Context, id int64) {
 		return
 	}
 	log := s.log.With("account", id, "store", acct.Store)
+	// Read the interval now, so a change made while this run was queued or
+	// running applies to the next schedule it computes.
+	retry := s.intervalAt(ctx)
 
 	conn, ok := s.registry.Connector(stores.Store(acct.Store))
 	if !ok {
-		s.setFailure(ctx, acct, StatusError, CodeStoreMissing, msgStoreGone, s.interval)
+		s.setFailure(ctx, acct, StatusError, CodeStoreMissing, msgStoreGone, retry)
 		return
 	}
 	creds, err := s.OpenCredentials(ctx, s.q, id)
 	if err != nil {
 		log.WarnContext(ctx, "sync: credentials unreadable")
-		s.setFailure(ctx, acct, StatusNeedsReauth, CodeCredsUnreadble, msgCredsGone, s.interval)
+		s.setFailure(ctx, acct, StatusNeedsReauth, CodeCredsUnreadble, msgCredsGone, retry)
 		return
 	}
 
@@ -342,13 +356,13 @@ func (s *Service) run(ctx context.Context, id int64) {
 	}
 
 	if ferr != nil {
-		s.handleFetchError(ctx, log, acct, ferr)
+		s.handleFetchError(ctx, log, acct, ferr, retry)
 		return
 	}
 	if err := s.apply(ctx, acct, res.Items); err != nil {
 		if ctx.Err() == nil {
 			log.ErrorContext(ctx, "sync: applying library failed", "err", err)
-			s.setFailure(ctx, acct, StatusError, CodeSyncFailed, msgSyncFailed, min(s.interval, failureRetryMax))
+			s.setFailure(ctx, acct, StatusError, CodeSyncFailed, msgSyncFailed, min(retry, failureRetryMax))
 		}
 		return
 	}
@@ -357,15 +371,15 @@ func (s *Service) run(ctx context.Context, id int64) {
 	}
 }
 
-func (s *Service) handleFetchError(ctx context.Context, log *slog.Logger, acct sqlc.StoreAccount, err error) {
+func (s *Service) handleFetchError(ctx context.Context, log *slog.Logger, acct sqlc.StoreAccount, err error, interval time.Duration) {
 	if ctx.Err() != nil {
 		return // shutting down: leave the account as it was
 	}
 	switch {
 	case errors.Is(err, stores.ErrNeedsReauth):
-		s.setFailure(ctx, acct, StatusNeedsReauth, CodeNeedsReauth, msgNeedsReauth, s.interval)
+		s.setFailure(ctx, acct, StatusNeedsReauth, CodeNeedsReauth, msgNeedsReauth, interval)
 	case errors.Is(err, stores.ErrPrivateProfile):
-		s.setFailure(ctx, acct, StatusWarning, CodePrivateProfile, msgPrivate, s.interval)
+		s.setFailure(ctx, acct, StatusWarning, CodePrivateProfile, msgPrivate, interval)
 	case errors.Is(err, stores.ErrRateLimited):
 		// Status stays as it was; only the retry moves up.
 		log.InfoContext(ctx, "sync: rate limited by the store")
@@ -378,7 +392,7 @@ func (s *Service) handleFetchError(ctx context.Context, log *slog.Logger, acct s
 		// Log the error class only; connector errors are written to be safe
 		// but are never shown to the user verbatim.
 		log.WarnContext(ctx, "sync: fetch failed", "err", err)
-		s.setFailure(ctx, acct, StatusError, CodeSyncFailed, msgSyncFailed, min(s.interval, failureRetryMax))
+		s.setFailure(ctx, acct, StatusError, CodeSyncFailed, msgSyncFailed, min(interval, failureRetryMax))
 	}
 }
 
@@ -407,8 +421,9 @@ func (s *Service) setFailure(ctx context.Context, acct sqlc.StoreAccount, status
 // ones and purges rows missing for more than MissingGrace.
 func (s *Service) apply(ctx context.Context, acct sqlc.StoreAccount, fetched []stores.OwnedItem) error {
 	items := dedupe(fetched)
+	interval := s.intervalAt(ctx)
 	if len(items) == 0 && acct.ItemCount > 0 {
-		s.setFailure(ctx, acct, StatusWarning, CodeEmptyFetch, msgEmptyFetch, s.interval)
+		s.setFailure(ctx, acct, StatusWarning, CodeEmptyFetch, msgEmptyFetch, interval)
 		return nil
 	}
 
@@ -480,7 +495,7 @@ func (s *Service) apply(ctx context.Context, acct sqlc.StoreAccount, fetched []s
 	}
 	if err := q.SyncSetSuccess(ctx, sqlc.SyncSetSuccessParams{
 		ItemCount: int64(len(items)), At: sql.NullInt64{Int64: now.Unix(), Valid: true},
-		NextSyncAt: s.nextAfter(s.interval), ID: acct.ID,
+		NextSyncAt: s.nextAfter(interval), ID: acct.ID,
 	}); err != nil {
 		return fmt.Errorf("record success: %w", err)
 	}

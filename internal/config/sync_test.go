@@ -25,9 +25,17 @@ func TestSyncIntervalAndSteamKey(t *testing.T) {
 	if strings.Contains(cfg.String(), cfg.SteamAPIKey) {
 		t.Error("String leaks the Steam API key")
 	}
-	for _, bad := range []string{"soon", "1s", "4m", "9999h", "-1h"} {
+	if raw, src, ok := cfg.SyncIntervalOverride(); !ok || raw != "90m" || src != SourceEnv {
+		t.Errorf("override = %q %q %v, want the environment value", raw, src, ok)
+	}
+	for _, bad := range []string{"soon", "1s", "4m", "10m", "14m", "721h", "9999h", "-1h"} {
 		if _, err := Load(env(map[string]string{EnvSyncInterval: bad}), Options{}); err == nil {
 			t.Errorf("%s=%q should fail", EnvSyncInterval, bad)
+		}
+	}
+	for _, ok := range []string{"15m", "720h"} {
+		if _, err := Load(env(map[string]string{EnvSyncInterval: ok}), Options{}); err != nil {
+			t.Errorf("%s=%q should be accepted: %v", EnvSyncInterval, ok, err)
 		}
 	}
 
@@ -38,5 +46,23 @@ func TestSyncIntervalAndSteamKey(t *testing.T) {
 	cfg, err = Load(env(map[string]string{EnvConfig: path}), Options{})
 	if err != nil || cfg.SyncInterval != 6*time.Hour || cfg.Source(SettingSyncInterval) != SourceFile {
 		t.Fatalf("file: %v %v", err, cfg.SyncInterval)
+	}
+	if raw, src, ok := cfg.SyncIntervalOverride(); !ok || raw != "6h" || src != SourceFile {
+		t.Errorf("override = %q %q %v, want the file value", raw, src, ok)
+	}
+
+	// The environment wins over the file.
+	cfg, err = Load(env(map[string]string{EnvConfig: path, EnvSyncInterval: "9h"}), Options{})
+	if err != nil || cfg.SyncInterval != 9*time.Hour || cfg.Source(SettingSyncInterval) != SourceEnv {
+		t.Fatalf("env over file: %v %v %v", err, cfg.SyncInterval, cfg.Source(SettingSyncInterval))
+	}
+
+	// Neither set it: the panel value decides, so there is no override.
+	cfg, err = Load(env(nil), Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if raw, src, ok := cfg.SyncIntervalOverride(); ok {
+		t.Errorf("override = %q %q, want none", raw, src)
 	}
 }

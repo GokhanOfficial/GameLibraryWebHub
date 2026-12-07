@@ -5,16 +5,24 @@ package settings
 import (
 	"context"
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/GokhanOfficial/GeekGameLibrary/internal/apierr"
 	"github.com/GokhanOfficial/GeekGameLibrary/internal/auth"
+	"github.com/GokhanOfficial/GeekGameLibrary/internal/config"
 	"github.com/GokhanOfficial/GeekGameLibrary/internal/db"
 )
 
 func newSvc(t *testing.T, env map[string]string) *Service {
+	t.Helper()
+	return newSvcWith(t, Options{Getenv: func(k string) string { return env[k] }})
+}
+
+func newSvcWith(t *testing.T, o Options) *Service {
 	t.Helper()
 	ctx := context.Background()
 	conn, err := db.Open(ctx, t.TempDir())
@@ -25,11 +33,26 @@ func newSvc(t *testing.T, env map[string]string) *Service {
 	if _, err := db.Migrate(ctx, conn); err != nil {
 		t.Fatal(err)
 	}
-	s, err := New(conn, func(k string) string { return env[k] }, nil)
+	s, err := New(conn, o)
 	if err != nil {
 		t.Fatal(err)
 	}
 	return s
+}
+
+// configSvc builds the service the way cmd/ggl does: internal/config loads the
+// environment and the file, and its values are handed over as fixed.
+func configSvc(t *testing.T, getenv func(string) string) *Service {
+	t.Helper()
+	cfg, err := config.Load(getenv, config.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fixed := map[string]Fixed{}
+	if raw, src, ok := cfg.SyncIntervalOverride(); ok {
+		fixed[KeySyncInterval] = Fixed{Value: raw, Source: string(src)}
+	}
+	return newSvcWith(t, Options{Getenv: getenv, Fixed: fixed})
 }
 
 func patch(t *testing.T, s *Service, body string) (map[string]Entry, error) {
@@ -78,17 +101,66 @@ func TestSecretsAreNeverReturned(t *testing.T) {
 }
 
 func TestEnvLocksSetting(t *testing.T) {
-	s := newSvc(t, map[string]string{"GGL_SYNC_INTERVAL": "6h"})
-	all, _ := s.All(context.Background())
-	if e := all["sync.interval"]; e.Value != "6h" || !e.Locked || e.Source != SourceEnv {
-		t.Fatalf("sync.interval = %+v", e)
+	s := configSvc(t, func(k string) string {
+		if k == config.EnvSyncInterval {
+			return "6h"
+		}
+		return ""
+	})
+	assertLockedInterval(t, s, "6h", SourceEnv, 6*time.Hour)
+}
+
+func TestFileLocksSetting(t *testing.T) {
+	path := writeConfig(t, "sync_interval: 8h\n")
+	s := configSvc(t, func(k string) string {
+		if k == config.EnvConfig {
+			return path
+		}
+		return ""
+	})
+	assertLockedInterval(t, s, "8h", SourceFile, 8*time.Hour)
+}
+
+func TestEnvWinsOverFile(t *testing.T) {
+	path := writeConfig(t, "sync_interval: 8h\n")
+	s := configSvc(t, func(k string) string {
+		switch k {
+		case config.EnvConfig:
+			return path
+		case config.EnvSyncInterval:
+			return "3h"
+		}
+		return ""
+	})
+	assertLockedInterval(t, s, "3h", SourceEnv, 3*time.Hour)
+}
+
+func writeConfig(t *testing.T, body string) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "ggl.yaml")
+	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
 	}
-	_, err := patch(t, s, `{"sync.interval":"2h"}`)
-	if !apierr.Is(err, "setting_locked") {
+	return path
+}
+
+// assertLockedInterval checks the panel view and the effective value of an
+// interval fixed by the environment or the file, and that it cannot be patched.
+func assertLockedInterval(t *testing.T, s *Service, value, source string, want time.Duration) {
+	t.Helper()
+	ctx := context.Background()
+	all, err := s.All(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if e := all[KeySyncInterval]; e.Value != value || !e.Locked || e.Source != source {
+		t.Fatalf("sync.interval = %+v, want %q from %s locked", e, value, source)
+	}
+	if _, err := patch(t, s, `{"sync.interval":"2h"}`); !apierr.Is(err, "setting_locked") {
 		t.Fatalf("locked patch = %v", err)
 	}
-	if d, _ := s.Duration(context.Background(), "sync.interval"); d != 6*time.Hour {
-		t.Fatalf("effective = %s", d)
+	if d, err := s.Duration(ctx, KeySyncInterval); err != nil || d != want {
+		t.Fatalf("effective = %s (err %v), want %s", d, err, want)
 	}
 }
 
@@ -145,16 +217,32 @@ func TestPatchIsAtomic(t *testing.T) {
 	}
 }
 
-func TestInvalidEnvFailsFast(t *testing.T) {
+func TestInvalidFixedValueFailsFast(t *testing.T) {
 	conn := newSvc(t, nil).db
-	for _, v := range []string{"abc", "1s", "9999h"} {
-		if _, err := New(conn, func(k string) string {
-			if k == "GGL_SYNC_INTERVAL" {
-				return v
-			}
-			return ""
-		}, nil); err == nil {
-			t.Fatalf("GGL_SYNC_INTERVAL=%q accepted", v)
+	for _, v := range []string{"abc", "10m", "1s", "9999h"} {
+		if _, err := New(conn, Options{Fixed: map[string]Fixed{KeySyncInterval: {Value: v, Source: SourceEnv}}}); err == nil {
+			t.Fatalf("sync interval %q accepted", v)
+		}
+	}
+	if _, err := New(conn, Options{Fixed: map[string]Fixed{KeySyncInterval: {Value: "6h", Source: SourceDB}}}); err == nil {
+		t.Fatal("an unknown source must be rejected")
+	}
+	if _, err := New(conn, Options{Fixed: map[string]Fixed{"nope": {Value: "6h", Source: SourceEnv}}}); err == nil {
+		t.Fatal("an unknown key must be rejected")
+	}
+}
+
+func TestIntervalRangeMatchesConfig(t *testing.T) {
+	s := newSvc(t, nil)
+	for _, ok := range []string{"15m", "720h", "12h"} {
+		if _, err := patch(t, s, `{"sync.interval":"`+ok+`"}`); err != nil {
+			t.Fatalf("%q rejected: %v", ok, err)
+		}
+	}
+	var ve *auth.ValidationError
+	for _, bad := range []string{"14m", "721h", "30d"} {
+		if _, err := patch(t, s, `{"sync.interval":"`+bad+`"}`); !errorsAs(err, &ve) {
+			t.Fatalf("%q accepted", bad)
 		}
 	}
 }

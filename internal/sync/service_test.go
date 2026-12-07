@@ -11,6 +11,7 @@ import (
 	"io"
 	"log/slog"
 	stdsync "sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -68,14 +69,15 @@ func (c *clock) Add(d time.Duration) {
 }
 
 type env struct {
-	db     *sql.DB
-	q      *sqlc.Queries
-	svc    *Service
-	conn   *fakeConn
-	clock  *clock
-	sealer *crypto.Sealer
-	acct   int64
-	user   int64
+	db       *sql.DB
+	q        *sqlc.Queries
+	svc      *Service
+	conn     *fakeConn
+	clock    *clock
+	sealer   *crypto.Sealer
+	interval atomic.Int64 // the value the IntervalFunc currently reports
+	acct     int64
+	user     int64
 }
 
 func newEnv(t *testing.T) *env {
@@ -97,9 +99,11 @@ func newEnv(t *testing.T) *env {
 	reg := &Registry{byStore: map[stores.Store]stores.Connector{stores.GOG: fc}}
 	clk := &clock{t: time.Unix(1_800_000_000, 0)}
 	e := &env{db: conn, q: sqlc.New(conn), conn: fc, clock: clk, sealer: sealer}
+	e.setInterval(12 * time.Hour)
 	e.svc = New(Options{
 		DB: conn, Sealer: sealer, Registry: reg, Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
-		Interval: 12 * time.Hour, Now: clk.Now, Jitter: func(time.Duration) time.Duration { return 0 },
+		IntervalFunc: func(context.Context) time.Duration { return time.Duration(e.interval.Load()) },
+		Now:          clk.Now, Jitter: func(time.Duration) time.Duration { return 0 },
 	})
 	t.Cleanup(e.svc.Wait)
 
@@ -127,6 +131,10 @@ func (e *env) addAccount(t *testing.T, user int64, ext string, creds []byte) int
 	}
 	return id
 }
+
+// setInterval changes what the IntervalFunc reports, as an admin-panel patch
+// does in production.
+func (e *env) setInterval(d time.Duration) { e.interval.Store(int64(d)) }
 
 func items(n int) []stores.OwnedItem {
 	out := make([]stores.OwnedItem, n)
@@ -198,6 +206,46 @@ func TestSuccessfulSyncStoresEverything(t *testing.T) {
 	}
 	if pm.Int64 != 90 || lp.Int64 != played.Unix() {
 		t.Errorf("playtime %+v lastPlayed %+v", pm, lp)
+	}
+}
+
+func TestChangedIntervalAppliesToTheNextRun(t *testing.T) {
+	e := newEnv(t)
+	e.conn.set(stores.LibraryResult{Items: items(1)}, nil)
+	e.sync(t)
+	if got, want := e.account(t).NextSyncAt, e.clock.Now().Add(12*time.Hour).Unix(); got != want {
+		t.Fatalf("next_sync_at = %d, want %d", got, want)
+	}
+
+	// A shorter interval applies to the run that schedules next, without a
+	// restart.
+	e.setInterval(30 * time.Minute)
+	e.clock.Add(time.Hour)
+	e.sync(t)
+	if got, want := e.account(t).NextSyncAt, e.clock.Now().Add(30*time.Minute).Unix(); got != want {
+		t.Fatalf("next_sync_at = %d after the interval changed, want %d", got, want)
+	}
+
+	// Failures are retried after the interval too, capped at failureRetryMax.
+	e.setInterval(3 * time.Hour)
+	e.conn.set(stores.LibraryResult{}, errors.New("boom"))
+	e.sync(t)
+	a := e.account(t)
+	if a.Status != StatusError {
+		t.Fatalf("status = %q after a failed run, want %q", a.Status, StatusError)
+	}
+	if want := e.clock.Now().Add(failureRetryMax).Unix(); a.NextSyncAt != want {
+		t.Fatalf("next_sync_at = %d after a failure, want %d (capped)", a.NextSyncAt, want)
+	}
+}
+
+func TestNonPositiveIntervalFallsBackToDefault(t *testing.T) {
+	e := newEnv(t)
+	e.setInterval(0) // as when the settings lookup fails
+	e.conn.set(stores.LibraryResult{Items: items(1)}, nil)
+	e.sync(t)
+	if got, want := e.account(t).NextSyncAt, e.clock.Now().Add(DefaultInterval).Unix(); got != want {
+		t.Fatalf("next_sync_at = %d, want the default %d", got, want)
 	}
 }
 

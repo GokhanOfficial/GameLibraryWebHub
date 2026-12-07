@@ -16,6 +16,7 @@ import (
 	"github.com/GokhanOfficial/GeekGameLibrary/internal/httpapi"
 	"github.com/GokhanOfficial/GeekGameLibrary/internal/imgproxy"
 	"github.com/GokhanOfficial/GeekGameLibrary/internal/library"
+	"github.com/GokhanOfficial/GeekGameLibrary/internal/settings"
 	syncsvc "github.com/GokhanOfficial/GeekGameLibrary/internal/sync"
 )
 
@@ -26,7 +27,7 @@ type storeServices struct {
 	sync *syncsvc.Service
 }
 
-func newStoreServices(conn *sql.DB, cfg config.Config, keys crypto.Keys, log *slog.Logger) (storeServices, error) {
+func newStoreServices(conn *sql.DB, cfg config.Config, keys crypto.Keys, set *settings.Service, log *slog.Logger) (storeServices, error) {
 	sealer, err := crypto.NewSealer(keys.TokenEncryption)
 	if err != nil {
 		return storeServices{}, fmt.Errorf("token sealer: %w", err)
@@ -39,8 +40,18 @@ func newStoreServices(conn *sql.DB, cfg config.Config, keys crypto.Keys, log *sl
 		log.Warn("GGL_STEAM_API_KEY is not set: Steam libraries can only sync with a per-account API key")
 	}
 
+	// The interval is read from the settings service at every scheduling
+	// decision, so an admin-panel change applies without a restart (D20).
 	syncSvc := syncsvc.New(syncsvc.Options{
-		DB: conn, Sealer: sealer, Registry: registry, Log: log, Interval: cfg.SyncInterval,
+		DB: conn, Sealer: sealer, Registry: registry, Log: log,
+		IntervalFunc: func(ctx context.Context) time.Duration {
+			d, err := set.Duration(ctx, settings.KeySyncInterval)
+			if err != nil {
+				log.WarnContext(ctx, "sync: reading the sync interval failed, using the default", "err", err)
+				return syncsvc.DefaultInterval
+			}
+			return d
+		},
 	})
 	signer := imgproxy.NewSigner(keys.ImageSigning)
 	return storeServices{

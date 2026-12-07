@@ -51,11 +51,13 @@ const (
 	SettingSyncInterval = "sync_interval"
 )
 
-// Sync interval bounds. The default matches decision D14.
+// Sync interval bounds. The default matches decision D14. internal/settings
+// reuses the bounds, so the environment, the config file and the admin panel
+// accept exactly the same range.
 const (
 	DefaultSyncInterval = 12 * time.Hour
-	MinSyncInterval     = 5 * time.Minute
-	MaxSyncInterval     = 30 * 24 * time.Hour
+	MinSyncInterval     = 15 * time.Minute
+	MaxSyncInterval     = 720 * time.Hour
 )
 
 // MasterKeyLen is the required decoded length of the master key in bytes.
@@ -106,6 +108,17 @@ func (c Config) Source(setting string) Source {
 		return s
 	}
 	return SourceDefault
+}
+
+// SyncIntervalOverride reports the sync interval as written in the environment
+// or the config file, together with its source, so internal/settings can show
+// it as locked (D20). ok is false when neither set it: the admin-panel value
+// or the default then applies.
+func (c Config) SyncIntervalOverride() (raw string, src Source, ok bool) {
+	if c.syncIntervalRaw == "" {
+		return "", SourceDefault, false
+	}
+	return c.syncIntervalRaw, c.Source(SettingSyncInterval), true
 }
 
 // Options tune Load.

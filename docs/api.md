@@ -186,7 +186,7 @@ All admin routes need the admin role (`403 forbidden` otherwise).
 | DELETE | `/admin/users/{id}` | 204; `cannot_delete_self` / `last_admin` 409; groups they own pass to the longest-standing other member, or are deleted when nobody else is in them |
 | GET / POST | `/admin/invites` | instance invites (`{invites}`); POST `{maxUses, expiresInHours}` returns 201 `{url, invite}` once |
 | DELETE | `/admin/invites/{id}` | 204 |
-| GET | `/admin/settings` | `{[key]: {value, locked, source}}`; `source` is `env`, `db` or `default` |
+| GET | `/admin/settings` | `{[key]: {value, locked, source}}`; `source` is `env`, `file`, `db` or `default` |
 | PATCH | `/admin/settings` | `{[key]: value \| null}`; null resets to the default; unknown key `unknown_setting` 400, invalid value `setting_invalid` 400, env-set or env-only key `setting_locked` 409; all-or-nothing |
 
 ```ts
@@ -197,7 +197,7 @@ type AdminUser = {
 };
 ```
 
-Settings keys: `sync.interval` (duration string such as `"12h"`, 15m to 720h, editable, env `GGL_SYNC_INTERVAL`), `igdb.client_id` (env only), `steam.api_key` and `igdb.client_secret` (secrets, env only; value is `{"set": boolean}`, never the secret). Env-only keys are always `locked`.
+Settings keys: `sync.interval` (duration string such as `"12h"`, 15m to 720h, editable, set by `GGL_SYNC_INTERVAL` or the `sync_interval` config file key), `igdb.client_id` (env only), `steam.api_key` and `igdb.client_secret` (secrets, env only; value is `{"set": boolean}`, never the secret). Precedence is environment > config file > admin panel > default, so a key set by the environment or the file reports that `source` and is `locked`, and PATCH returns `setting_locked` for it. Env-only keys always report `env` and are `locked`. A panel change to `sync.interval` applies to the next scheduled sync without a restart.
 
 Sync and catalog routes:
 

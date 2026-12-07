@@ -102,6 +102,18 @@ func serve(getenv func(string) string, stderr io.Writer) int {
 	return 0
 }
 
+// fixedSettings maps the values the configuration loader took from the
+// environment or the config file to their admin-panel keys (D20). The panel
+// shows these as locked, and the panel value applies only when neither set
+// them.
+func fixedSettings(cfg config.Config) map[string]settings.Fixed {
+	fixed := make(map[string]settings.Fixed, 1)
+	if raw, src, ok := cfg.SyncIntervalOverride(); ok {
+		fixed[settings.KeySyncInterval] = settings.Fixed{Value: raw, Source: string(src)}
+	}
+	return fixed
+}
+
 func runServer(ctx context.Context, cfg config.Config, getenv func(string) string, log *slog.Logger) error {
 	conn, err := db.Open(ctx, cfg.DataDir)
 	if err != nil {
@@ -132,11 +144,11 @@ func runServer(ctx context.Context, cfg config.Config, getenv func(string) strin
 	}
 
 	authSvc := auth.NewService(auth.ServiceDeps{DB: conn, Hasher: hasher, Limiter: limiter, Log: log})
-	settingsSvc, err := settings.New(conn, getenv, nil)
+	settingsSvc, err := settings.New(conn, settings.Options{Getenv: getenv, Fixed: fixedSettings(cfg)})
 	if err != nil {
 		return fmt.Errorf("configuration error: %w", err)
 	}
-	store, err := newStoreServices(conn, cfg, keys, log)
+	store, err := newStoreServices(conn, cfg, keys, settingsSvc, log)
 	if err != nil {
 		return err
 	}

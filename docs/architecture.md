@@ -132,7 +132,7 @@ Order of precedence: environment > config file > admin-panel setting > default. 
 | Trusted proxies | `GGL_TRUSTED_PROXIES` | Comma-separated IPs/CIDRs of reverse proxies whose `X-Forwarded-For` / `CF-Connecting-IP` are trusted for the client IP. Default: none. List only proxies that overwrite these headers. |
 | Steam Web API key | `GGL_STEAM_API_KEY` | Instance-wide key. |
 | IGDB credentials | `GGL_IGDB_CLIENT_ID`, `GGL_IGDB_CLIENT_SECRET` | Twitch application. |
-| Sync interval | `GGL_SYNC_INTERVAL` | Default `12h`. |
+| Sync interval | `GGL_SYNC_INTERVAL`, file key `sync_interval` | Default `12h`, between 15m and 720h. The admin-panel setting `sync.interval` (same range) applies only when neither the environment nor the file sets it; `internal/settings` is the single runtime source and the sync engine reads the value at every scheduling decision. |
 
 ## Frontend
 

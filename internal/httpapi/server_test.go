@@ -54,7 +54,7 @@ func newTestServerWith(t *testing.T, dist fs.FS, baseURL string) (*httptest.Serv
 		origins = []string{baseURL}
 	}
 	authSvc := auth.NewService(auth.ServiceDeps{DB: conn, Hasher: hasher, Limiter: limiter, Log: log})
-	settingsSvc, err := settings.New(conn, func(string) string { return "" }, nil)
+	settingsSvc, err := settings.New(conn, settings.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
