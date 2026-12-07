@@ -25,6 +25,9 @@ type Deps struct {
 	Auth     *auth.Service
 	Sessions *auth.Sessions
 	ClientIP *auth.ClientIP
+
+	// Store holds the library, store account, sync and image proxy services.
+	Store StoreDeps
 }
 
 // NewHandler builds the full HTTP handler tree.
@@ -38,13 +41,12 @@ func NewHandler(d Deps) http.Handler {
 	api := http.NewServeMux()
 	api.HandleFunc("/api/v1/", apiNotFound)
 	(&authAPI{svc: d.Auth, sessions: d.Sessions, clientIP: d.ClientIP, secure: hsts, log: d.Log}).register(api)
+	registerStoreRoutes(api, d.Store, d.Log)
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", healthz(d.DB))
 	mux.Handle("/api/v1/", noStore(d.Sessions.Middleware(api)))
-	mux.HandleFunc("/img/", func(w http.ResponseWriter, r *http.Request) {
-		http.NotFound(w, r) // image proxy arrives in a later phase
-	})
+	mux.Handle("/img/", imagesHandler(d.Store))
 	mux.Handle("/", spaHandler(d.Dist))
 
 	var h http.Handler = mux

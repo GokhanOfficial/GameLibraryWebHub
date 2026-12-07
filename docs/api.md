@@ -6,7 +6,7 @@ JSON over `/api/v1`. This is the contract between the Go backend and the React a
 
 ## Library loading model
 
-A library (personal or group) is returned as one snapshot and filtered, sorted and counted in the browser. Libraries are a few thousand games at most, the payload is small after compression, and client-side filtering keeps filter counts and keyboard navigation instant. The snapshot carries an `ETag`; clients revalidate with `If-None-Match`.
+A library (personal or group) is returned as one snapshot and filtered, sorted and counted in the browser. Libraries are a few thousand games at most, the payload is small after compression, and client-side filtering keeps filter counts and keyboard navigation instant. The snapshot carries a weak `ETag` (a hash of the content, so it changes when anything visible to the caller changes, including hiding a game); clients revalidate with `If-None-Match` and get `304`. Snapshots are sent `Cache-Control: private, no-cache` (they depend on the caller) and gzip-compressed when the client accepts it. List endpoints (`/libraries`, `/libraries/{scope}/recent`, `/accounts`, `/admin/sync`) return bare JSON arrays. A scope the caller may not read (unknown group, not a member, malformed) is always `404 not_found`.
 
 ## Session and profile
 
@@ -106,11 +106,15 @@ Filters the client implements on `games`: ownership (`all`, `mine`, `missing` = 
 | GET | `/accounts` | `StoreAccount[]` (mine) |
 | POST | `/accounts/link/{store}` | `LinkStart` |
 | POST | `/accounts/link/{store}/complete` | `{flowId, input}` for paste flows; returns `StoreAccount` |
-| GET | `/accounts/link/steam/callback` | Steam OpenID return URL; redirects to the SPA |
-| POST | `/accounts/{id}/sync` | 202; 429 with `retryAfter` during cooldown |
-| PUT | `/accounts/{id}/steam-api-key` | `{apiKey}`; validated before saving |
-| DELETE | `/accounts/{id}/steam-api-key` | |
-| DELETE | `/accounts/{id}` | unlinks and deletes credentials and ownerships |
+| GET | `/accounts/link/steam/callback?flow=` | Steam OpenID return URL. Needs the session cookie; always answers `303` to the SPA: `/accounts?linked=steam` or `/accounts?error=<code>` |
+| POST | `/accounts/{id}/sync` | 202 with the `StoreAccount` (`syncing`); 429 `sync_cooldown` with `retryAfter` (seconds, also `Retry-After`) during the 5-minute cooldown |
+| PUT | `/accounts/{id}/steam-api-key` | `{apiKey}`; validated against Steam before saving; returns the `StoreAccount` and starts a sync |
+| DELETE | `/accounts/{id}/steam-api-key` | returns the `StoreAccount` and starts a sync |
+| DELETE | `/accounts/{id}` | 204; unlinks (Amazon devices are deregistered best effort) and deletes credentials and ownerships |
+
+Link flow details. `POST /accounts/link/{store}` replaces any open flow of that store. A flow lives 15 minutes, belongs to the user who started it and is single-use (the Steam callback consumes it at once; a paste flow ends on success or any error except `invalid_input`, so a mistyped paste can be retried). `complete` answers with the `StoreAccount` and starts the first sync. Paste endpoint errors: `400 invalid_input`, `400 link_expired`, `400 wrong_flow` (Steam has no paste step), `409 account_linked_elsewhere`, `429 rate_limited`, `502 upstream_error`. Callback `error` codes: `session_required`, `link_expired`, `invalid_input`, `account_linked_elsewhere`, `store_unavailable`, `link_failed`. Steam linking is available only when `GGL_BASE_URL` is set (`400 store_unavailable` otherwise). API key errors: `400 invalid_api_key`, `400 api_key_cannot_read_library`, `400 not_steam_account`.
+
+Account `status` / `statusCode`: `ok`; `warning` with `private_profile` (library hidden) or `empty_fetch` (the store returned nothing, existing data kept); `needs_reauth` with `needs_reauth` or `credentials_unreadable`; `error` with `sync_failed` or `store_unavailable`. `lastError` is a fixed user-safe sentence, never store error text.
 
 ```ts
 type StoreAccount = {
@@ -164,6 +168,16 @@ A user's first joined group becomes their `defaultGroupId` when it is null.
 | DELETE | `/admin/invites/{id}` | |
 | GET | `/admin/settings` | `{key: {value, locked, source}}` |
 | PATCH | `/admin/settings` | unlocked keys only |
-| GET | `/admin/sync` | accounts with status, for the sync overview |
+| GET | `/admin/sync` | every store account with its status, for the sync overview; see `AdminSyncAccount` below |
 | POST | `/admin/games/merge` | `{targetId, sourceIds}`; locks the moved products |
 | POST | `/admin/products/{id}/split` | moves a product to a new canonical game and locks it |
+
+```ts
+type AdminSyncAccount = {
+  id: number; userId: number; username: string; userDisplayName: string;
+  store: Store; displayName: string;
+  status: "ok" | "warning" | "needs_reauth" | "error"; statusCode: string | null;
+  lastError: string | null; lastSyncAt: string | null; lastSuccessAt: string | null;
+  nextSyncAt: string; itemCount: number; syncing: boolean;
+};
+```

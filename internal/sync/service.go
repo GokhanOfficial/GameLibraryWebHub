@@ -1,0 +1,555 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package sync
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"math/rand/v2"
+	stdsync "sync"
+	"time"
+
+	"github.com/GokhanOfficial/GeekGameLibrary/internal/crypto"
+	"github.com/GokhanOfficial/GeekGameLibrary/internal/db/sqlc"
+	"github.com/GokhanOfficial/GeekGameLibrary/internal/matching"
+	"github.com/GokhanOfficial/GeekGameLibrary/internal/stores"
+)
+
+// Defaults for Options.
+const (
+	DefaultInterval       = 12 * time.Hour
+	DefaultManualCooldown = 5 * time.Minute
+	DefaultConcurrency    = 3
+	DefaultFetchTimeout   = 15 * time.Minute
+	// MissingGrace is how long an item may stay absent before its ownership
+	// row is deleted (decision D13).
+	MissingGrace = 30 * 24 * time.Hour
+
+	rateLimitedRetry = 15 * time.Minute
+	failureRetryMax  = time.Hour
+)
+
+// Account status values and machine-readable status codes.
+const (
+	StatusOK          = "ok"
+	StatusWarning     = "warning"
+	StatusNeedsReauth = "needs_reauth"
+	StatusError       = "error"
+
+	CodePrivateProfile = "private_profile"
+	CodeEmptyFetch     = "empty_fetch"
+	CodeNeedsReauth    = "needs_reauth"
+	CodeSyncFailed     = "sync_failed"
+	CodeStoreMissing   = "store_unavailable"
+	CodeCredsUnreadble = "credentials_unreadable"
+)
+
+// User-safe messages stored in store_accounts.last_error. Raw error text from
+// connectors never reaches the database or the API.
+const (
+	msgPrivate     = "The library is private. Make game details public on the store, or add your own API key."
+	msgEmptyFetch  = "The store returned no games. The existing library was kept."
+	msgNeedsReauth = "Sign in again to reconnect this account."
+	msgSyncFailed  = "The sync failed. It will be retried automatically."
+	msgStoreGone   = "This store is not available on this server."
+	msgCredsGone   = "The stored credentials could not be read. Sign in again to reconnect this account." //nolint:gosec // G101: user-facing text
+)
+
+// Options configures a Service.
+type Options struct {
+	DB       *sql.DB
+	Sealer   *crypto.Sealer
+	Registry *Registry
+	Log      *slog.Logger
+
+	// Interval between automatic syncs of one account (default 12h).
+	Interval time.Duration
+	// ManualCooldown is the minimum time between manual syncs of one
+	// account (default 5 minutes).
+	ManualCooldown time.Duration
+	// Concurrency bounds simultaneous runs (default 3).
+	Concurrency  int
+	FetchTimeout time.Duration
+
+	// Now and Jitter are test hooks. Jitter returns the random offset added
+	// to a delay (default: up to +-10%).
+	Now    func() time.Time
+	Jitter func(d time.Duration) time.Duration
+}
+
+// Service runs account syncs. It is safe for concurrent use.
+type Service struct {
+	db       *sql.DB
+	q        *sqlc.Queries
+	sealer   *crypto.Sealer
+	registry *Registry
+	log      *slog.Logger
+
+	interval, cooldown, fetchTimeout time.Duration
+	now                              func() time.Time
+	jitter                           func(time.Duration) time.Duration
+
+	sem chan struct{}
+
+	mu      stdsync.Mutex
+	running map[int64]bool // accounts queued or running
+	base    context.Context
+	wg      stdsync.WaitGroup
+}
+
+// New returns a Service. Call Start to give background runs a lifetime.
+func New(o Options) *Service {
+	s := &Service{
+		db: o.DB, q: sqlc.New(o.DB), sealer: o.Sealer, registry: o.Registry, log: o.Log,
+		interval: o.Interval, cooldown: o.ManualCooldown, fetchTimeout: o.FetchTimeout,
+		now: o.Now, jitter: o.Jitter,
+		running: map[int64]bool{},
+		base:    context.Background(),
+	}
+	if s.log == nil {
+		s.log = slog.Default()
+	}
+	if s.interval <= 0 {
+		s.interval = DefaultInterval
+	}
+	if s.cooldown <= 0 {
+		s.cooldown = DefaultManualCooldown
+	}
+	if s.fetchTimeout <= 0 {
+		s.fetchTimeout = DefaultFetchTimeout
+	}
+	if s.now == nil {
+		s.now = time.Now
+	}
+	if s.jitter == nil {
+		s.jitter = func(d time.Duration) time.Duration {
+			span := int64(d) / 5 // +-10%
+			if span <= 0 {
+				return 0
+			}
+			return time.Duration(rand.Int64N(span) - span/2) //nolint:gosec // G404: scheduling jitter, not security
+		}
+	}
+	n := o.Concurrency
+	if n <= 0 {
+		n = DefaultConcurrency
+	}
+	s.sem = make(chan struct{}, n)
+	return s
+}
+
+// Start sets the context that bounds background runs: when it is canceled,
+// in-flight fetches are interrupted. Call Wait after canceling.
+func (s *Service) Start(ctx context.Context) {
+	s.mu.Lock()
+	s.base = ctx
+	s.mu.Unlock()
+}
+
+// Wait blocks until all background runs have finished.
+func (s *Service) Wait() { s.wg.Wait() }
+
+// Interval returns the configured automatic sync interval.
+func (s *Service) Interval() time.Duration { return s.interval }
+
+// IsSyncing reports whether a run for the account is queued or in progress.
+func (s *Service) IsSyncing(accountID int64) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.running[accountID]
+}
+
+func (s *Service) claim(id int64) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.running[id] {
+		return false
+	}
+	s.running[id] = true
+	return true
+}
+
+func (s *Service) release(id int64) {
+	s.mu.Lock()
+	delete(s.running, id)
+	s.mu.Unlock()
+}
+
+// Enqueue starts a background run for the account. It returns false when a
+// run for that account is already queued or in progress (one run per
+// account).
+func (s *Service) Enqueue(accountID int64) bool {
+	if !s.claim(accountID) {
+		return false
+	}
+	s.mu.Lock()
+	ctx := s.base
+	s.mu.Unlock()
+	s.wg.Go(func() {
+		defer s.release(accountID)
+		select {
+		case s.sem <- struct{}{}:
+			defer func() { <-s.sem }()
+		case <-ctx.Done():
+			return
+		}
+		s.run(ctx, accountID)
+	})
+	return true
+}
+
+// RunAccount runs one sync synchronously. It returns false without doing
+// anything when a run for the account is already queued or in progress.
+func (s *Service) RunAccount(ctx context.Context, accountID int64) bool {
+	if !s.claim(accountID) {
+		return false
+	}
+	defer s.release(accountID)
+	s.run(ctx, accountID)
+	return true
+}
+
+// ErrNotFound: the account does not exist or belongs to someone else.
+var ErrNotFound = errors.New("sync: account not found")
+
+// CooldownError is returned by RequestManual during the cooldown.
+type CooldownError struct{ RetryAfter time.Duration }
+
+func (e *CooldownError) Error() string {
+	return fmt.Sprintf("manual sync available in %s", e.RetryAfter.Round(time.Second))
+}
+
+// RequestManual starts a manual sync of the user's account in the background.
+// The cooldown is claimed atomically, so concurrent requests start at most
+// one run.
+func (s *Service) RequestManual(ctx context.Context, userID, accountID int64) error {
+	acct, err := s.q.AcctGetForUser(ctx, sqlc.AcctGetForUserParams{ID: accountID, UserID: userID})
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrNotFound
+	}
+	if err != nil {
+		return fmt.Errorf("sync: load account: %w", err)
+	}
+	now := s.now()
+	n, err := s.q.AcctStartManualSync(ctx, sqlc.AcctStartManualSyncParams{
+		CooldownEnd: sql.NullInt64{Int64: now.Add(s.cooldown).Unix(), Valid: true},
+		ID:          accountID,
+		UserID:      userID,
+		Now:         sql.NullInt64{Int64: now.Unix(), Valid: true},
+	})
+	if err != nil {
+		return fmt.Errorf("sync: start manual sync: %w", err)
+	}
+	if n == 0 {
+		wait := time.Unix(acct.ManualSyncAfter.Int64, 0).Sub(now)
+		return &CooldownError{RetryAfter: max(wait, time.Second)}
+	}
+	s.Enqueue(accountID)
+	return nil
+}
+
+// ScheduleNow makes the account due immediately and starts a run (after a new
+// link or a new API key). It does not use the manual cooldown.
+func (s *Service) ScheduleNow(ctx context.Context, accountID int64) error {
+	if err := s.q.AcctScheduleNow(ctx, sqlc.AcctScheduleNowParams{NextSyncAt: s.now().Unix(), ID: accountID}); err != nil {
+		return fmt.Errorf("sync: schedule: %w", err)
+	}
+	s.Enqueue(accountID)
+	return nil
+}
+
+// SealCredentials encrypts plaintext for the account's credentials row.
+func (s *Service) SealCredentials(accountID int64, plaintext []byte) ([]byte, error) {
+	return s.sealer.Seal(plaintext, crypto.AAD("store_credentials", accountID))
+}
+
+// OpenCredentials decrypts the account's stored credentials.
+func (s *Service) OpenCredentials(ctx context.Context, q *sqlc.Queries, accountID int64) ([]byte, error) {
+	row, err := q.CredGet(ctx, accountID)
+	if err != nil {
+		return nil, err
+	}
+	return s.sealer.Open(row.Ciphertext, crypto.AAD("store_credentials", accountID))
+}
+
+// PersistCredentials seals and stores refreshed credentials.
+func (s *Service) PersistCredentials(ctx context.Context, q *sqlc.Queries, accountID int64, blob []byte, expires time.Time) error {
+	sealed, err := s.SealCredentials(accountID, blob)
+	if err != nil {
+		return err
+	}
+	var exp sql.NullInt64
+	if !expires.IsZero() {
+		exp = sql.NullInt64{Int64: expires.Unix(), Valid: true}
+	}
+	n, err := q.CredUpdate(ctx, sqlc.CredUpdateParams{
+		Ciphertext: sealed, KeyVersion: int64(s.sealer.Version()), ExpiresAt: exp,
+		UpdatedAt: s.now().Unix(), AccountID: accountID,
+	})
+	if err != nil {
+		return err
+	}
+	if n == 0 {
+		return sql.ErrNoRows
+	}
+	return nil
+}
+
+// nextAfter returns now + d with jitter, as Unix seconds.
+func (s *Service) nextAfter(d time.Duration) int64 {
+	return s.now().Add(d + s.jitter(d)).Unix()
+}
+
+// run performs one sync of an account the caller has claimed.
+func (s *Service) run(ctx context.Context, id int64) {
+	acct, err := s.q.AcctGet(ctx, id)
+	if err != nil {
+		if !errors.Is(err, sql.ErrNoRows) && ctx.Err() == nil {
+			s.log.ErrorContext(ctx, "sync: load account", "account", id, "err", err)
+		}
+		return
+	}
+	log := s.log.With("account", id, "store", acct.Store)
+
+	conn, ok := s.registry.Connector(stores.Store(acct.Store))
+	if !ok {
+		s.setFailure(ctx, acct, StatusError, CodeStoreMissing, msgStoreGone, s.interval)
+		return
+	}
+	creds, err := s.OpenCredentials(ctx, s.q, id)
+	if err != nil {
+		log.WarnContext(ctx, "sync: credentials unreadable")
+		s.setFailure(ctx, acct, StatusNeedsReauth, CodeCredsUnreadble, msgCredsGone, s.interval)
+		return
+	}
+
+	fetchCtx, cancel := context.WithTimeout(ctx, s.fetchTimeout)
+	res, ferr := conn.FetchLibrary(fetchCtx, stores.AccountRef{ID: id, ExternalID: acct.ExternalID}, creds)
+	cancel()
+
+	// Rotated credentials are persisted first, even when the fetch failed:
+	// the store has already invalidated the previous refresh token.
+	if res.Credentials != nil {
+		pctx, pcancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+		if err := s.PersistCredentials(pctx, s.q, id, res.Credentials, res.CredentialsExpireAt); err != nil && !errors.Is(err, sql.ErrNoRows) {
+			log.ErrorContext(ctx, "sync: persist rotated credentials failed", "err", err)
+		}
+		pcancel()
+	}
+
+	if ferr != nil {
+		s.handleFetchError(ctx, log, acct, ferr)
+		return
+	}
+	if err := s.apply(ctx, acct, res.Items); err != nil {
+		if ctx.Err() == nil {
+			log.ErrorContext(ctx, "sync: applying library failed", "err", err)
+			s.setFailure(ctx, acct, StatusError, CodeSyncFailed, msgSyncFailed, min(s.interval, failureRetryMax))
+		}
+		return
+	}
+	if _, err := matching.MatchUnmatched(context.WithoutCancel(ctx), s.db, s.now); err != nil {
+		log.ErrorContext(ctx, "sync: matching failed", "err", err)
+	}
+}
+
+func (s *Service) handleFetchError(ctx context.Context, log *slog.Logger, acct sqlc.StoreAccount, err error) {
+	if ctx.Err() != nil {
+		return // shutting down: leave the account as it was
+	}
+	switch {
+	case errors.Is(err, stores.ErrNeedsReauth):
+		s.setFailure(ctx, acct, StatusNeedsReauth, CodeNeedsReauth, msgNeedsReauth, s.interval)
+	case errors.Is(err, stores.ErrPrivateProfile):
+		s.setFailure(ctx, acct, StatusWarning, CodePrivateProfile, msgPrivate, s.interval)
+	case errors.Is(err, stores.ErrRateLimited):
+		// Status stays as it was; only the retry moves up.
+		log.InfoContext(ctx, "sync: rate limited by the store")
+		sctx, c := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+		defer c()
+		if e := s.q.SyncSetNext(sctx, sqlc.SyncSetNextParams{NextSyncAt: s.nextAfter(rateLimitedRetry), ID: acct.ID}); e != nil {
+			log.ErrorContext(ctx, "sync: record rate limit", "err", e)
+		}
+	default:
+		// Log the error class only; connector errors are written to be safe
+		// but are never shown to the user verbatim.
+		log.WarnContext(ctx, "sync: fetch failed", "err", err)
+		s.setFailure(ctx, acct, StatusError, CodeSyncFailed, msgSyncFailed, min(s.interval, failureRetryMax))
+	}
+}
+
+// setFailure records a status without touching any library data.
+func (s *Service) setFailure(ctx context.Context, acct sqlc.StoreAccount, status, code, msg string, retry time.Duration) {
+	sctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+	defer cancel()
+	err := s.q.SyncSetStatus(sctx, sqlc.SyncSetStatusParams{
+		Status:     status,
+		StatusCode: sql.NullString{String: code, Valid: true},
+		LastError:  sql.NullString{String: msg, Valid: true},
+		LastSyncAt: sql.NullInt64{Int64: s.now().Unix(), Valid: true},
+		NextSyncAt: s.nextAfter(retry),
+		ID:         acct.ID,
+	})
+	if err != nil {
+		s.log.ErrorContext(ctx, "sync: record status", "account", acct.ID, "err", err)
+	}
+}
+
+// apply writes a successful fetch.
+//
+// Safety (D13): an empty fetch for an account that previously had items
+// changes nothing but the status. A non-empty fetch upserts everything in one
+// transaction, marks absent ownerships missing, clears the mark on returning
+// ones and purges rows missing for more than MissingGrace.
+func (s *Service) apply(ctx context.Context, acct sqlc.StoreAccount, fetched []stores.OwnedItem) error {
+	items := dedupe(fetched)
+	if len(items) == 0 && acct.ItemCount > 0 {
+		s.setFailure(ctx, acct, StatusWarning, CodeEmptyFetch, msgEmptyFetch, s.interval)
+		return nil
+	}
+
+	now := s.now()
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("begin: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	q := sqlc.New(tx)
+
+	existing, err := q.SyncListOwnedProductIDs(ctx, acct.ID)
+	if err != nil {
+		return fmt.Errorf("list owned: %w", err)
+	}
+	seen := make(map[int64]struct{}, len(items))
+	for _, it := range items {
+		pid, err := q.SyncUpsertProduct(ctx, sqlc.SyncUpsertProductParams{
+			Store:          acct.Store,
+			StoreProductID: it.ProductID,
+			Title:          itemTitle(it),
+			CoverUrl:       httpsURL(it.CoverURL),
+			HeroUrl:        httpsURL(it.HeroURL),
+			LaunchRef:      capped(it.LaunchRef),
+			StoreUrl:       capped(it.StoreURL),
+			Raw:            rawJSON(it.Raw),
+			CreatedAt:      now.Unix(),
+			UpdatedAt:      now.Unix(),
+		})
+		if err != nil {
+			return fmt.Errorf("upsert product: %w", err)
+		}
+		seen[pid] = struct{}{}
+		if err := q.SyncUpsertOwnership(ctx, sqlc.SyncUpsertOwnershipParams{
+			AccountID:       acct.ID,
+			ProductID:       pid,
+			PlaytimeMinutes: nullInt(it.PlaytimeMinutes),
+			LastPlayedAt:    nullTime(it.LastPlayedAt),
+			FirstSeenAt:     now.Unix(),
+			LastSeenAt:      now.Unix(),
+		}); err != nil {
+			return fmt.Errorf("upsert ownership: %w", err)
+		}
+	}
+	for _, pid := range existing {
+		if _, ok := seen[pid]; ok {
+			continue
+		}
+		if err := q.SyncMarkMissing(ctx, sqlc.SyncMarkMissingParams{
+			MissingSince: sql.NullInt64{Int64: now.Unix(), Valid: true}, AccountID: acct.ID, ProductID: pid,
+		}); err != nil {
+			return fmt.Errorf("mark missing: %w", err)
+		}
+	}
+	purged, err := q.SyncPurgeMissing(ctx, sqlc.SyncPurgeMissingParams{
+		AccountID:    acct.ID,
+		MissingSince: sql.NullInt64{Int64: now.Add(-MissingGrace).Unix(), Valid: true},
+	})
+	if err != nil {
+		return fmt.Errorf("purge missing: %w", err)
+	}
+	if purged > 0 {
+		if _, err := q.SyncDeleteOrphanProducts(ctx); err != nil {
+			return fmt.Errorf("purge products: %w", err)
+		}
+		if _, err := q.SyncDeleteOrphanGames(ctx); err != nil {
+			return fmt.Errorf("purge games: %w", err)
+		}
+	}
+	if err := q.SyncSetSuccess(ctx, sqlc.SyncSetSuccessParams{
+		ItemCount: int64(len(items)), At: sql.NullInt64{Int64: now.Unix(), Valid: true},
+		NextSyncAt: s.nextAfter(s.interval), ID: acct.ID,
+	}); err != nil {
+		return fmt.Errorf("record success: %w", err)
+	}
+	return tx.Commit()
+}
+
+// dedupe drops items without a product id and keeps the last of duplicates.
+func dedupe(in []stores.OwnedItem) []stores.OwnedItem {
+	idx := make(map[string]int, len(in))
+	out := make([]stores.OwnedItem, 0, len(in))
+	for _, it := range in {
+		if it.ProductID == "" {
+			continue
+		}
+		if i, ok := idx[it.ProductID]; ok {
+			out[i] = it
+			continue
+		}
+		idx[it.ProductID] = len(out)
+		out = append(out, it)
+	}
+	return out
+}
+
+func itemTitle(it stores.OwnedItem) string {
+	if t := trimSpace(it.Title); t != "" {
+		return t
+	}
+	return "Product " + it.ProductID
+}
+
+// maxURL bounds stored link fields.
+const maxURL = 2048
+
+// httpsURL keeps only absolute https URLs; anything else is stored as NULL,
+// which also means "keep what we have" on update.
+func httpsURL(s string) sql.NullString {
+	s = trimSpace(s)
+	if len(s) > maxURL || len(s) < len("https://x") || s[:8] != "https://" {
+		return sql.NullString{}
+	}
+	return sql.NullString{String: s, Valid: true}
+}
+
+func capped(s string) sql.NullString {
+	s = trimSpace(s)
+	if s == "" || len(s) > maxURL {
+		return sql.NullString{}
+	}
+	return sql.NullString{String: s, Valid: true}
+}
+
+func rawJSON(r json.RawMessage) sql.NullString {
+	if len(r) == 0 || len(r) > 32<<10 || !json.Valid(r) {
+		return sql.NullString{}
+	}
+	return sql.NullString{String: string(r), Valid: true}
+}
+
+func nullInt(v *int64) sql.NullInt64 {
+	if v == nil {
+		return sql.NullInt64{}
+	}
+	return sql.NullInt64{Int64: *v, Valid: true}
+}
+
+func nullTime(t *time.Time) sql.NullInt64 {
+	if t == nil || t.IsZero() {
+		return sql.NullInt64{}
+	}
+	return sql.NullInt64{Int64: t.Unix(), Valid: true}
+}

@@ -1,0 +1,627 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package sync
+
+import (
+	"bytes"
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	stdsync "sync"
+	"testing"
+	"time"
+
+	"github.com/GokhanOfficial/GeekGameLibrary/internal/crypto"
+	"github.com/GokhanOfficial/GeekGameLibrary/internal/db"
+	"github.com/GokhanOfficial/GeekGameLibrary/internal/db/sqlc"
+	"github.com/GokhanOfficial/GeekGameLibrary/internal/stores"
+)
+
+type fakeConn struct {
+	mu    stdsync.Mutex
+	store stores.Store
+	res   stores.LibraryResult
+	err   error
+	gate  chan struct{} // when set, FetchLibrary blocks until it is closed
+	calls int
+	creds []byte // credentials the last call received
+}
+
+func (f *fakeConn) Store() stores.Store { return f.store }
+func (f *fakeConn) BeginLink(context.Context, stores.BeginLinkRequest) (stores.LinkStart, error) {
+	return stores.LinkStart{}, nil
+}
+func (f *fakeConn) CompleteLink(context.Context, stores.CompleteLinkRequest) (stores.LinkedAccount, error) {
+	return stores.LinkedAccount{}, nil
+}
+func (f *fakeConn) FetchLibrary(_ context.Context, _ stores.AccountRef, creds []byte) (stores.LibraryResult, error) {
+	f.mu.Lock()
+	f.calls++
+	f.creds = creds
+	gate, res, err := f.gate, f.res, f.err
+	f.mu.Unlock()
+	if gate != nil {
+		<-gate
+	}
+	return res, err
+}
+
+func (f *fakeConn) set(res stores.LibraryResult, err error) {
+	f.mu.Lock()
+	f.res, f.err = res, err
+	f.mu.Unlock()
+}
+
+type clock struct {
+	mu stdsync.Mutex
+	t  time.Time
+}
+
+func (c *clock) Now() time.Time { c.mu.Lock(); defer c.mu.Unlock(); return c.t }
+func (c *clock) Add(d time.Duration) {
+	c.mu.Lock()
+	c.t = c.t.Add(d)
+	c.mu.Unlock()
+}
+
+type env struct {
+	db     *sql.DB
+	q      *sqlc.Queries
+	svc    *Service
+	conn   *fakeConn
+	clock  *clock
+	sealer *crypto.Sealer
+	acct   int64
+	user   int64
+}
+
+func newEnv(t *testing.T) *env {
+	t.Helper()
+	ctx := context.Background()
+	conn, err := db.Open(ctx, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = conn.Close() })
+	if _, err := db.Migrate(ctx, conn); err != nil {
+		t.Fatal(err)
+	}
+	sealer, err := crypto.NewSealer(bytes.Repeat([]byte{3}, 32))
+	if err != nil {
+		t.Fatal(err)
+	}
+	fc := &fakeConn{store: stores.GOG}
+	reg := &Registry{byStore: map[stores.Store]stores.Connector{stores.GOG: fc}}
+	clk := &clock{t: time.Unix(1_800_000_000, 0)}
+	e := &env{db: conn, q: sqlc.New(conn), conn: fc, clock: clk, sealer: sealer}
+	e.svc = New(Options{
+		DB: conn, Sealer: sealer, Registry: reg, Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
+		Interval: 12 * time.Hour, Now: clk.Now, Jitter: func(time.Duration) time.Duration { return 0 },
+	})
+	t.Cleanup(e.svc.Wait)
+
+	if _, err := conn.Exec(`INSERT INTO users (id, username, display_name, password_hash, password_changed_at, created_at) VALUES (1, 'alice', 'Alice', 'x', 1, 1)`); err != nil {
+		t.Fatal(err)
+	}
+	e.user = 1
+	e.acct = e.addAccount(t, 1, "ext-1", []byte(`{"v":1}`))
+	return e
+}
+
+func (e *env) addAccount(t *testing.T, user int64, ext string, creds []byte) int64 {
+	t.Helper()
+	ctx := context.Background()
+	id, err := e.q.AcctInsert(ctx, sqlc.AcctInsertParams{UserID: user, Store: "gog", ExternalID: ext, DisplayName: ext, NextSyncAt: e.clock.Now().Unix(), CreatedAt: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sealed, err := e.svc.SealCredentials(id, creds)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := e.q.CredInsert(ctx, sqlc.CredInsertParams{AccountID: id, Ciphertext: sealed, KeyVersion: 1, UpdatedAt: 1}); err != nil {
+		t.Fatal(err)
+	}
+	return id
+}
+
+func items(n int) []stores.OwnedItem {
+	out := make([]stores.OwnedItem, n)
+	for i := range out {
+		out[i] = stores.OwnedItem{
+			ProductID: fmt.Sprint(1000 + i), Title: fmt.Sprintf("Game %d", i),
+			CoverURL:  fmt.Sprintf("https://images.example.com/%d/cover.jpg", i),
+			HeroURL:   fmt.Sprintf("https://images.example.com/%d/hero.jpg", i),
+			LaunchRef: fmt.Sprintf("goggalaxy://openGameView/%d", 1000+i),
+		}
+	}
+	return out
+}
+
+func (e *env) sync(t *testing.T) {
+	t.Helper()
+	if !e.svc.RunAccount(context.Background(), e.acct) {
+		t.Fatal("run was refused")
+	}
+}
+
+func (e *env) account(t *testing.T) sqlc.StoreAccount {
+	t.Helper()
+	a, err := e.q.AcctGet(context.Background(), e.acct)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return a
+}
+
+func (e *env) count(t *testing.T, query string, args ...any) int {
+	t.Helper()
+	var n int
+	if err := e.db.QueryRow(query, args...).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
+func (e *env) liveOwnerships(t *testing.T) int {
+	return e.count(t, `SELECT COUNT(*) FROM ownerships WHERE account_id = ? AND missing_since IS NULL`, e.acct)
+}
+
+func TestSuccessfulSyncStoresEverything(t *testing.T) {
+	e := newEnv(t)
+	it := items(3)
+	played := time.Unix(1_700_000_000, 0)
+	mins := int64(90)
+	it[0].PlaytimeMinutes, it[0].LastPlayedAt = &mins, &played
+	e.conn.set(stores.LibraryResult{Items: it}, nil)
+	e.sync(t)
+
+	a := e.account(t)
+	if a.Status != StatusOK || a.ItemCount != 3 || !a.LastSuccessAt.Valid || a.StatusCode.Valid || a.LastError.Valid {
+		t.Errorf("account after success: %+v", a)
+	}
+	if want := e.clock.Now().Add(12 * time.Hour).Unix(); a.NextSyncAt != want {
+		t.Errorf("next_sync_at = %d, want %d", a.NextSyncAt, want)
+	}
+	if n := e.liveOwnerships(t); n != 3 {
+		t.Errorf("%d ownerships", n)
+	}
+	if n := e.count(t, `SELECT COUNT(*) FROM store_products WHERE game_id IS NOT NULL`); n != 3 {
+		t.Errorf("%d matched products, want 3 (matching runs after sync)", n)
+	}
+	var pm, lp sql.NullInt64
+	if err := e.db.QueryRow(`SELECT playtime_minutes, last_played_at FROM ownerships o JOIN store_products p ON p.id = o.product_id WHERE p.store_product_id = '1000'`).Scan(&pm, &lp); err != nil {
+		t.Fatal(err)
+	}
+	if pm.Int64 != 90 || lp.Int64 != played.Unix() {
+		t.Errorf("playtime %+v lastPlayed %+v", pm, lp)
+	}
+}
+
+func TestEmptyFetchKeepsEverything(t *testing.T) {
+	e := newEnv(t)
+	e.conn.set(stores.LibraryResult{Items: items(5)}, nil)
+	e.sync(t)
+
+	e.clock.Add(13 * time.Hour)
+	e.conn.set(stores.LibraryResult{}, nil)
+	e.sync(t)
+
+	a := e.account(t)
+	if a.Status != StatusWarning || a.StatusCode.String != CodeEmptyFetch || a.ItemCount != 5 {
+		t.Errorf("account: %+v", a)
+	}
+	if n := e.liveOwnerships(t); n != 5 {
+		t.Errorf("%d live ownerships after an empty fetch, want 5", n)
+	}
+	if n := e.count(t, `SELECT COUNT(*) FROM ownerships WHERE missing_since IS NOT NULL`); n != 0 {
+		t.Errorf("%d rows marked missing by an empty fetch", n)
+	}
+	if a.LastSuccessAt.Int64 == a.LastSyncAt.Int64 {
+		t.Error("an empty fetch must not count as a success")
+	}
+
+	// The next good fetch recovers the status.
+	e.clock.Add(13 * time.Hour)
+	e.conn.set(stores.LibraryResult{Items: items(5)}, nil)
+	e.sync(t)
+	if a := e.account(t); a.Status != StatusOK || a.StatusCode.Valid {
+		t.Errorf("account did not recover: %+v", a)
+	}
+}
+
+func TestEmptyFetchForEmptyAccountIsASuccess(t *testing.T) {
+	e := newEnv(t)
+	e.conn.set(stores.LibraryResult{}, nil)
+	e.sync(t)
+	if a := e.account(t); a.Status != StatusOK || a.ItemCount != 0 || !a.LastSuccessAt.Valid {
+		t.Errorf("account: %+v", a)
+	}
+}
+
+func TestFailedFetchChangesNothingButStatus(t *testing.T) {
+	cases := []struct {
+		name       string
+		err        error
+		status     string
+		code       string
+		rawLeak    string
+		wantFuture bool
+	}{
+		{"upstream", fmt.Errorf("GET https://secret.example.com/token=abc: %w", stores.ErrUpstream), StatusError, CodeSyncFailed, "secret.example.com", true},
+		{"generic", errors.New("dial tcp 10.1.2.3:443: refused"), StatusError, CodeSyncFailed, "10.1.2.3", true},
+		{"needs reauth", fmt.Errorf("refresh token xyz: %w", stores.ErrNeedsReauth), StatusNeedsReauth, CodeNeedsReauth, "xyz", true},
+		{"private", fmt.Errorf("profile 7656: %w", stores.ErrPrivateProfile), StatusWarning, CodePrivateProfile, "7656", true},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			e := newEnv(t)
+			e.conn.set(stores.LibraryResult{Items: items(4)}, nil)
+			e.sync(t)
+			before := e.account(t)
+
+			e.clock.Add(time.Hour)
+			e.conn.set(stores.LibraryResult{}, c.err)
+			e.sync(t)
+
+			a := e.account(t)
+			if a.Status != c.status || a.StatusCode.String != c.code {
+				t.Errorf("status %q/%q, want %q/%q", a.Status, a.StatusCode.String, c.status, c.code)
+			}
+			if a.ItemCount != before.ItemCount || a.LastSuccessAt != before.LastSuccessAt {
+				t.Errorf("item_count/last_success changed: %+v", a)
+			}
+			if !a.LastError.Valid || bytes.Contains([]byte(a.LastError.String), []byte(c.rawLeak)) {
+				t.Errorf("last_error %q must be set and must not contain raw error text", a.LastError.String)
+			}
+			if n := e.liveOwnerships(t); n != 4 {
+				t.Errorf("%d live ownerships, want 4", n)
+			}
+			if n := e.count(t, `SELECT COUNT(*) FROM ownerships WHERE missing_since IS NOT NULL`); n != 0 {
+				t.Errorf("%d rows marked missing", n)
+			}
+			if a.NextSyncAt <= e.clock.Now().Unix() {
+				t.Error("next_sync_at must be in the future")
+			}
+		})
+	}
+}
+
+func TestRateLimitedKeepsStatusAndRetriesSooner(t *testing.T) {
+	e := newEnv(t)
+	e.conn.set(stores.LibraryResult{Items: items(2)}, nil)
+	e.sync(t)
+	before := e.account(t)
+
+	e.clock.Add(13 * time.Hour)
+	e.conn.set(stores.LibraryResult{}, fmt.Errorf("slow down: %w", stores.ErrRateLimited))
+	e.sync(t)
+	a := e.account(t)
+	if a.Status != StatusOK || a.LastError.Valid || a.LastSyncAt != before.LastSyncAt {
+		t.Errorf("rate limiting must not touch status: %+v", a)
+	}
+	if want := e.clock.Now().Add(15 * time.Minute).Unix(); a.NextSyncAt != want {
+		t.Errorf("next_sync_at = %d, want %d (sooner than the interval)", a.NextSyncAt, want)
+	}
+}
+
+func TestRotatedCredentialsArePersistedEvenWhenFetchFails(t *testing.T) {
+	e := newEnv(t)
+	rotated := []byte(`{"v":1,"refresh":"rotated"}`)
+	e.conn.set(stores.LibraryResult{Credentials: rotated, CredentialsExpireAt: time.Unix(1_900_000_000, 0)},
+		fmt.Errorf("library page failed: %w", stores.ErrUpstream))
+	e.sync(t)
+
+	got, err := e.svc.OpenCredentials(context.Background(), e.q, e.acct)
+	if err != nil || !bytes.Equal(got, rotated) {
+		t.Fatalf("stored credentials %q err %v, want the rotated blob", got, err)
+	}
+	row, _ := e.q.CredGet(context.Background(), e.acct)
+	if !row.ExpiresAt.Valid || row.ExpiresAt.Int64 != 1_900_000_000 {
+		t.Errorf("expires_at %+v", row.ExpiresAt)
+	}
+	if bytes.Contains(row.Ciphertext, []byte("rotated")) {
+		t.Error("credentials are stored in plaintext")
+	}
+	if e.account(t).Status != StatusError {
+		t.Error("the failure itself must still be recorded")
+	}
+	// The next run uses the rotated credentials.
+	e.conn.set(stores.LibraryResult{Items: items(1)}, nil)
+	e.sync(t)
+	if !bytes.Equal(e.conn.creds, rotated) {
+		t.Errorf("next fetch got %q", e.conn.creds)
+	}
+}
+
+func TestCredentialsBoundToTheirAccount(t *testing.T) {
+	e := newEnv(t)
+	other := e.addAccount(t, 1, "ext-2", []byte(`{"v":1,"x":"other"}`))
+	// Swap the ciphertexts: each row now holds a blob sealed for the other.
+	a, _ := e.q.CredGet(context.Background(), e.acct)
+	b, _ := e.q.CredGet(context.Background(), other)
+	_, _ = e.db.Exec(`UPDATE store_credentials SET ciphertext = ? WHERE account_id = ?`, b.Ciphertext, e.acct)
+	_, _ = e.db.Exec(`UPDATE store_credentials SET ciphertext = ? WHERE account_id = ?`, a.Ciphertext, other)
+	e.conn.set(stores.LibraryResult{Items: items(1)}, nil)
+	e.sync(t)
+	if acct := e.account(t); acct.Status != StatusNeedsReauth || acct.StatusCode.String != CodeCredsUnreadble {
+		t.Errorf("swapped ciphertext must not open: %+v", acct)
+	}
+	if e.conn.calls != 0 {
+		t.Error("connector must not be called with unreadable credentials")
+	}
+}
+
+func TestMissingGracePeriod(t *testing.T) {
+	e := newEnv(t)
+	all := items(4)
+	e.conn.set(stores.LibraryResult{Items: all}, nil)
+	e.sync(t)
+
+	// Game 3 disappears from a non-empty fetch: marked missing, row kept.
+	e.clock.Add(13 * time.Hour)
+	e.conn.set(stores.LibraryResult{Items: all[:3]}, nil)
+	e.sync(t)
+	if n := e.liveOwnerships(t); n != 3 {
+		t.Fatalf("%d live ownerships, want 3", n)
+	}
+	if n := e.count(t, `SELECT COUNT(*) FROM ownerships WHERE account_id = ? AND missing_since = ?`, e.acct, e.clock.Now().Unix()); n != 1 {
+		t.Fatalf("%d rows marked missing now, want 1", n)
+	}
+	if a := e.account(t); a.ItemCount != 3 {
+		t.Errorf("item_count %d, want 3", a.ItemCount)
+	}
+
+	// Still missing after 20 days: not purged, and the mark keeps its date.
+	first := e.clock.Now().Unix()
+	e.clock.Add(20 * 24 * time.Hour)
+	e.sync(t)
+	if n := e.count(t, `SELECT COUNT(*) FROM ownerships WHERE missing_since = ?`, first); n != 1 {
+		t.Errorf("missing_since must keep its first date, got %d matching rows", n)
+	}
+
+	// It returns: the mark is cleared.
+	e.clock.Add(time.Hour)
+	e.conn.set(stores.LibraryResult{Items: all}, nil)
+	e.sync(t)
+	if n := e.liveOwnerships(t); n != 4 {
+		t.Errorf("%d live ownerships after the item returned, want 4", n)
+	}
+
+	// Gone again for more than 30 days: purged, with the orphan product and game.
+	e.clock.Add(time.Hour)
+	e.conn.set(stores.LibraryResult{Items: all[:3]}, nil)
+	e.sync(t)
+	e.clock.Add(31 * 24 * time.Hour)
+	e.sync(t)
+	if n := e.count(t, `SELECT COUNT(*) FROM ownerships WHERE account_id = ?`, e.acct); n != 3 {
+		t.Errorf("%d ownership rows, want 3 after the purge", n)
+	}
+	if n := e.count(t, `SELECT COUNT(*) FROM store_products`); n != 3 {
+		t.Errorf("%d products, want 3 (orphan removed)", n)
+	}
+	if n := e.count(t, `SELECT COUNT(*) FROM games`); n != 3 {
+		t.Errorf("%d games, want 3 (orphan removed)", n)
+	}
+}
+
+func TestPurgeNeverRunsOnFailedFetch(t *testing.T) {
+	e := newEnv(t)
+	e.conn.set(stores.LibraryResult{Items: items(3)}, nil)
+	e.sync(t)
+	// Pretend a row has been missing for a year, then fail repeatedly.
+	if _, err := e.db.Exec(`UPDATE ownerships SET missing_since = 1 WHERE product_id = (SELECT MIN(product_id) FROM ownerships)`); err != nil {
+		t.Fatal(err)
+	}
+	e.clock.Add(400 * 24 * time.Hour)
+	e.conn.set(stores.LibraryResult{}, errors.New("boom"))
+	e.sync(t)
+	e.conn.set(stores.LibraryResult{}, nil)
+	e.sync(t) // empty fetch with item_count > 0
+	if n := e.count(t, `SELECT COUNT(*) FROM ownerships`); n != 3 {
+		t.Errorf("%d ownership rows, want 3: failed and empty fetches must never purge", n)
+	}
+}
+
+func TestArtworkIsNeverBlankedAndOtherAccountsAreUntouched(t *testing.T) {
+	e := newEnv(t)
+	e.conn.set(stores.LibraryResult{Items: items(2)}, nil)
+	e.sync(t)
+
+	// A second account of another user owns game 1000 too.
+	if _, err := e.db.Exec(`INSERT INTO users (id, username, display_name, password_hash, password_changed_at, created_at) VALUES (2, 'bob', 'Bob', 'x', 1, 1)`); err != nil {
+		t.Fatal(err)
+	}
+	bob := e.addAccount(t, 2, "ext-bob", []byte(`{"v":1}`))
+	e.conn.set(stores.LibraryResult{Items: items(1)}, nil)
+	if !e.svc.RunAccount(context.Background(), bob) {
+		t.Fatal("run refused")
+	}
+
+	// Alice's next sync has no artwork (lookups failed) and no launch ref.
+	e.clock.Add(13 * time.Hour)
+	bare := items(2)
+	for i := range bare {
+		bare[i].CoverURL, bare[i].HeroURL, bare[i].LaunchRef = "", "", ""
+	}
+	e.conn.set(stores.LibraryResult{Items: bare}, nil)
+	e.sync(t)
+
+	var cover, hero, launch sql.NullString
+	if err := e.db.QueryRow(`SELECT cover_url, hero_url, launch_ref FROM store_products WHERE store_product_id = '1000'`).Scan(&cover, &hero, &launch); err != nil {
+		t.Fatal(err)
+	}
+	if cover.String != "https://images.example.com/0/cover.jpg" || hero.String != "https://images.example.com/0/hero.jpg" || launch.String == "" {
+		t.Errorf("stored artwork was overwritten: %+v %+v %+v", cover, hero, launch)
+	}
+	var gcover sql.NullString
+	_ = e.db.QueryRow(`SELECT g.cover_url FROM games g JOIN store_products p ON p.game_id = g.id WHERE p.store_product_id = '1000'`).Scan(&gcover)
+	if gcover.String == "" {
+		t.Error("game artwork lost")
+	}
+	if n := e.count(t, `SELECT COUNT(*) FROM ownerships WHERE account_id = ? AND missing_since IS NULL`, bob); n != 1 {
+		t.Errorf("bob has %d live ownerships, want 1 (alice's sync must not touch it)", n)
+	}
+}
+
+func TestPlaytimeKeptWhenStoreStopsReportingIt(t *testing.T) {
+	e := newEnv(t)
+	it := items(1)
+	m := int64(120)
+	it[0].PlaytimeMinutes = &m
+	e.conn.set(stores.LibraryResult{Items: it}, nil)
+	e.sync(t)
+	it[0].PlaytimeMinutes = nil
+	e.conn.set(stores.LibraryResult{Items: it}, nil)
+	e.clock.Add(time.Hour)
+	e.sync(t)
+	var pm sql.NullInt64
+	_ = e.db.QueryRow(`SELECT playtime_minutes FROM ownerships`).Scan(&pm)
+	if pm.Int64 != 120 {
+		t.Errorf("playtime %+v, want 120", pm)
+	}
+}
+
+func TestDuplicateAndBlankItemsAreHandled(t *testing.T) {
+	e := newEnv(t)
+	it := items(2)
+	it = append(it, it[0], stores.OwnedItem{Title: "no id"})
+	it[1].Title = "  "
+	e.conn.set(stores.LibraryResult{Items: it}, nil)
+	e.sync(t)
+	if a := e.account(t); a.Status != StatusOK || a.ItemCount != 2 {
+		t.Errorf("account %+v", a)
+	}
+	var title string
+	_ = e.db.QueryRow(`SELECT title FROM store_products WHERE store_product_id = '1001'`).Scan(&title)
+	if title != "Product 1001" {
+		t.Errorf("blank title stored as %q", title)
+	}
+}
+
+func TestOneRunPerAccountAndManualCooldown(t *testing.T) {
+	e := newEnv(t)
+	e.conn.gate = make(chan struct{})
+	e.conn.set(stores.LibraryResult{Items: items(1)}, nil)
+
+	if !e.svc.Enqueue(e.acct) {
+		t.Fatal("first enqueue refused")
+	}
+	waitFor(t, func() bool { return e.svc.IsSyncing(e.acct) })
+	if e.svc.Enqueue(e.acct) || e.svc.RunAccount(context.Background(), e.acct) {
+		t.Error("a second run for the same account must be refused")
+	}
+	close(e.conn.gate)
+	e.svc.Wait()
+	if e.svc.IsSyncing(e.acct) {
+		t.Error("still marked as syncing")
+	}
+	if e.conn.calls != 1 {
+		t.Errorf("connector called %d times, want 1", e.conn.calls)
+	}
+
+	ctx := context.Background()
+	if err := e.svc.RequestManual(ctx, e.user, e.acct); err != nil {
+		t.Fatal(err)
+	}
+	e.svc.Wait()
+	var cd *CooldownError
+	if err := e.svc.RequestManual(ctx, e.user, e.acct); !errors.As(err, &cd) || cd.RetryAfter < 4*time.Minute || cd.RetryAfter > 5*time.Minute {
+		t.Fatalf("second manual sync: %v, want a cooldown of about 5 minutes", err)
+	}
+	if err := e.svc.RequestManual(ctx, 999, e.acct); !errors.Is(err, ErrNotFound) {
+		t.Errorf("foreign user: %v, want ErrNotFound", err)
+	}
+	e.clock.Add(5*time.Minute + time.Second)
+	if err := e.svc.RequestManual(ctx, e.user, e.acct); err != nil {
+		t.Errorf("after the cooldown: %v", err)
+	}
+	e.svc.Wait()
+	if e.conn.calls != 3 {
+		t.Errorf("connector called %d times, want 3", e.conn.calls)
+	}
+}
+
+func TestSchedulerRunsOnlyDueAccounts(t *testing.T) {
+	e := newEnv(t)
+	e.conn.set(stores.LibraryResult{Items: items(1)}, nil)
+	reauth := e.addAccount(t, 1, "ext-reauth", []byte(`{"v":1}`))
+	_, _ = e.db.Exec(`UPDATE store_accounts SET status = 'needs_reauth' WHERE id = ?`, reauth)
+	future := e.addAccount(t, 1, "ext-future", []byte(`{"v":1}`))
+	_, _ = e.db.Exec(`UPDATE store_accounts SET next_sync_at = ? WHERE id = ?`, e.clock.Now().Add(time.Hour).Unix(), future)
+
+	n, err := e.svc.RunDue(context.Background())
+	if err != nil || n != 1 {
+		t.Fatalf("queued %d (err %v), want only the due account", n, err)
+	}
+	e.svc.Wait()
+	if e.conn.calls != 1 {
+		t.Errorf("connector called %d times", e.conn.calls)
+	}
+	if n, _ := e.svc.RunDue(context.Background()); n != 0 {
+		t.Errorf("second tick queued %d runs; the account is no longer due", n)
+	}
+}
+
+func TestSchedulerLoopStopsOnShutdown(t *testing.T) {
+	e := newEnv(t)
+	e.conn.set(stores.LibraryResult{Items: items(1)}, nil)
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { e.svc.Run(ctx, 10*time.Millisecond); close(done) }()
+	waitFor(t, func() bool { return e.account(t).ItemCount == 1 })
+	cancel()
+	select {
+	case <-done:
+	case <-time.After(3 * time.Second):
+		t.Fatal("scheduler did not stop")
+	}
+}
+
+func TestShutdownDuringFetchLeavesAccountUntouched(t *testing.T) {
+	e := newEnv(t)
+	e.conn.set(stores.LibraryResult{Items: items(2)}, nil)
+	e.sync(t)
+	before := e.account(t)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	e.conn.mu.Lock()
+	e.conn.err = context.Canceled
+	e.conn.mu.Unlock()
+	cancel()
+	e.svc.RunAccount(ctx, e.acct)
+	if a := e.account(t); a.Status != before.Status || a.LastSyncAt != before.LastSyncAt {
+		t.Errorf("account changed during shutdown: %+v", a)
+	}
+}
+
+func waitFor(t *testing.T, cond func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		if cond() {
+			return
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	t.Fatal("condition not reached")
+}
+
+func TestRegistryFromConfig(t *testing.T) {
+	r := NewRegistry(RegistryConfig{})
+	if r.Steam() != nil {
+		t.Error("steam must need a base URL")
+	}
+	for _, s := range []stores.Store{stores.GOG, stores.Epic, stores.Amazon} {
+		if _, ok := r.Connector(s); !ok {
+			t.Errorf("%s missing", s)
+		}
+	}
+	r = NewRegistry(RegistryConfig{BaseURL: "https://ggl.example.com", SteamAPIKey: "0123456789ABCDEF0123456789ABCDEF"})
+	if r.Steam() == nil || len(r.Stores()) != 4 || r.Stores()[0] != stores.Steam {
+		t.Errorf("stores %v", r.Stores())
+	}
+}
