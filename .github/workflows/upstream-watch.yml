@@ -1,0 +1,77 @@
+name: upstream-watch
+
+# D23: weekly check of the upstream files our store connectors were ported
+# from. Opens (or updates) one issue per upstream when a tracked file changed
+# after the pinned commit. Read-only towards upstream; needs only issues:write.
+
+on:
+  schedule:
+    - cron: "17 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: upstream-watch
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Compare tracked upstream files
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          manifest=.github/upstream-watch.json
+          count=$(jq '.upstreams | length' "$manifest")
+          gh label create upstream-watch --color BFD4F2 \
+            --description "Upstream source of a ported connector changed" 2>/dev/null || true
+
+          for i in $(seq 0 $((count - 1))); do
+            name=$(jq -r ".upstreams[$i].name" "$manifest")
+            repo=$(jq -r ".upstreams[$i].repo" "$manifest")
+            pinned=$(jq -r ".upstreams[$i].commit" "$manifest")
+            ported_to=$(jq -r ".upstreams[$i].ported_to" "$manifest")
+            pinned_date=$(gh api "repos/$repo/commits/$pinned" --jq '.commit.committer.date')
+
+            report=""
+            while IFS= read -r path; do
+              commits=$(gh api -X GET "repos/$repo/commits" \
+                -f path="$path" -f since="$pinned_date" -f per_page=20 \
+                --jq "[.[] | select(.sha != \"$pinned\")] | map(\"- [\(.sha[0:7])](\(.html_url)) \(.commit.message | split(\"\n\")[0])\") | join(\"\n\")")
+              if [ -n "$commits" ]; then
+                report+=$'\n'"### \`$path\`"$'\n'"$commits"$'\n'
+              fi
+            done < <(jq -r ".upstreams[$i].paths[]" "$manifest")
+
+            if [ -z "$report" ]; then
+              echo "$name: no changes since ${pinned:0:7}"
+              continue
+            fi
+
+            title="Upstream change: $name"
+            body=$(printf '%s\n\n%s\n%s\n\n%s\n' \
+              "Files tracked in \`$manifest\` changed in [$repo](https://github.com/$repo) after the pinned commit \`${pinned:0:7}\`. Review them against \`$ported_to\`, port what matters, then update the pinned commit." \
+              "Compare: https://github.com/$repo/compare/$pinned...HEAD" \
+              "$report" \
+              "_Opened by the upstream-watch workflow._")
+
+            existing=$(gh issue list --state open --label upstream-watch \
+              --search "\"$title\" in:title" --json number,title \
+              --jq ".[] | select(.title == \"$title\") | .number" | head -n1)
+            if [ -n "$existing" ]; then
+              gh issue edit "$existing" --body "$body"
+              echo "$name: updated issue #$existing"
+            else
+              gh issue create --title "$title" --label upstream-watch --body "$body"
+              echo "$name: opened issue"
+            fi
+          done
