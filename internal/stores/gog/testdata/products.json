@@ -1,0 +1,15 @@
+[
+ {"id":1001,"title":"Fake Quest: Enhanced Edition","slug":"fake_quest","game_type":"game",
+  "links":{"purchase_link":"https://www.gog.com/en/checkout/manual/fake_quest","product_card":"https://www.gog.com/game/fake_quest","support":"https://www.gog.com/support/fake_quest"},
+  "content_system_compatibility":{"windows":true,"osx":true,"linux":false},
+  "release_date":"2011-05-09T23:00:00+0200",
+  "images":{"background":"//images-2.gog-statics.com/aaaa1111_bg.jpg","logo":"//images-1.gog-statics.com/aaaa1111_glx_logo.jpg","icon":"//images-4.gog-statics.com/aaaa1111.png"}},
+ {"id":1002,"title":"Sample Racer","slug":"sample_racer","game_type":"game",
+  "links":{},
+  "content_system_compatibility":{"windows":true,"osx":false,"linux":false},
+  "release_date":"2019-01-01T00:00:00+0000",
+  "images":{"background":"//images-3.gog-statics.com/bbbb2222_bg.jpg"}},
+ {"id":1003,"title":"Fake Quest: Bonus Pack","slug":"fake_quest_bonus_pack","game_type":"dlc",
+  "links":{"product_card":"https://www.gog.com/game/fake_quest_bonus_pack"},
+  "images":{"background":"//images-3.gog-statics.com/cccc3333_bg.jpg"}}
+]

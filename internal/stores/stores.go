@@ -145,6 +145,14 @@ type Connector interface {
 	CompleteLink(ctx context.Context, req CompleteLinkRequest) (LinkedAccount, error)
 	// FetchLibrary returns the complete owned library. It must return an
 	// error rather than a partial list when any page fails.
+	//
+	// Some stores rotate refresh tokens on every refresh (GOG, Epic). When
+	// rotation happened, result.Credentials is non-nil even if err is not
+	// nil, and the caller must persist it regardless of the error or the
+	// account loses access.
+	//
+	// Artwork fields may be empty when artwork lookups fail; callers keep
+	// previously stored artwork instead of overwriting it with blanks.
 	FetchLibrary(ctx context.Context, acct AccountRef, creds []byte) (LibraryResult, error)
 }
 

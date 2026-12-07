@@ -1,0 +1,5 @@
+{"id":"gog_1001","platform_id":"gog","external_id":"1001","type":"game","title":{"*":"Fake Quest: Enhanced Edition"},
+ "game":{
+  "vertical_cover":{"url_format":"https://images.gog.com/vvvv1111{formatter}.{ext}?namespace=gamesdb"},
+  "background":{"url_format":"//images.gog.com/hhhh1111{formatter}.{ext}?namespace=gamesdb"},
+  "logo":{"url_format":"https://images.gog.com/llll1111{formatter}.{ext}?namespace=gamesdb"}}}
