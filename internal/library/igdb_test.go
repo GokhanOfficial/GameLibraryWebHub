@@ -71,8 +71,9 @@ func TestLibraryPrefersIGDBMetadataAndFallsBackToStoreArt(t *testing.T) {
 	if got := proxiedSource(t, a.CoverURL); got != "https://images.igdb.com/igdb/image/upload/t_cover_big_2x/co1abc.jpg" {
 		t.Errorf("IGDB cover = %q", got)
 	}
-	if got := proxiedSource(t, a.HeroURL); got != "https://images.igdb.com/igdb/image/upload/t_1080p/ar1xyz.jpg" {
-		t.Errorf("IGDB hero = %q", got)
+	// D28: IGDB covers win, but IGDB never overwrites an existing store hero banner.
+	if got := proxiedSource(t, a.HeroURL); got != "https://cdn.example.com/store-a-hero.jpg" {
+		t.Errorf("store hero = %q", got)
 	}
 	if len(a.Genres) != 1 || a.Genres[0] != "Adventure" || a.ReleaseYear == nil || *a.ReleaseYear != 2020 {
 		t.Errorf("IGDB genres/year = %v %v", a.Genres, a.ReleaseYear)

@@ -10,6 +10,7 @@ GeekGameLibrary is designed to run as a single self-hosted Docker container behi
 - **Optional external credentials:**
   - A [Steam Web API key](#steam-web-api-key) (`GGL_STEAM_API_KEY`) to sync public Steam profiles automatically.
   - [IGDB / Twitch credentials](#igdb-credentials) (`GGL_IGDB_CLIENT_ID`, `GGL_IGDB_CLIENT_SECRET`), for cross-store matching and game metadata.
+  - A [SteamGridDB API key](#steamgriddb-api-key) (`GGL_STEAMGRIDDB_API_KEY`), for high-quality horizontal banners (`920×430` / `460×215`).
 
 ## Docker Compose deployment
 
@@ -88,6 +89,7 @@ Configuration follows strict precedence: **environment variable > YAML config fi
 | `GGL_SYNC_INTERVAL` | `12h` | No | `sync_interval` | Automatic sync period per store account (Go duration, `15m` to `720h`). Leave unset in env/file if you want to edit it live in **Admin → Settings**. |
 | `GGL_IGDB_CLIENT_ID` | *(empty)* | No | *(env only)* | Twitch application client ID for IGDB. Enables IGDB matching and metadata; without it, matching uses titles only. |
 | `GGL_IGDB_CLIENT_SECRET` | *(empty)* | No | *(env only)* | Twitch application client secret for IGDB (shown only as Set/Not set in **Admin → Settings**). |
+| `GGL_STEAMGRIDDB_API_KEY` | *(empty)* | No | *(env only)* | Optional SteamGridDB v2 API key for static horizontal game banners (`920×430` / `460×215`). Shown only as Set/Not set in **Admin → Settings**. |
 
 ## Secrets handling
 
@@ -324,6 +326,13 @@ To create Twitch/IGDB client credentials:
 1. Go to the Twitch Developer Console at [https://dev.twitch.tv/console](https://dev.twitch.tv/console) and sign in (two-factor authentication is required by Twitch).
 2. Register a new application (set OAuth Redirect URL to `http://localhost` or your instance URL; GeekGameLibrary uses the client credentials flow).
 3. Copy the **Client ID** into `GGL_IGDB_CLIENT_ID` and generate a **Client Secret** for `GGL_IGDB_CLIENT_SECRET`.
+
+## SteamGridDB API key
+
+With `GGL_STEAMGRIDDB_API_KEY` set, the background matcher fetches community-ranked static horizontal banners (`920×430` / `460×215`) from SteamGridDB v2 (by Steam AppID when linked, otherwise by exact title). Without it, horizontal banners use store artwork (Steam `header`, Epic, GOG, Amazon) with IGDB landscape artwork as fallback.
+
+1. Sign in at [https://www.steamgriddb.com/profile/preferences/api](https://www.steamgriddb.com/profile/preferences/api) and generate a free API key.
+2. Set `GGL_STEAMGRIDDB_API_KEY` in the server environment and restart. Existing games are backfilled automatically, or you can click **Refresh banners** in **Admin → Settings**.
 
 ## Resource usage notes
 

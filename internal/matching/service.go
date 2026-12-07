@@ -41,6 +41,9 @@ type Options struct {
 	DB *sql.DB
 	// IGDB may be nil or unconfigured: matching then uses titles only.
 	IGDB IGDB
+	// SteamGridDB may be nil or unconfigured: banners then stay on store or
+	// IGDB fallback artwork.
+	SteamGridDB SteamGridDB
 	// Signer signs artwork URLs in admin responses. Optional.
 	Signer *imgproxy.Signer
 	Log    *slog.Logger
@@ -60,6 +63,7 @@ type Service struct {
 	db     *sql.DB
 	q      *sqlc.Queries
 	igdb   IGDB
+	sgdb   SteamGridDB
 	signer *imgproxy.Signer
 	log    *slog.Logger
 	now    func() time.Time
@@ -74,7 +78,7 @@ type Service struct {
 // NewService returns a Service.
 func NewService(o Options) *Service {
 	s := &Service{
-		db: o.DB, q: sqlc.New(o.DB), igdb: o.IGDB, signer: o.Signer, log: o.Log, now: o.Now,
+		db: o.DB, q: sqlc.New(o.DB), igdb: o.IGDB, sgdb: o.SteamGridDB, signer: o.Signer, log: o.Log, now: o.Now,
 		batch: o.Batch, interval: o.Interval, backoff: o.Backoff,
 		nudge: make(chan struct{}, 1),
 	}
@@ -114,8 +118,8 @@ func (s *Service) Nudge() {
 // credentials it logs one line and returns: title matching happens in
 // MatchUnmatched.
 func (s *Service) Run(ctx context.Context) {
-	if !s.IGDBEnabled() {
-		s.log.InfoContext(ctx, "IGDB credentials are not set: products are matched by title only; set GGL_IGDB_CLIENT_ID and GGL_IGDB_CLIENT_SECRET to enable IGDB matching")
+	if !s.IGDBEnabled() && !s.SteamGridDBEnabled() {
+		s.log.InfoContext(ctx, "IGDB and SteamGridDB credentials are not set: products are matched by title only; set GGL_IGDB_CLIENT_ID/GGL_IGDB_CLIENT_SECRET or GGL_STEAMGRIDDB_API_KEY to enable enrichment")
 		return
 	}
 	for {
@@ -124,7 +128,7 @@ func (s *Service) Run(ctx context.Context) {
 			if ctx.Err() != nil {
 				return
 			}
-			s.log.WarnContext(ctx, "matching: IGDB pass failed, will retry", "err", err, "retry_in", s.backoff.String())
+			s.log.WarnContext(ctx, "matching: background pass failed, will retry", "err", err, "retry_in", s.backoff.String())
 			wait = s.backoff
 		}
 		t := time.NewTimer(wait)
@@ -139,20 +143,35 @@ func (s *Service) Run(ctx context.Context) {
 	}
 }
 
-// Pass runs one background pass: backfill, then metadata refresh.
+// Pass runs one background pass: IGDB backfill and metadata refresh (when
+// configured), followed by SteamGridDB banner enrichment (when configured).
 func (s *Service) Pass(ctx context.Context) error {
-	n, err := s.Backfill(ctx)
-	if n > 0 {
-		s.log.InfoContext(ctx, "matching: looked up products at IGDB", "products", n)
+	if s.IGDBEnabled() {
+		n, err := s.Backfill(ctx)
+		if n > 0 {
+			s.log.InfoContext(ctx, "matching: looked up products at IGDB", "products", n)
+		}
+		if err != nil {
+			return err
+		}
+		m, err := s.RefreshMetadata(ctx)
+		if m > 0 {
+			s.log.InfoContext(ctx, "matching: refreshed IGDB metadata", "games", m)
+		}
+		if err != nil {
+			return err
+		}
 	}
-	if err != nil {
-		return err
+	if s.SteamGridDBEnabled() {
+		b, err := s.RefreshBanners(ctx)
+		if b > 0 {
+			s.log.InfoContext(ctx, "matching: refreshed SteamGridDB banners", "games", b)
+		}
+		if err != nil {
+			return err
+		}
 	}
-	m, err := s.RefreshMetadata(ctx)
-	if m > 0 {
-		s.log.InfoContext(ctx, "matching: refreshed IGDB metadata", "games", m)
-	}
-	return err
+	return nil
 }
 
 // MatchUnmatched gives every unlocked product without a game one. With IGDB
@@ -175,6 +194,11 @@ func (s *Service) MatchUnmatched(ctx context.Context) (int, error) {
 		// New products, and products whose external ids a sync just changed,
 		// wait for the job; wake it instead of waiting for the next interval.
 		if pending, err := s.q.MatchCountIGDBPending(ctx); err == nil && pending > 0 {
+			s.Nudge()
+		}
+	}
+	if s.SteamGridDBEnabled() {
+		if pending, err := s.q.MatchCountBannersPending(ctx); err == nil && pending > 0 {
 			s.Nudge()
 		}
 	}

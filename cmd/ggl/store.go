@@ -19,6 +19,7 @@ import (
 	"github.com/GokhanOfficial/GeekGameLibrary/internal/library"
 	"github.com/GokhanOfficial/GeekGameLibrary/internal/matching"
 	"github.com/GokhanOfficial/GeekGameLibrary/internal/settings"
+	"github.com/GokhanOfficial/GeekGameLibrary/internal/steamgriddb"
 	syncsvc "github.com/GokhanOfficial/GeekGameLibrary/internal/sync"
 )
 
@@ -46,7 +47,8 @@ func newStoreServices(conn *sql.DB, cfg config.Config, keys crypto.Keys, set *se
 
 	signer := imgproxy.NewSigner(keys.ImageSigning)
 	igdbClient := igdb.New(igdb.Options{ClientID: cfg.IGDBClientID, ClientSecret: cfg.IGDBClientSecret})
-	matcher := matching.NewService(matching.Options{DB: conn, IGDB: igdbClient, Signer: signer, Log: log})
+	sgdbClient := steamgriddb.New(steamgriddb.Options{APIKey: cfg.SteamGridDBAPIKey})
+	matcher := matching.NewService(matching.Options{DB: conn, IGDB: igdbClient, SteamGridDB: sgdbClient, Signer: signer, Log: log})
 
 	// The interval is read from the settings service at every scheduling
 	// decision, so an admin-panel change applies without a restart (D20).

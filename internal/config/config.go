@@ -49,6 +49,9 @@ const (
 	// products are matched by title alone.
 	EnvIGDBClientID     = "GGL_IGDB_CLIENT_ID"
 	EnvIGDBClientSecret = "GGL_IGDB_CLIENT_SECRET" //nolint:gosec // G101: variable name, not a credential
+	// EnvSteamGridDBAPIKey is the optional SteamGridDB v2 API key used to
+	// fetch horizontal game banners (secret: env only).
+	EnvSteamGridDBAPIKey = "GGL_STEAMGRIDDB_API_KEY" //nolint:gosec // G101: variable name, not a credential
 	// EnvSyncInterval is how often each store account syncs, e.g. "12h".
 	EnvSyncInterval = "GGL_SYNC_INTERVAL"
 	// OIDC configuration. Setting any of Issuer, ClientID or ClientSecret
@@ -149,6 +152,9 @@ type Config struct {
 	// title-only matching.
 	IGDBClientID     string
 	IGDBClientSecret string
+	// SteamGridDBAPIKey is the optional SteamGridDB v2 API key for horizontal
+	// banners. It is a secret and is never printed or logged.
+	SteamGridDBAPIKey string
 	// SyncInterval is the period between automatic syncs of one account.
 	SyncInterval time.Duration
 	// OIDC holds optional OpenID Connect settings.
@@ -251,6 +257,7 @@ func Load(getenv func(string) string, opts Options) (Config, error) {
 	cfg.SteamAPIKey = strings.TrimSpace(getenv(EnvSteamAPIKey))
 	cfg.IGDBClientID = strings.TrimSpace(getenv(EnvIGDBClientID))
 	cfg.IGDBClientSecret = strings.TrimSpace(getenv(EnvIGDBClientSecret))
+	cfg.SteamGridDBAPIKey = strings.TrimSpace(getenv(EnvSteamGridDBAPIKey))
 
 	if err := cfg.validate(); err != nil {
 		return Config{}, err

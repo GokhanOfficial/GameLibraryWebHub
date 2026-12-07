@@ -24,6 +24,7 @@ func (a *catalogAPI) register(mux *http.ServeMux) {
 	mux.Handle("GET /api/v1/admin/games", admin(a.search))
 	mux.Handle("POST /api/v1/admin/games/merge", admin(a.merge))
 	mux.Handle("POST /api/v1/admin/products/{id}/split", admin(a.split))
+	mux.Handle("POST /api/v1/admin/banners/refresh", admin(a.refreshBanners))
 }
 
 func (a *catalogAPI) fail(w http.ResponseWriter, r *http.Request, err error) {
@@ -75,4 +76,16 @@ func (a *catalogAPI) split(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	WriteJSON(w, http.StatusOK, res)
+}
+
+func (a *catalogAPI) refreshBanners(w http.ResponseWriter, r *http.Request) {
+	queued, err := a.svc.ResetBanners(r.Context())
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	WriteJSON(w, http.StatusOK, map[string]any{
+		"queued":             queued,
+		"steamgriddbEnabled": a.svc.SteamGridDBEnabled(),
+	})
 }

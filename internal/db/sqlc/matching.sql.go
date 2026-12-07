@@ -16,7 +16,8 @@ SET summary             = COALESCE(?1, summary),
     genres              = ?2,
     release_date        = COALESCE(?3, release_date),
     cover_url           = COALESCE(?4, cover_url),
-    hero_url            = COALESCE(?5, hero_url),
+    hero_url            = CASE WHEN hero_url IS NULL OR hero_url = '' THEN ?5 ELSE hero_url END,
+    hero_source         = CASE WHEN (hero_url IS NULL OR hero_url = '') AND ?5 IS NOT NULL THEN 'igdb' ELSE hero_source END,
     metadata_source     = 'igdb',
     metadata_updated_at = ?6
 WHERE id = ?7 AND igdb_id IS NOT NULL
@@ -32,7 +33,9 @@ type MatchApplyIGDBMetadataParams struct {
 	ID          int64
 }
 
-// IGDB values replace store values; a value IGDB lacks keeps what is there.
+// IGDB values replace store summary/genres/release_date/cover, but never
+// overwrite an existing hero banner: hero priority is SteamGridDB > store >
+// IGDB landscape fallback (D15).
 func (q *Queries) MatchApplyIGDBMetadata(ctx context.Context, arg MatchApplyIGDBMetadataParams) error {
 	_, err := q.db.ExecContext(ctx, matchApplyIGDBMetadata,
 		arg.Summary,
@@ -43,6 +46,25 @@ func (q *Queries) MatchApplyIGDBMetadata(ctx context.Context, arg MatchApplyIGDB
 		arg.At,
 		arg.ID,
 	)
+	return err
+}
+
+const matchApplySteamGridDBBanner = `-- name: MatchApplySteamGridDBBanner :exec
+UPDATE games
+SET hero_url        = ?1,
+    hero_source     = 'steamgriddb',
+    sgdb_checked_at = ?2
+WHERE id = ?3
+`
+
+type MatchApplySteamGridDBBannerParams struct {
+	HeroUrl sql.NullString
+	At      sql.NullInt64
+	ID      int64
+}
+
+func (q *Queries) MatchApplySteamGridDBBanner(ctx context.Context, arg MatchApplySteamGridDBBannerParams) error {
+	_, err := q.db.ExecContext(ctx, matchApplySteamGridDBBanner, arg.HeroUrl, arg.At, arg.ID)
 	return err
 }
 
@@ -60,6 +82,17 @@ type MatchCopyHiddenParams struct {
 func (q *Queries) MatchCopyHidden(ctx context.Context, arg MatchCopyHiddenParams) error {
 	_, err := q.db.ExecContext(ctx, matchCopyHidden, arg.TargetID, arg.SourceID)
 	return err
+}
+
+const matchCountBannersPending = `-- name: MatchCountBannersPending :one
+SELECT COUNT(*) FROM games WHERE sgdb_checked_at IS NULL
+`
+
+func (q *Queries) MatchCountBannersPending(ctx context.Context) (int64, error) {
+	row := q.db.QueryRowContext(ctx, matchCountBannersPending)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
 }
 
 const matchCountIGDBPending = `-- name: MatchCountIGDBPending :one
@@ -116,7 +149,7 @@ func (q *Queries) MatchFindGameByTitle(ctx context.Context, normalizedTitle stri
 }
 
 const matchGameByIGDB = `-- name: MatchGameByIGDB :one
-SELECT id, title, sort_title, normalized_title, igdb_id, summary, genres, release_date, cover_url, hero_url, logo_url, metadata_source, metadata_updated_at, created_at FROM games WHERE igdb_id = ?
+SELECT id, title, sort_title, normalized_title, igdb_id, summary, genres, release_date, cover_url, hero_url, logo_url, metadata_source, metadata_updated_at, created_at, hero_source, sgdb_checked_at FROM games WHERE igdb_id = ?
 `
 
 func (q *Queries) MatchGameByIGDB(ctx context.Context, igdbID sql.NullInt64) (Game, error) {
@@ -137,6 +170,8 @@ func (q *Queries) MatchGameByIGDB(ctx context.Context, igdbID sql.NullInt64) (Ga
 		&i.MetadataSource,
 		&i.MetadataUpdatedAt,
 		&i.CreatedAt,
+		&i.HeroSource,
+		&i.SgdbCheckedAt,
 	)
 	return i, err
 }
@@ -153,7 +188,7 @@ func (q *Queries) MatchGameProductCount(ctx context.Context, gameID sql.NullInt6
 }
 
 const matchGetGame = `-- name: MatchGetGame :one
-SELECT id, title, sort_title, normalized_title, igdb_id, summary, genres, release_date, cover_url, hero_url, logo_url, metadata_source, metadata_updated_at, created_at FROM games WHERE id = ?
+SELECT id, title, sort_title, normalized_title, igdb_id, summary, genres, release_date, cover_url, hero_url, logo_url, metadata_source, metadata_updated_at, created_at, hero_source, sgdb_checked_at FROM games WHERE id = ?
 `
 
 func (q *Queries) MatchGetGame(ctx context.Context, id int64) (Game, error) {
@@ -174,6 +209,8 @@ func (q *Queries) MatchGetGame(ctx context.Context, id int64) (Game, error) {
 		&i.MetadataSource,
 		&i.MetadataUpdatedAt,
 		&i.CreatedAt,
+		&i.HeroSource,
+		&i.SgdbCheckedAt,
 	)
 	return i, err
 }
@@ -266,6 +303,54 @@ func (q *Queries) MatchInsertIGDBGame(ctx context.Context, arg MatchInsertIGDBGa
 	var id int64
 	err := row.Scan(&id)
 	return id, err
+}
+
+const matchListGamesNeedingBanners = `-- name: MatchListGamesNeedingBanners :many
+SELECT g.id, g.title,
+       CAST(COALESCE((SELECT sp.store_product_id FROM store_products sp
+                      WHERE sp.game_id = g.id AND sp.store = 'steam'
+                      ORDER BY sp.id LIMIT 1), '') AS TEXT) AS steam_app_id
+FROM games g
+WHERE g.sgdb_checked_at IS NULL OR g.sgdb_checked_at < ?
+ORDER BY g.sgdb_checked_at, g.id
+LIMIT ?
+`
+
+type MatchListGamesNeedingBannersParams struct {
+	SgdbCheckedAt sql.NullInt64
+	Limit         int64
+}
+
+type MatchListGamesNeedingBannersRow struct {
+	ID         int64
+	Title      string
+	SteamAppID string
+}
+
+// SteamGridDB banner queue: games never checked or due for a periodic refresh.
+// Includes the linked Steam product id (when any) so SteamGridDB can be queried
+// directly by Steam AppID without a title search.
+func (q *Queries) MatchListGamesNeedingBanners(ctx context.Context, arg MatchListGamesNeedingBannersParams) ([]MatchListGamesNeedingBannersRow, error) {
+	rows, err := q.db.QueryContext(ctx, matchListGamesNeedingBanners, arg.SgdbCheckedAt, arg.Limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []MatchListGamesNeedingBannersRow
+	for rows.Next() {
+		var i MatchListGamesNeedingBannersRow
+		if err := rows.Scan(&i.ID, &i.Title, &i.SteamAppID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const matchListGamesNeedingMetadata = `-- name: MatchListGamesNeedingMetadata :many
@@ -488,6 +573,42 @@ func (q *Queries) MatchMarkProductChecked(ctx context.Context, arg MatchMarkProd
 	return result.RowsAffected()
 }
 
+const matchResetAllBanners = `-- name: MatchResetAllBanners :execrows
+UPDATE games SET sgdb_checked_at = NULL
+`
+
+func (q *Queries) MatchResetAllBanners(ctx context.Context) (int64, error) {
+	result, err := q.db.ExecContext(ctx, matchResetAllBanners)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const matchRestoreStoreHeroesFromIGDB = `-- name: MatchRestoreStoreHeroesFromIGDB :exec
+UPDATE games
+SET hero_url = COALESCE(
+        (SELECT sp.hero_url FROM store_products sp
+         WHERE sp.game_id = games.id AND sp.hero_url IS NOT NULL AND sp.hero_url != ''
+         ORDER BY CASE sp.store WHEN 'steam' THEN 0 WHEN 'epic' THEN 1 WHEN 'gog' THEN 2 ELSE 3 END, sp.id
+         LIMIT 1),
+        hero_url
+    ),
+    hero_source = CASE
+        WHEN EXISTS (SELECT 1 FROM store_products sp WHERE sp.game_id = games.id AND sp.hero_url IS NOT NULL AND sp.hero_url != '')
+        THEN 'store'
+        ELSE hero_source
+    END
+WHERE hero_source = 'igdb' OR hero_url LIKE 'https://images.igdb.com/%'
+`
+
+// Restore store hero banners on games currently holding an IGDB banner, and
+// clear sgdb_checked_at so the background job re-fetches from SteamGridDB.
+func (q *Queries) MatchRestoreStoreHeroesFromIGDB(ctx context.Context) error {
+	_, err := q.db.ExecContext(ctx, matchRestoreStoreHeroesFromIGDB)
+	return err
+}
+
 const matchSetGameIGDB = `-- name: MatchSetGameIGDB :execrows
 UPDATE games SET igdb_id = ? WHERE id = ? AND igdb_id IS NULL
 `
@@ -549,6 +670,20 @@ func (q *Queries) MatchSiblingConflicts(ctx context.Context, arg MatchSiblingCon
 	var count int64
 	err := row.Scan(&count)
 	return count, err
+}
+
+const matchTouchGameBanner = `-- name: MatchTouchGameBanner :exec
+UPDATE games SET sgdb_checked_at = ? WHERE id = ?
+`
+
+type MatchTouchGameBannerParams struct {
+	SgdbCheckedAt sql.NullInt64
+	ID            int64
+}
+
+func (q *Queries) MatchTouchGameBanner(ctx context.Context, arg MatchTouchGameBannerParams) error {
+	_, err := q.db.ExecContext(ctx, matchTouchGameBanner, arg.SgdbCheckedAt, arg.ID)
+	return err
 }
 
 const matchTouchGameMetadata = `-- name: MatchTouchGameMetadata :exec

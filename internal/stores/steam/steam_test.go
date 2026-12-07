@@ -419,7 +419,7 @@ func TestFetchLibrary(t *testing.T) {
 	if want := "https://assets.example.com/store_item_assets/steam/apps/10001/library_600x900.jpg?t=1700000001"; one.CoverURL != want {
 		t.Errorf("cover = %q, want %q", one.CoverURL, want)
 	}
-	if want := "https://assets.example.com/store_item_assets/steam/apps/10001/89abcdef0123456789abcdef0123456789abcdef/library_hero.jpg?t=1700000001"; one.HeroURL != want {
+	if want := "https://assets.example.com/store_item_assets/steam/apps/10001/0123456789abcdef0123456789abcdef01234567/header.jpg?t=1700000001"; one.HeroURL != want {
 		t.Errorf("hero = %q, want %q", one.HeroURL, want)
 	}
 	var raw map[string]any
@@ -441,7 +441,7 @@ func TestFetchLibrary(t *testing.T) {
 	if want := "https://assets.example.com/store_item_assets/steam/apps/10002/fedcba9876543210fedcba9876543210fedcba98/header.jpg?t=1700000002"; two.CoverURL != want {
 		t.Errorf("cover two = %q", two.CoverURL)
 	}
-	if want := "https://assets.example.com/store_item_assets/steam/apps/10002/library_hero.jpg?t=1700000002"; two.HeroURL != want {
+	if want := "https://assets.example.com/store_item_assets/steam/apps/10002/fedcba9876543210fedcba9876543210fedcba98/header.jpg?t=1700000002"; two.HeroURL != want {
 		t.Errorf("hero two = %q", two.HeroURL)
 	}
 
@@ -450,7 +450,7 @@ func TestFetchLibrary(t *testing.T) {
 	if want := "https://assets.example.com/store_item_assets/steam/apps/10003/library_600x900.jpg"; three.CoverURL != want {
 		t.Errorf("cover three = %q", three.CoverURL)
 	}
-	if want := "https://assets.example.com/store_item_assets/steam/apps/10003/library_hero.jpg"; three.HeroURL != want {
+	if want := "https://assets.example.com/store_item_assets/steam/apps/10003/header.jpg"; three.HeroURL != want {
 		t.Errorf("hero three = %q", three.HeroURL)
 	}
 
@@ -605,7 +605,7 @@ func TestArtworkFailureNeverFailsFetch(t *testing.T) {
 				if it.CoverURL != wantCover {
 					t.Errorf("%s cover = %q, want classic %q", it.ProductID, it.CoverURL, wantCover)
 				}
-				if !strings.HasSuffix(it.HeroURL, "/library_hero.jpg") {
+				if !strings.HasSuffix(it.HeroURL, "/header.jpg") {
 					t.Errorf("%s hero = %q", it.ProductID, it.HeroURL)
 				}
 			}
