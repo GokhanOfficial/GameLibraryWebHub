@@ -1,7 +1,7 @@
 {
   "app": {
     "name": "GeekGameLibrary",
-    "tagline": "Oyun kütüphaneleriniz, bir arada."
+    "tagline": "Oyun kütüphanelerin bir arada."
   },
   "theme": {
     "label": "Tema",
@@ -53,9 +53,9 @@
     "logout": "Çıkış yap"
   },
   "library": {
-    "mine": "Benim kütüphanem",
+    "mine": "Kütüphanem",
     "loading": "Kütüphane yükleniyor",
-    "notFound": "Bu kütüphane yok ya da artık erişimin yok.",
+    "notFound": "Bu kütüphane bulunamadı ya da artık erişimin yok.",
     "error": "Kütüphane yüklenemedi.",
     "goHome": "Kütüphaneme git",
     "retry": "Tekrar dene"
@@ -66,13 +66,13 @@
   },
   "recent": {
     "title": "Son oynananlar",
-    "group": "Gruptan herkes",
-    "mine": "Senin hesapların"
+    "group": "Gruptaki herkes",
+    "mine": "Hesapların"
   },
   "filters": {
     "label": "Filtreler",
     "own": {
-      "all": "Hepsi",
+      "all": "Tümü",
       "mine": "Bende var",
       "missing": "Bende yok",
       "everyone": "Herkeste var"
@@ -80,7 +80,7 @@
     "ownerCount_one": "{{count}} oyun",
     "ownerCount_other": "{{count}} oyun",
     "you": "{{name}} (sen)",
-    "hintBrowse": "gez,",
+    "hintBrowse": "gezin,",
     "hintOpen": "aç",
     "count": "<b>{{shown}}</b> / {{total}} oyun",
     "sort": {
@@ -91,14 +91,14 @@
     },
     "view": {
       "label": "Görünüm",
-      "grid": "Kapak ızgarası",
+      "grid": "Kapak görünümü",
       "list": "Liste"
     }
   },
   "grid": {
     "label": "Oyunlar",
-    "emptyTitle": "Bu filtrelere uyan oyun yok",
-    "emptyHint": "Bir filtreyi kaldır ya da aramayı değiştir."
+    "emptyTitle": "Bu filtrelere uygun oyun yok",
+    "emptyHint": "Bir filtreyi temizle ya da farklı bir arama dene."
   },
   "card": {
     "mine": "Sende var",
@@ -107,36 +107,36 @@
   "detail": {
     "loading": "Yükleniyor",
     "released": "{{year}} yılında çıktı",
-    "error": "Bu oyunun ayrıntıları yüklenemedi.",
+    "error": "Bu oyunun ayrıntıları yüklenemedi. Lütfen tekrar dene.",
     "play": "Oyna",
     "openWith": "{{store}} ile aç",
-    "startsWith": "{{store}} ile başlar",
-    "notMine_one": "Sende yok. {{names}} sahip.",
-    "notMine_other": "Sende yok. {{names}} sahip.",
+    "startsWith": "{{store}} ile açılır",
+    "notMine_one": "Sende yok; bu oyuna {{names}} sahip.",
+    "notMine_other": "Sende yok; bu oyuna {{names}} sahip.",
     "whoHas": "Kimde var",
     "you": "(sen)",
     "noPlaytime": "süre yok",
     "storePage": "{{store}} sayfası",
     "hide": "Bu oyunu gruplarımdan gizle",
-    "hideHint": "Gruptakiler bu oyunun sende olduğunu görmez.",
+    "hideHint": "Gruplarındaki kişiler bu oyunun sende olduğunu görmez.",
     "hideDisabled": "Yalnızca sende olan oyunları gizleyebilirsin.",
     "close": "Kapat"
   },
   "accounts": {
     "title": "Mağaza hesapları",
-    "triggerIssue": "Mağaza hesapları, birinin ilgi bekliyor",
-    "subtitle": "Her 12 saatte bir kendiliğinden senkronize edilir.",
+    "triggerIssue": "Mağaza hesapları, dikkat gerekiyor",
+    "subtitle": "Belirli aralıklarla otomatik senkronize edilir.",
     "none": "Henüz bağlı mağaza hesabı yok.",
     "loading": "Hesaplar yükleniyor",
     "sync": "Senkronize et",
     "syncing": "Senkronize ediliyor",
-    "syncingNow": "Şu an senkronize ediliyor",
-    "synced": "Senkronize: {{when}}",
+    "syncingNow": "Senkronize ediliyor",
+    "synced": "Son senkronizasyon: {{when}}",
     "ok": "Çalışıyor",
     "connect": "Bağla",
     "fix": "Düzelt",
     "status": {
-      "warning": "İlgi bekliyor",
+      "warning": "Dikkat gerekiyor",
       "error": "Son senkronizasyon başarısız"
     },
     "manage": "Hesapları yönet",
@@ -149,30 +149,30 @@
     "reconnect": "Yeniden bağlan",
     "fixPrivate": "Düzelt",
     "linkAnother": "Başka hesap bağla",
-    "notLinked": "Henüz bağlı bir {{store}} hesabı yok.",
+    "notLinked": "Henüz bağlı {{store}} hesabı yok.",
     "unlink": "Bağlantıyı kaldır",
-    "unlinkLabel": "{{name}} bağlantısını kaldır",
-    "unlinked": "{{name}} bağlantısı kaldırıldı.",
+    "unlinkLabel": "{{name}} hesabının bağlantısını kaldır",
+    "unlinked": "{{name}} hesabının bağlantısı kaldırıldı.",
     "ownKey": "Kendi API anahtarı",
-    "detail": "Ayrıntı",
+    "detail": "Ayrıntılar",
     "unlinkConfirm": {
-      "title": "{{name}} bağlantısı kaldırılsın mı?",
-      "body": "{{store}} hesabı kütüphanenden çıkarılır ve saklanan oturum bilgisi hemen silinir. Yalnızca bu hesapta olan oyunlar senin ve gruplarının kütüphanesinden kaybolur. Hesabı sonra yeniden bağlayabilirsin."
+      "title": "{{name}} hesabının bağlantısı kaldırılsın mı?",
+      "body": "Bu işlem {{store}} hesabını kütüphanenden çıkarır ve kayıtlı oturum bilgisini hemen siler. Yalnızca bu hesapta bulunan oyunlar kütüphanenden ve gruplarından kalkar. Hesabı daha sonra yeniden bağlayabilirsin."
     },
     "badge": {
       "ok": "Çalışıyor",
-      "warning": "İlgi bekliyor",
-      "needs_reauth": "Yeniden bağlan",
+      "warning": "Dikkat gerekiyor",
+      "needs_reauth": "Yeniden bağlanmalı",
       "error": "Senkronizasyon başarısız"
     },
     "codes": {
       "private_profile": {
         "title": "Oyun listen gizli.",
-        "help": "Steam, oyunlarını yalnızca \"Oyun ayrıntıları\" herkese açıkken paylaşır. \"Düzelt\" ile iki çözüm yolunu gör."
+        "help": "Steam, oyunlarını yalnızca \"Oyun ayrıntıları\" herkese açıkken paylaşır. İki çözüm yolunu görmek için \"Düzelt\" düğmesine tıkla."
       },
       "empty_fetch": {
-        "title": "Son senkronizasyon hiç oyun getirmedi.",
-        "help": "Önceki listen korundu, yani bir şey kaybolmadı. Kütüphanen gerçekten değiştiyse biraz sonra tekrar senkronize et."
+        "title": "Son senkronizasyonda oyun bulunamadı.",
+        "help": "Önceki listen korundu, hiçbir şey kaybolmadı. Kütüphanen gerçekten değiştiyse daha sonra tekrar senkronize et."
       },
       "needs_reauth": {
         "title": "Yeniden bağlanman gerekiyor.",
@@ -184,11 +184,11 @@
       },
       "sync_failed": {
         "title": "Son senkronizasyon tamamlanamadı.",
-        "help": "Genelde geçicidir. Otomatik olarak yeniden denenecek."
+        "help": "Bu durum genelde geçicidir. Otomatik olarak yeniden denenecek."
       },
       "store_unavailable": {
         "title": "Bu mağaza bu sunucuda kullanılamıyor.",
-        "help": "Yetkili mağazayı yeniden açana kadar bunun için senkronizasyon yapılmaz."
+        "help": "Sunucu yöneticisi bu mağazayı yeniden etkinleştirene kadar senkronizasyon yapılmaz."
       },
       "warning": {
         "help": ""
@@ -199,17 +199,17 @@
     },
     "page": {
       "title": "Mağaza hesapları",
-      "lead": "Steam, Epic, GOG ve Amazon hesaplarını bağla. Oyunların otomatik senkronize edilir; arkadaşların yalnızca sahip olduklarını görür, oturum bilgilerini asla.",
+      "lead": "Steam, Epic, GOG ve Amazon hesaplarını bağla. Oyunların otomatik senkronize edilir; arkadaşların yalnızca hangi oyunlara sahip olduğunu görür, oturum bilgilerini asla.",
       "error": "Hesapların yüklenemedi."
     },
     "storeHint": {
-      "steam": "Steam'in kendi sayfasından giriş yap. Yalnızca herkese açık Steam kimliğini öğreniriz.",
-      "epic": "Kısa, adım adım kopyala-yapıştır. Yaklaşık bir dakika sürer.",
-      "gog": "Kısa, adım adım kopyala-yapıştır. Yaklaşık bir dakika sürer.",
-      "amazon": "Kısa, adım adım kopyala-yapıştır. Yaklaşık bir dakika sürer."
+      "steam": "Steam'in kendi sayfasından giriş yap. Yalnızca herkese açık Steam kimliğini alırız.",
+      "epic": "Kısa, adım adım kopyala-yapıştır akışı. Yaklaşık bir dakika sürer.",
+      "gog": "Kısa, adım adım kopyala-yapıştır akışı. Yaklaşık bir dakika sürer.",
+      "amazon": "Kısa, adım adım kopyala-yapıştır akışı. Yaklaşık bir dakika sürer."
     },
     "link": {
-      "title": "{{store}} bağla",
+      "title": "{{store}} hesabını bağla",
       "stepOf": "Adım {{n}} / {{total}}",
       "begin": "Başla",
       "toSteam": "Steam'e geç",
@@ -230,33 +230,33 @@
         "pasteHere": "Bu pencere"
       },
       "intro": {
-        "noPassword": "{{store}}'ın kendi sayfasında giriş yaparsın. Parolan bize hiç ulaşmaz.",
+        "noPassword": "Giriş işlemini doğrudan {{store}} sayfasında yaparsın. Parolan bize hiç ulaşmaz.",
         "steam": {
           "title": "Steam ile giriş yap",
-          "body": "Kim olduğunu doğrulaman için Steam'e yönlendirilirsin, ardından doğrudan buraya geri dönersin.",
-          "point": "Yalnızca herkese açık Steam kimliğini alırız. Senkronizasyonun çalışması için oyunların görünür olmalı; değilse sana söyleriz."
+          "body": "Hesabını doğrulamak için Steam'e yönlendirilir, ardından doğrudan buraya dönersin.",
+          "point": "Yalnızca herkese açık Steam kimliğini alırız. Senkronizasyonun çalışması için oyunlarının görünür olması gerekir; değilse seni bilgilendiririz."
         },
         "epic": {
           "title": "Epic Games'i kodla bağla",
-          "body": "Epic, bunun gibi uygulamalar için giriş düğmesi sunmuyor. Epic'in sitesinde giriş yapıp kısa bir kodu buraya kopyalarsın. Üç küçük adım.",
-          "point": "Kod tek kullanımlıktır ve şifreli sakladığımız bir oturumla değiştirilir."
+          "body": "Epic bu tür uygulamalar için doğrudan giriş düğmesi sunmuyor; bu yüzden Epic'in sitesinde giriş yapıp kısa bir kodu buraya yapıştıracaksın. Üç basit adımda biter.",
+          "point": "Kod tek kullanımlıktır ve şifreli olarak saklanan bir oturum bilgisine dönüştürülür."
         },
         "gog": {
           "title": "GOG'u web adresiyle bağla",
-          "body": "GOG'un sitesinde giriş yapar, neredeyse boş bir sayfaya gelirsin. O sayfanın adresini buraya kopyalarsın. Üç küçük adım.",
-          "point": "Adres, şifreli bir oturumla değiştirdiğimiz tek kullanımlık bir kod içerir."
+          "body": "GOG'un sitesinde giriş yapıp neredeyse boş bir sayfaya ulaşacaksın; o sayfanın adresini buraya yapıştırman yeterli. Üç basit adımda biter.",
+          "point": "Adres, şifreli olarak saklanan bir oturum bilgisine dönüştürdüğümüz tek kullanımlık bir kod içerir."
         },
         "amazon": {
           "title": "Amazon Games'i web adresiyle bağla",
-          "body": "Amazon'da giriş yaparsın ve bozuk görünebilecek bir sayfaya gelirsin. Bu normal: sayfanın adresini buraya kopyalarsın. Üç küçük adım.",
-          "point": "Adres, şifreli bir oturumla değiştirdiğimiz tek kullanımlık bir kod içerir."
+          "body": "Amazon'da giriş yapıp bozuk görünebilecek bir sayfaya ulaşacaksın. Bu normal; sayfanın adresini buraya yapıştırman yeterli. Üç basit adımda biter.",
+          "point": "Adres, şifreli olarak saklanan bir oturum bilgisine dönüştürdüğümüz tek kullanımlık bir kod içerir."
         }
       },
       "open": {
         "title": "{{store}} giriş sayfasını aç",
-        "body": "Düğmeye bas. {{store}}'ın kendi giriş sayfası yeni sekmede açılır. Orada her zamanki gibi giriş yap.",
+        "body": "Düğmeye tıkla; {{store}} giriş sayfası yeni sekmede açılacak. Orada her zamanki gibi giriş yap.",
         "button": "{{store}} girişini aç",
-        "tip": "Bu pencereyi açık tut. Sekme engellendiyse bu site için açılır pencerelere izin verip düğmeye tekrar bas.",
+        "tip": "Bu pencereyi açık tut. Sekme engellendiyse bu site için açılır pencerelere izin verip düğmeye tekrar tıkla.",
         "next": "Giriş yaptım",
         "nextSkip": "İleri"
       },
@@ -267,64 +267,64 @@
         "epic": {
           "authorization_code": {
             "copyTitle": "Kodu kopyala",
-            "copyBody": "Giriş yaptıktan sonra Epic, içinde \"authorizationCode\" geçen bir metin sayfası gösterir. Yalnızca tırnak içindeki kodu kopyala; ya da Ctrl+A (Mac'te Cmd+A) ile sayfanın tamamını seçip hepsini kopyala. İkisi de olur.",
-            "copyTip": "Metin yerine yine Epic'in giriş sayfasını görürsen bir kez daha giriş yap. Metin hemen ardından gelir.",
+            "copyBody": "Giriş yaptıktan sonra Epic, içinde \"authorizationCode\" geçen bir metin sayfası gösterir. Yalnızca tırnak içindeki kodu kopyala ya da Ctrl+A (Mac'te Cmd+A) ile tüm sayfayı seçip kopyala; ikisi de çalışır.",
+            "copyTip": "Metin yerine yine Epic'in giriş sayfasını görürsen bir kez daha giriş yap; metin hemen ardından görünür.",
             "pasteTitle": "Buraya yapıştır",
             "pasteLabel": "Kod ya da sayfa metni",
             "pasteHint": "Kodu ya da sayfanın tamamını yapıştır. Kod yalnızca birkaç dakika geçerlidir.",
-            "invalid": "Bu, Epic'in kodu gibi görünmüyor. \"authorizationCode\" değerini ya da sayfanın tamamını kopyalayıp tekrar dene."
+            "invalid": "Bu, Epic'in koduna benzemiyor. \"authorizationCode\" değerini ya da sayfanın tamamını kopyalayıp tekrar dene."
           }
         },
         "gog": {
           "redirect_url": {
             "copyTitle": "Sayfa adresini kopyala",
-            "copyBody": "Giriş yaptıktan sonra GOG seni neredeyse boş bir sayfada bırakır. Bu normal. O sekmenin adres çubuğuna tıkla ve adresin tamamını kopyala. Adres https://embed.gog.com/on_login_success ile başlar ve \"code=\" içerir.",
+            "copyBody": "Giriş yaptıktan sonra GOG neredeyse boş bir sayfa açar; bu normaldir. O sekmenin adres çubuğuna tıkla ve adresin tamamını kopyala. Adres https://embed.gog.com/on_login_success ile başlar ve \"code=\" içerir.",
             "copyTip": "Adresin yalnızca bir kısmını değil, tamamını kopyala.",
             "pasteTitle": "Adresi buraya yapıştır",
             "pasteLabel": "Sayfa adresi (URL)",
-            "pasteHint": "Boş sayfanın adresinin tamamını yapıştır. Yalnızca bir kez ve birkaç dakika çalışır.",
-            "invalid": "Bu, GOG'un adresi gibi görünmüyor. Giriş yaptıktan sonra boş sayfanın adresinin tamamını (içinde \"code=\" olur) kopyalayıp tekrar dene."
+            "pasteHint": "Boş sayfanın adresinin tamamını yapıştır. Yalnızca bir kez ve birkaç dakika boyunca geçerlidir.",
+            "invalid": "Bu, GOG'un adresine benzemiyor. Giriş yaptıktan sonra açılan boş sayfanın adresinin tamamını (içinde \"code=\" bulunur) kopyalayıp tekrar dene."
           }
         },
         "amazon": {
           "redirect_url": {
             "copyTitle": "Sayfa adresini kopyala",
-            "copyBody": "Giriş yaptıktan sonra Amazon, bozuk, boş ya da hata gösteren bir sayfa açabilir. Sayfada ne yazdığını boşver. O sekmenin adres çubuğuna tıkla ve adresin tamamını kopyala. Adres \"openid.oa2.authorization_code=\" içerir.",
+            "copyBody": "Giriş yaptıktan sonra Amazon bozuk, boş ya da hatalı görünen bir sayfa açabilir. Sayfa içeriğini önemseme; o sekmenin adres çubuğuna tıkla ve adresin tamamını kopyala. Adres \"openid.oa2.authorization_code=\" içerir.",
             "copyTip": "Adresin yalnızca bir kısmını değil, tamamını kopyala.",
             "pasteTitle": "Adresi buraya yapıştır",
             "pasteLabel": "Sayfa adresi (URL)",
-            "pasteHint": "Sayfa hata gibi görünse bile adresin tamamını yapıştır. Yalnızca bir kez ve birkaç dakika çalışır.",
-            "invalid": "Bu, Amazon'un adresi gibi görünmüyor. Giriş yaptıktan sonra sayfanın adresinin tamamını (içinde \"authorization_code=\" olur) kopyalayıp tekrar dene."
+            "pasteHint": "Sayfa hata veriyor gibi görünse bile adresin tamamını yapıştır. Yalnızca bir kez ve birkaç dakika boyunca geçerlidir.",
+            "invalid": "Bu, Amazon'un adresine benzemiyor. Giriş yaptıktan sonra açılan sayfanın adresinin tamamını (içinde \"authorization_code=\" bulunur) kopyalayıp tekrar dene."
           }
         }
       },
       "done": {
         "title": "{{name}} bağlandı",
-        "body": "Oyunların şimdi senkronize ediliyor. Bir dakika sürebilir; yeni oyunlar kütüphanende kendiliğinden görünecek."
+        "body": "Oyunların şimdi senkronize ediliyor. Bu işlem bir dakika kadar sürebilir; yeni oyunlar kütüphanende otomatik olarak görünecek."
       },
       "errors": {
-        "generic": "Bağlama işe yaramadı. Lütfen tekrar dene.",
-        "invalid_input": "Bu beklediğimiz şeye benzemiyor. Kopyaladığını kontrol edip tekrar dene.",
-        "link_expired": "Bu giriş çok uzun sürdü ve süresi doldu. Yeni bir sayfa için baştan başla.",
-        "account_linked_elsewhere": "Bu {{store}} hesabı bu sunucudaki başka bir kullanıcıya bağlı. Bir hesap yalnızca bir kullanıcıya ait olabilir.",
-        "store_unavailable": "Steam bağlantısı sunucunun herkese açık adresini gerektirir. Yetkiliden ayarlamasını iste.",
+        "generic": "Bağlama başarısız oldu. Lütfen tekrar dene.",
+        "invalid_input": "Girdiğin değer beklenen biçimde değil. Kopyaladığın metni kontrol edip tekrar dene.",
+        "link_expired": "Bu giriş işlemi çok uzun sürdü ve süresi doldu. Yeni bir bağlantı için baştan başla.",
+        "account_linked_elsewhere": "Bu {{store}} hesabı bu sunucudaki başka bir kullanıcıya zaten bağlı. Bir mağaza hesabı yalnızca bir kullanıcıya bağlanabilir.",
+        "store_unavailable": "Bu mağazayı bağlamak şu an bu sunucuda mümkün değil. Sunucu yöneticisinden yapılandırmayı kontrol etmesini iste.",
         "session_required": "Önce bu siteye giriş yap, sonra Steam bağlantısını yeniden başlat.",
         "link_failed": "Steam girişi doğrulayamadı. Lütfen tekrar dene.",
-        "not_steam_account": "Steam Web API anahtarını yalnızca Steam hesapları kullanır.",
-        "invalid_api_key": "Steam bu API anahtarını kabul etmedi. Tamamını kopyaladığından emin ol.",
+        "not_steam_account": "Steam Web API anahtarı yalnızca Steam hesaplarında kullanılabilir.",
+        "invalid_api_key": "Steam bu API anahtarını kabul etmedi. Anahtarın tamamını kopyaladığından emin ol.",
         "api_key_cannot_read_library": "Bu API anahtarı bu kütüphaneyi okuyamıyor. Anahtar aynı Steam hesabına ait olmalı.",
-        "rate_limited": "Mağaza istekleri sınırlıyor. Biraz sonra tekrar dene.",
+        "rate_limited": "Mağaza şu anda istekleri sınırlandırıyor. Biraz sonra tekrar dene.",
         "upstream_error": "Mağazaya ulaşılamadı. Lütfen tekrar dene.",
-        "wrong_flow": "Steam hesapları kod yapıştırarak değil, Steam'e giriş yaparak bağlanır.",
+        "wrong_flow": "Steam hesapları kod yapıştırarak değil, Steam üzerinden giriş yaparak bağlanır.",
         "invalid_store": "Bu mağaza desteklenmiyor.",
-        "unknown": "Bağlama işe yaramadı. Lütfen tekrar dene."
+        "unknown": "Bağlama başarısız oldu. Lütfen tekrar dene."
       }
     },
     "steamHelp": {
       "open": "Gizlilik ve API anahtarı",
       "title": "Steam: oyunlarını göster ({{name}})",
-      "lead": "Steam, kütüphaneyi bu uygulamayla yalnızca oyun ayrıntıların herkese açıkken ya da kendi Web API anahtarını verirsen paylaşır.",
-      "leadPrivate": "Steam bu hesabın oyun ayrıntılarının gizli olduğunu söylüyor, bu yüzden oyunlarını okuyamadık. Sana uyan çözümü seç.",
+      "lead": "Steam, kütüphaneni yalnızca oyun ayrıntıların herkese açıkken ya da kendi Web API anahtarını girdiğinde paylaşır.",
+      "leadPrivate": "Steam bu hesabın oyun ayrıntılarının gizli olduğunu bildiriyor, bu yüzden oyunlarını okuyamadık. Sana uygun çözümü seç.",
       "mock": {
         "profile": "Profilim",
         "gameDetails": "Oyun ayrıntıları",
@@ -336,16 +336,16 @@
         "title": "Oyun ayrıntılarını herkese aç",
         "s1": "Steam'i aç, profiline git ve Profili Düzenle'yi seç.",
         "s2": "Gizlilik Ayarları'nı aç.",
-        "s3": "\"Oyun ayrıntıları\"nı Herkese açık yap. İstersen \"Toplam oynama süremi her zaman gizli tut\"u işaretle; burada fark etmez.",
+        "s3": "\"Oyun ayrıntıları\" ayarını Herkese açık yap. İstersen \"Toplam oynama süremi her zaman gizli tut\" seçeneğini işaretleyebilirsin; burada fark etmez.",
         "s4": "Bir dakika bekle, sonra tekrar senkronize et.",
         "syncAgain": "Tekrar senkronize et"
       },
       "key": {
         "title": "Kendi Steam Web API anahtarını kullan",
-        "body": "Bu Steam hesabının kaydettiği bir anahtar, oyun ayrıntıları gizliyken bile kendi kütüphanesini okuyabilir. Şifreli saklanır ve yalnızca bu hesap için kullanılır.",
+        "body": "Bu Steam hesabına kayıtlı bir anahtar, oyun ayrıntıları gizliyken bile kendi kütüphanesini okuyabilir. Şifreli olarak saklanır ve yalnızca bu hesap için kullanılır.",
         "label": "Steam Web API anahtarı",
         "replaceLabel": "Anahtarı değiştir",
-        "hint": "32 harf ve rakam. Bu anahtarı kimseyle paylaşma.",
+        "hint": "32 harf ve rakamdan oluşur. Bu anahtarı kimseyle paylaşma.",
         "format": "Steam Web API anahtarı 32 harf ve rakamdan oluşur.",
         "save": "Anahtarı kaydet",
         "saved": "API anahtarı kaydedildi.",
@@ -364,106 +364,106 @@
   },
   "setup": {
     "title": "Hoş geldin",
-    "lead": "İlk hesabı oluştur. Bu hesap, bu kurulumun yöneticisi olur.",
+    "lead": "İlk hesabı oluştur. Bu hesap bu sunucunun yöneticisi olur.",
     "submit": "Hesap oluştur",
-    "creating": "Oluşturuluyor",
+    "creating": "Oluşturuluyor…",
     "token": "Kurulum anahtarı",
-    "tokenHint": "Yetkili bu sunucuda GGL_SETUP_TOKEN ayarlamış; oradan kopyala."
+    "tokenHint": "Sunucu yöneticisi bu sunucuda GGL_SETUP_TOKEN ayarlamış; değeri oradan kopyala."
   },
   "login": {
     "title": "Giriş yap",
-    "lead": "Senin ve arkadaşlarının kütüphaneleri, tek yerde.",
+    "lead": "Senin ve arkadaşlarının kütüphaneleri tek bir yerde.",
     "submit": "Giriş yap",
-    "submitting": "Giriş yapılıyor"
+    "submitting": "Giriş yapılıyor…"
   },
   "invite": {
-    "checking": "Davet kontrol ediliyor",
-    "invalidTitle": "Bu davet çalışmıyor",
-    "invalidLead": "Süresi dolmuş ya da zaten kullanılmış olabilir. Yenisini iste.",
+    "checking": "Davet kontrol ediliyor…",
+    "invalidTitle": "Bu davet geçersiz",
+    "invalidLead": "Süresi dolmuş ya da zaten kullanılmış olabilir. Yeni bir davet iste.",
     "toLogin": "Giriş yap",
     "toLibrary": "Kütüphaneme git",
     "joinTitle": "{{group}} grubuna katıl",
     "joinLead": "Giriş yaptın. Bu grubun ortak kütüphanesini görmek için daveti kabul et.",
     "join": "Gruba katıl",
     "haveAccountTitle": "Zaten bir hesabın var",
-    "haveAccountLead": "Bu davet yeni hesaplar içindir, kabul edecek bir şey yok.",
+    "haveAccountLead": "Bu davet yeni hesap oluşturmak içindir, kabul edilecek bir şey yok.",
     "signupTitle": "Hesabını oluştur",
     "signupGroupTitle": "{{group}} grubuna katıl",
     "signupLead": "Başlamak için bir hesap oluştur.",
     "signup": "Hesap oluştur",
     "signupJoin": "Hesap oluştur ve katıl",
-    "creating": "Oluşturuluyor",
+    "creating": "Oluşturuluyor…",
     "haveAccount": "Zaten hesabın var mı?"
   },
   "errors": {
     "invalid_credentials": "Kullanıcı adı ya da parola yanlış.",
-    "unauthenticated": "Lütfen giriş yap.",
-    "rate_limited": "Çok fazla deneme. Birkaç dakika sonra tekrar dene.",
-    "already_set_up": "Bu sunucunun kurulumu zaten yapılmış.",
+    "unauthenticated": "Devam etmek için lütfen giriş yap.",
+    "rate_limited": "Çok fazla deneme yaptın. Birkaç dakika sonra tekrar dene.",
+    "already_set_up": "Bu sunucu zaten kurulu. Mevcut hesabınla giriş yapabilirsin.",
     "setup_token_invalid": "Kurulum anahtarı eksik ya da yanlış.",
     "server_busy": "Sunucu şu anda meşgul. Birazdan tekrar dene.",
-    "unknown": "Bir şeyler ters gitti.",
-    "network": "Sunucuya ulaşılamadı.",
+    "unknown": "Bir şeyler ters gitti. Lütfen tekrar dene.",
+    "network": "Sunucuya ulaşılamadı. Bağlantını kontrol edip tekrar dene.",
     "forbidden": "Bunu yapmaya yetkin yok.",
-    "not_found": "Bu artık yok.",
-    "internal": "Sunucuda bir sorun oluştu. Biraz sonra tekrar dene.",
-    "csrf_invalid": "Oturumun eskimiş görünüyor. Sayfayı yenileyip tekrar dene.",
+    "not_found": "Bu öğe artık mevcut değil.",
+    "internal": "Sunucuda bir sorun oluştu. Birazdan tekrar dene.",
+    "csrf_invalid": "Oturumun güncelliğini yitirmiş görünüyor. Sayfayı yenileyip tekrar dene.",
     "cross_origin": "İstek engellendi. Sayfayı yenileyip tekrar dene.",
     "username_taken": "Bu kullanıcı adı zaten alınmış.",
-    "current_password_invalid": "Mevcut parola doğru değil.",
+    "current_password_invalid": "Mevcut parolan doğru değil.",
     "password_too_short": "Parola en az 10 karakter olmalı.",
     "password_too_long": "Parola en fazla 256 bayt olabilir.",
-    "password_invalid": "Parolada izin verilmeyen karakterler var.",
+    "password_invalid": "Parola izin verilmeyen karakterler içeriyor.",
     "username_length": "Kullanıcı adı 3 ile 32 karakter arasında olmalı.",
-    "username_chars": "Kullanıcı adında yalnızca harf, rakam, \"_\", \".\" ve \"-\" olabilir.",
+    "username_chars": "Kullanıcı adı yalnızca harf, rakam, \"_\", \".\" ve \"-\" içerebilir.",
     "display_name_length": "Görünen ad 1 ile 64 karakter arasında olmalı.",
-    "display_name_chars": "Görünen adda izin verilmeyen karakterler var.",
+    "display_name_chars": "Görünen ad izin verilmeyen karakterler içeriyor.",
     "group_name_length": "Grup adı 1 ile 64 karakter arasında olmalı.",
-    "group_name_chars": "Grup adında izin verilmeyen karakterler var.",
+    "group_name_chars": "Grup adı izin verilmeyen karakterler içeriyor.",
     "avatar_hue_invalid": "Bu renk geçerli değil.",
     "default_group_invalid": "Yalnızca üyesi olduğun bir grubu seçebilirsin.",
     "locale_invalid": "Bu dil desteklenmiyor.",
     "theme_invalid": "Bu tema desteklenmiyor.",
-    "user_not_found": "Bu kullanıcı adına sahip etkin bir kullanıcı yok.",
+    "user_not_found": "Bu kullanıcı adıyla etkin bir kullanıcı bulunamadı.",
     "already_member": "Bu kişi zaten bu grupta.",
     "already_owner": "Bu kişi zaten bu grubun sahibi.",
     "member_not_found": "Bu kişi bu grubun üyesi değil.",
-    "owner_must_transfer": "Ayrılmadan önce başka bir üyeyi sahip yap.",
-    "invite_invalid": "Bu davet bağlantısı artık çalışmıyor.",
+    "owner_must_transfer": "Ayrılmadan önce başka bir üyeyi grup sahibi yap.",
+    "invite_invalid": "Bu davet bağlantısı artık geçerli değil. Yeni bir davet iste.",
     "invite_max_uses_invalid": "Kullanım sayısı 1 ile 50 arasında olmalı.",
-    "invite_expiry_invalid": "Süre 1 saat ile 30 gün arasında olmalı.",
-    "invite_kind_invalid": "Böyle bir davet filtresi yok.",
-    "instance_invite": "Bu bağlantı yeni hesap açar, kabul edilecek bir şey yok.",
+    "invite_expiry_invalid": "Geçerlilik süresi 1 saat ile 30 gün arasında olmalı.",
+    "invite_kind_invalid": "Bu davet filtresi geçerli değil.",
+    "instance_invite": "Bu bağlantı yeni hesap oluşturmak içindir, kabul edilecek bir şey yok.",
     "last_admin": "Son yöneticiyi kaldıramazsın. Önce başka birini yönetici yap.",
     "cannot_disable_self": "Kendi hesabını devre dışı bırakamazsın.",
     "cannot_delete_self": "Kendi hesabını silemezsin.",
     "role_invalid": "Bu rol geçerli değil.",
-    "unknown_setting": "Böyle bir ayar yok.",
+    "unknown_setting": "Böyle bir ayar bulunamadı.",
     "setting_invalid": "Bu değer bu ayar için geçerli değil.",
-    "setting_locked": "Bu ayar sunucu ortamında belirlenmiş, burada değiştirilemez.",
-    "sync_cooldown": "Bu hesabı az önce senkronize ettin. Süre bitince tekrar dene.",
+    "setting_locked": "Bu ayar sunucu yapılandırmasında sabitlenmiş, burada değiştirilemez.",
+    "sync_cooldown": "Bu hesabı az önce senkronize ettin. Süre dolduğunda tekrar dene.",
     "invalid_store": "Bu mağaza desteklenmiyor.",
-    "wrong_flow": "Steam hesapları kod yapıştırarak değil, Steam'e giriş yaparak bağlanır.",
+    "wrong_flow": "Steam hesapları kod yapıştırarak değil, Steam üzerinden giriş yaparak bağlanır.",
     "store_unavailable": "Bu mağaza bu sunucuda kullanılamıyor.",
-    "not_steam_account": "Steam Web API anahtarını yalnızca Steam hesapları kullanır.",
-    "invalid_api_key": "Steam bu API anahtarını kabul etmedi. Tamamını kopyaladığından emin ol.",
+    "not_steam_account": "Steam Web API anahtarı yalnızca Steam hesaplarında kullanılabilir.",
+    "invalid_api_key": "Steam bu API anahtarını kabul etmedi. Anahtarın tamamını kopyaladığından emin ol.",
     "api_key_cannot_read_library": "Bu API anahtarı bu kütüphaneyi okuyamıyor. Anahtar aynı Steam hesabına ait olmalı.",
-    "link_expired": "Giriş çok uzun sürdü ve süresi doldu. Baştan başla.",
-    "account_linked_elsewhere": "Bu mağaza hesabı bu sunucudaki başka bir kullanıcıya bağlı.",
-    "invalid_input": "Bu giriş değeri kullanılamadı. Mağazanın sayfasından yeniden kopyala.",
-    "upstream_error": "Mağazaya ulaşılamadı ya da beklenmedik yanıt verdi. Tekrar dene.",
-    "merge_invalid": "Bir hedef oyun ve ona eklenecek en az bir başka oyun seç.",
-    "limit_invalid": "Bu sayfa boyutuna izin verilmiyor."
+    "link_expired": "Giriş işlemi çok uzun sürdü ve süresi doldu. Baştan başla.",
+    "account_linked_elsewhere": "Bu mağaza hesabı bu sunucudaki başka bir kullanıcıya zaten bağlı.",
+    "invalid_input": "Bu giriş değeri kullanılamadı. Mağaza sayfasından tekrar kopyala.",
+    "upstream_error": "Mağazaya ulaşılamadı ya da beklenmedik bir yanıt alındı. Tekrar dene.",
+    "merge_invalid": "Bir hedef oyun ve ona birleştirilecek en az bir başka oyun seç.",
+    "limit_invalid": "Bu sayfa boyutu geçerli değil."
   },
   "notFound": {
     "title": "Sayfa bulunamadı",
-    "lead": "Bu sayfa yok.",
+    "lead": "Aradığın sayfa mevcut değil.",
     "home": "Ana sayfaya git"
   },
   "common": {
     "close": "Kapat",
     "cancel": "Vazgeç",
-    "dismiss": "Gizle",
+    "dismiss": "Kapat",
     "working": "İşleniyor…",
     "saving": "Kaydediliyor…",
     "save": "Kaydet",
@@ -488,34 +488,34 @@
   },
   "invites": {
     "uses": "Kullanım sayısı",
-    "usesHintGroup": "Bu bağlantıyla kaç kişi katılabilir (1 ile 50 arası).",
-    "usesHintInstance": "Tek bir yeni kişi için en iyisi 1 (1 ile 50 arası).",
+    "usesHintGroup": "Bu bağlantıyla kaç kişinin katılabileceği (1–50).",
+    "usesHintInstance": "Tek bir kişi için 1 önerilir (1–50).",
     "usesRange": "1 ile 50 arasında bir tam sayı gir.",
     "validFor": "Geçerlilik süresi",
     "days_one": "{{count}} gün",
     "days_other": "{{count}} gün",
     "create": "Davet bağlantısı oluştur",
     "none": "Henüz davet bağlantısı yok.",
-    "loadError": "Davetler yüklenemedi.",
+    "loadError": "Davetler yüklenemedi. Sayfayı yenileyip tekrar dene.",
     "status": {
       "active": "Etkin",
       "used": "Tükendi",
       "expired": "Süresi doldu",
       "revoked": "İptal edildi"
     },
-    "used": "{{max}} kullanımdan {{used}} yapıldı",
+    "used": "{{used}} / {{max}} kullanıldı",
     "expiresOn": "Bitiş: {{date}}",
-    "expiredOn": "Bitti: {{date}}",
+    "expiredOn": "Süresi doldu: {{date}}",
     "createdBy": "{{name}} tarafından {{date}} tarihinde oluşturuldu",
     "revoke": "İptal et",
     "revoked": "Davet bağlantısı iptal edildi.",
     "revokeConfirm": {
       "title": "Bu davet bağlantısı iptal edilsin mi?",
-      "body": "Bağlantıya hâlâ sahip olan kişiler artık kullanamaz. Zaten katılanlar kalır."
+      "body": "Bağlantıya sahip kişiler artık bunu kullanamaz. Daha önce katılanlar etkilenmez."
     },
     "reveal": {
       "title": "Davet bağlantısını şimdi kopyala",
-      "once": "Bu bağlantıyı bir daha göremeyeceksin. Güvenlik için yalnızca bir kez gösteriyoruz. Kaybedersen iptal edip yenisini oluştur.",
+      "once": "Bu bağlantıyı bir daha göremeyeceksin. Güvenlik nedeniyle yalnızca bir kez gösterilir. Kaybedersen iptal edip yenisini oluşturabilirsin.",
       "label": "Davet bağlantısı",
       "meta": "{{date}} tarihine kadar en fazla {{count}} kişi için geçerli.",
       "done": "Kopyaladım"
@@ -530,13 +530,13 @@
   "groups": {
     "page": {
       "title": "Gruplar",
-      "lead": "Gruplar kütüphanelerini birleştirir; arkadaşların kimde ne olduğunu görür. Üyeleri ve davet bağlantılarını yönetmek için bir grubu aç.",
+      "lead": "Gruplar kütüphaneleri bir araya getirir; böylece arkadaşların kimde hangi oyun olduğunu görebilir. Üyeleri ve davet bağlantılarını yönetmek için bir grubu aç.",
       "emptyTitle": "Henüz bir grupta değilsin",
       "emptyBody": "Bir grup oluşturup arkadaşlarını davet et ya da bir arkadaşından davet bağlantısı iste.",
       "error": "Grupların yüklenemedi."
     },
     "back": "Tüm gruplar",
-    "notFound": "Bu grup yok ya da üyesi değilsin.",
+    "notFound": "Bu grup bulunamadı ya da üyesi değilsin.",
     "members_one": "{{count}} üye",
     "members_other": "{{count}} üye",
     "since": "{{date}} tarihinde katıldın",
@@ -548,12 +548,12 @@
     "openLibrary": "Kütüphaneyi aç",
     "manage": "Yönet",
     "view": "Görüntüle",
-    "created": "{{name}} oluşturuldu.",
+    "created": "{{name}} grubu oluşturuldu.",
     "renamed": "Grubun adı değiştirildi.",
     "create": {
       "open": "Yeni grup",
       "title": "Grup oluştur",
-      "lead": "Grubun sahibi sen olursun. Sonra arkadaşlarını kullanıcı adıyla ekle ya da davet bağlantısı paylaş.",
+      "lead": "Grubun sahibi sen olursun. Ardından arkadaşlarını kullanıcı adıyla ekleyebilir ya da davet bağlantısı paylaşabilirsin.",
       "name": "Grup adı",
       "nameHint": "En fazla 64 karakter.",
       "submit": "Grubu oluştur"
@@ -563,49 +563,49 @@
     },
     "members": {
       "title": "Üyeler",
-      "lead": "Buradaki herkes birleşik kütüphaneyi görür. Gruptakileri yalnızca sahipler değiştirebilir.",
+      "lead": "Buradaki herkes ortak kütüphaneyi görür. Üyeleri yalnızca grup sahibi yönetebilir.",
       "addLabel": "Kullanıcı adıyla üye ekle",
-      "addHint": "Kişinin bu sunucuda zaten hesabı olmalı. Yeni gelenler için aşağıdaki davet bağlantısını kullan.",
+      "addHint": "Ekleyeceğin kişinin bu sunucuda hesabı olmalı. Yeni kullanıcılar için aşağıdaki davet bağlantısını kullan.",
       "add": "Üye ekle",
-      "added": "{{name}} eklendi.",
+      "added": "{{name}} gruba eklendi.",
       "joined": "{{date}} tarihinde katıldı",
       "makeOwner": "Sahip yap",
       "remove": "Çıkar",
       "removed": "{{name}} gruptan çıkarıldı.",
-      "transferred": "Yeni sahip {{name}}.",
+      "transferred": "{{name}} artık grubun sahibi.",
       "removeConfirm": {
-        "title": "{{name}} çıkarılsın mı?",
-        "body": "{{group}} grubunun birleşik kütüphanesini artık görmez ve grup da onun oyunlarını görmez."
+        "title": "{{name}} gruptan çıkarılsın mı?",
+        "body": "Bu kişi artık {{group}} grubunun ortak kütüphanesini göremeyecek, grup da onun oyunlarını görmeyecek."
       },
       "transferConfirm": {
-        "title": "{{name}} sahip olsun mu?",
-        "body": "{{name}}, {{group}} grubunu yeniden adlandırabilir, silebilir ve yönetebilir. Sen üye olarak kalırsın ama bu yetkileri kaybedersin.",
+        "title": "{{name}} grup sahibi yapılsın mı?",
+        "body": "{{name}} artık {{group}} grubunu yeniden adlandırabilecek, silebilecek ve yönetebilecek. Sen üye olarak kalırsın ama sahip yetkilerini kaybedersin.",
         "confirm": "Sahipliği devret"
       }
     },
     "invites": {
       "title": "Davet bağlantıları",
-      "lead": "Henüz hesabı olmayanlar da katılabilsin diye bir bağlantı paylaş. Bağlantıların süresi dolar ve iptal edilebilir."
+      "lead": "Henüz hesabı olmayan kişilerin bile katılabilmesi için bir bağlantı paylaş. Bağlantıların süresi dolar ve istediğin zaman iptal edilebilir."
     },
     "danger": {
       "title": "Ayrıl ya da sil"
     },
     "leave": {
       "title": "Bu gruptan ayrıl",
-      "body": "Birleşik kütüphaneyi artık görmezsin ve grup da senin oyunlarını görmez.",
-      "ownerBody": "Grubun sahibisin. Ayrılmak için önce başka bir üyeyi sahip yap.",
+      "body": "Ortak kütüphaneyi artık göremeyeceksin ve grup da senin oyunlarını görmeyecek.",
+      "ownerBody": "Bu grubun sahibisin. Ayrılmak için önce başka bir üyeyi sahip yap.",
       "button": "Gruptan ayrıl",
-      "confirmTitle": "{{group}} grubundan ayrılınsın mı?",
-      "confirmBody": "Yalnızca sahibi seni yeniden eklerse ya da yeni davet gönderirse tekrar katılabilirsin.",
+      "confirmTitle": "{{group}} grubundan ayrılmak istiyor musun?",
+      "confirmBody": "Tekrar katılabilmek için grup sahibinin seni yeniden eklemesi ya da yeni bir davet göndermesi gerekir.",
       "left": "{{group}} grubundan ayrıldın."
     },
     "delete": {
       "title": "Bu grubu sil",
-      "body": "Grup ve davet bağlantıları herkes için silinir. Kimsenin kendi kütüphanesi ya da mağaza hesapları etkilenmez.",
+      "body": "Grup ve davet bağlantıları herkes için silinir. Kimsenin kişisel kütüphanesi ya da mağaza hesapları etkilenmez.",
       "button": "Grubu sil",
-      "confirmTitle": "{{group}} silinsin mi?",
-      "confirmBody": "Bu geri alınamaz. Tüm üyeler birleşik kütüphaneye erişimini kaybeder.",
-      "deleted": "{{group}} silindi."
+      "confirmTitle": "{{group}} grubu silinsin mi?",
+      "confirmBody": "Bu işlem geri alınamaz. Tüm üyeler ortak kütüphaneye erişimini kaybeder.",
+      "deleted": "{{group}} grubu silindi."
     }
   },
   "settings": {
@@ -613,13 +613,13 @@
     "lead": "Profilin, tercihlerin ve oturum güvenliğin.",
     "profile": {
       "title": "Profil",
-      "lead": "Arkadaşlarına nasıl göründüğün.",
+      "lead": "Arkadaşlarına nasıl görüneceğin.",
       "saved": "Profil kaydedildi.",
       "nameHint": "Gruplarda arkadaşlarına bu ad gösterilir.",
       "color": "Rengin",
       "colorOption": "{{n}} numaralı renk",
-      "colorSlider": "Rengi ince ayarla",
-      "colorHint": "Rengin, her grupta oyunlarını ve avatarını işaretler."
+      "colorSlider": "Rengi hassas ayarla",
+      "colorHint": "Rengin, her grupta avatarında ve oyunlarında görünür."
     },
     "prefs": {
       "title": "Tercihler",
@@ -630,31 +630,31 @@
     },
     "password": {
       "title": "Parola",
-      "lead": "Parolayı değiştirmek diğer tüm yerlerdeki oturumlarını kapatır.",
+      "lead": "Parolanı değiştirdiğinde diğer tüm cihazlardaki oturumların kapatılır.",
       "current": "Mevcut parola",
       "new": "Yeni parola",
       "confirm": "Yeni parolayı tekrarla",
       "hint": "En az {{count}} karakter.",
-      "mismatch": "İki parola eşleşmiyor.",
+      "mismatch": "Parolalar eşleşmiyor.",
       "submit": "Parolayı değiştir",
       "changed": "Parola değiştirildi. Diğer oturumların kapatıldı."
     },
     "sessions": {
       "title": "Etkin oturumlar",
-      "lead": "Oturum açık olan yerler. Tanımadığın oturumları iptal et.",
-      "error": "Oturumlar yüklenemedi.",
+      "lead": "Oturumunun açık olduğu cihazlar. Tanımadığın oturumları iptal et.",
+      "error": "Oturumlar yüklenemedi. Sayfayı yenileyip tekrar dene.",
       "current": "Bu cihaz",
       "browserOn": "{{os}} üzerinde {{browser}}",
       "unknownDevice": "Bilinmeyen cihaz",
-      "lastSeen": "{{when}} etkindi",
-      "signedIn": "{{date}} tarihinde giriş yapıldı",
+      "lastSeen": "Son etkinlik: {{when}}",
+      "signedIn": "Giriş: {{date}}",
       "revoke": "İptal et",
       "revoked": "Oturum iptal edildi."
     }
   },
   "admin": {
     "title": "Yönetim",
-    "lead": "Bu sunucudaki kişileri, davetleri, çalışma ayarlarını ve mağaza senkronizasyonunu yönet.",
+    "lead": "Bu sunucudaki kullanıcıları, davetleri, çalışma ayarlarını, mağaza senkronizasyonunu ve oyun eşleştirmeyi yönet.",
     "tabs": {
       "users": "Kullanıcılar",
       "invites": "Davetler",
@@ -665,7 +665,7 @@
     "users": {
       "title": "Kullanıcılar",
       "lead": "Bu sunucuda hesabı olan herkes.",
-      "error": "Kullanıcılar yüklenemedi.",
+      "error": "Kullanıcılar yüklenemedi. Sayfayı yenileyip tekrar dene.",
       "role": {
         "admin": "Yönetici"
       },
@@ -686,42 +686,42 @@
       "deletedToast": "{{name}} silindi.",
       "disableConfirm": {
         "title": "{{name}} devre dışı bırakılsın mı?",
-        "body": "Her yerde oturumu kapatılır ve sen yeniden etkinleştirene kadar giriş yapamaz. Verileri korunur."
+        "body": "Tüm cihazlardaki oturumları kapatılır ve yeniden etkinleştirene kadar giriş yapamaz. Verileri korunur."
       },
       "deleteConfirm": {
         "title": "{{name}} silinsin mi?",
-        "body": "Hesap, mağaza oturumları ve sahiplik verileri hemen silinir. Sahibi olduğu gruplar en kıdemli üyeye geçer; grupta başka kimse yoksa silinir."
+        "body": "Bu işlem hesabı, mağaza oturumlarını ve oyun sahipliği verilerini hemen siler. Sahibi olduğu gruplar en eski üyeye devredilir; grupta başka kimse yoksa silinir."
       }
     },
     "invites": {
       "title": "Davetler",
-      "lead": "Sunucu davetleri hesap açar; grup davetleri yeni kişiyi bir gruba ekler. Her bağlantının adresi yalnızca bir kez gösterilir.",
+      "lead": "Sunucu davetleri yeni hesap açar; grup davetleri yeni kişiyi belirli bir gruba ekler. Her bağlantının adresi yalnızca bir kez gösterilir.",
       "filterLabel": "Davetleri göster"
     },
     "settings": {
       "title": "Çalışma ayarları",
-      "lead": "Sunucu yapılandırmasında ya da ortamında belirlenen değerler burada kilitlidir. Gizli bilgiler gösterilmez, yalnızca tanımlı olup olmadıkları görünür.",
-      "error": "Ayarlar yüklenemedi.",
+      "lead": "Sunucu yapılandırmasında ya da ortam değişkenlerinde tanımlı değerler burada kilitlidir. Gizli değerler gösterilmez; yalnızca tanımlı olup olmadıkları görünür.",
+      "error": "Ayarlar yüklenemedi. Sayfayı yenileyip tekrar dene.",
       "locked": "Kilitli",
-      "lockedNote": "{{source}}. Orada değiştirip sunucuyu yeniden başlat.",
+      "lockedNote": "{{source}}. Değiştirmek için ilgili yerde güncelleyip sunucuyu yeniden başlat.",
       "source": {
-        "env": "Sunucu ortamında belirlendi",
+        "env": "Ortam değişkeniyle tanımlı",
         "db": "Burada değiştirildi",
         "default": "Varsayılan değer",
-        "file": "Sunucu yapılandırma dosyasında belirlendi"
+        "file": "Yapılandırma dosyasında tanımlı"
       },
       "secretSet": "Tanımlı",
       "secretUnset": "Tanımlı değil",
-      "secretNote": "Gizli bilgiler yalnızca sunucu ortamından gelir.",
+      "secretNote": "Gizli değerler yalnızca ortam değişkenlerinden okunur.",
       "reset": "Varsayılana dön",
       "saved": "{{name}} kaydedildi.",
-      "resetDone": "{{name}} varsayılana döndürüldü.",
+      "resetDone": "{{name}} varsayılan değere döndürüldü.",
       "keys": {
         "sync": {
           "interval": {
             "label": "Senkronizasyon aralığı",
-            "desc": "Her mağaza hesabının otomatik olarak ne sıklıkla senkronize edileceği.",
-            "hint": "12h ya da 90m gibi bir süre; 15m ile 720h arasında.",
+            "desc": "Her mağaza hesabının otomatik olarak ne sıklıkla senkronize edileceğini belirler.",
+            "hint": "12h ya da 90m gibi bir süre (15m–720h arası).",
             "invalid": "12h ya da 90m gibi bir süre gir (15m ile 720h arasında)."
           }
         },
@@ -745,12 +745,12 @@
     },
     "sync": {
       "title": "Senkronizasyon özeti",
-      "lead": "Bu sunucudaki tüm bağlı mağaza hesapları; sorunlular önce.",
+      "lead": "Bu sunucudaki tüm bağlı mağaza hesapları; sorunlu olanlar önce listelenir.",
       "refresh": "Yenile",
-      "error": "Senkronizasyon özeti yüklenemedi.",
+      "error": "Senkronizasyon özeti yüklenemedi. Yenilemeyi dene.",
       "none": "Henüz bağlı mağaza hesabı yok.",
-      "summary_one": "{{count}} hesap, {{problems}} tanesi ilgi bekliyor.",
-      "summary_other": "{{count}} hesap, {{problems}} tanesi ilgi bekliyor.",
+      "summary_one": "{{count}} hesap, {{problems}} tanesi dikkat gerektiriyor.",
+      "summary_other": "{{count}} hesap, {{problems}} tanesi dikkat gerektiriyor.",
       "user": "Kullanıcı",
       "store": "Mağaza",
       "status": "Durum",
@@ -760,10 +760,10 @@
     },
     "matching": {
       "title": "Oyun eşleştirme",
-      "lead": "Mağaza ürünlerinin oyunlara nasıl gruplandığını kontrol et. Kopyaları birleştir ya da yanlış oyuna eşleşmiş bir ürünü ayır. Elle yapılan değişiklikler kilitlenir ve otomatik eşleştirme bunları asla değiştirmez.",
+      "lead": "Mağaza ürünlerinin oyunlar altında nasıl gruplandığını incele. Tekrarlanan kayıtları birleştir ya da yanlış oyuna eşlenmiş bir ürünü ayır. Elle yapılan değişiklikler kilitlenir ve otomatik eşleştirme tarafından asla değiştirilmez.",
       "search": "Oyun ara",
-      "searchHint": "Oyun adlarında ve arkasındaki mağaza ürünlerinin adlarında arar.",
-      "error": "Oyunlar yüklenemedi.",
+      "searchHint": "Oyun adlarında ve bunlara bağlı mağaza ürünlerinin adlarında arar.",
+      "error": "Oyunlar yüklenemedi. Sayfayı yenileyip tekrar dene.",
       "none": "Henüz oyun yok.",
       "noMatch": "Bu aramayla eşleşen oyun yok.",
       "noProducts": "Mağaza ürünü yok.",
@@ -773,13 +773,13 @@
       "selected_other": "{{count}} oyun seçildi.",
       "pickMore": "Birleştirmek için en az bir oyun daha seç.",
       "target": "Bu oyun kalsın",
-      "targetHint": "Seçilen diğer oyunlar buna birleştirilir. Adı, görseli ve ayrıntıları değişmez.",
-      "merge_one": "{{count}} oyunu buna birleştir",
-      "merge_other": "{{count}} oyunu buna birleştir",
+      "targetHint": "Seçilen diğer oyunlar bu oyunda birleştirilir. Adı, görseli ve ayrıntıları korunur.",
+      "merge_one": "{{count}} oyunu bununla birleştir",
+      "merge_other": "{{count}} oyunu bununla birleştir",
       "clear": "Seçimi temizle",
-      "igdbTitle": "IGDB'de bu oyunla eşleşti",
+      "igdbTitle": "IGDB'de bu oyunla eşleştirildi",
       "noIgdb": "IGDB eşleşmesi yok",
-      "noIgdbTitle": "Bu oyun yalnızca mağazalardan biliniyor, bu yüzden ayrıntıları oradan geliyor.",
+      "noIgdbTitle": "Bu oyun yalnızca mağaza verilerinden biliniyor; bu yüzden ayrıntıları mağazalardan alınıyor.",
       "source": {
         "igdb": "IGDB",
         "title": "Aynı ad",
@@ -788,21 +788,21 @@
         "none": "Eşleşmemiş"
       },
       "locked": "Kilitli",
-      "lockedTitle": "Bir yönetici ayarladı. Otomatik eşleştirme bu ürünü taşımaz.",
+      "lockedTitle": "Bir yönetici tarafından ayarlandı. Otomatik eşleştirme bu ürünü taşımaz.",
       "split": "Ayır",
       "splitConfirm": {
-        "title": "“{{title}}” kendi oyununa ayrılsın mı?",
-        "body": "Ürün “{{game}}” oyunundan çıkar ve kendi adı ile görseliyle yeni bir oyun olur. Orada kilitlenir, yani otomatik eşleştirme onu bir daha taşımaz."
+        "title": "“{{title}}” ayrı bir oyun olarak ayrılsın mı?",
+        "body": "Bu ürün “{{game}}” oyunundan ayrılır ve kendi adı ve görseliyle yeni bir oyun olarak oluşturulur. Orada kilitlenir, böylece otomatik eşleştirme onu bir daha taşımaz."
       },
-      "splitDone": "“{{title}}” artık kendi oyununda.",
+      "splitDone": "“{{title}}” ayrı bir oyun olarak ayrıldı.",
       "mergeConfirm": {
-        "title_one": "{{count}} oyun “{{target}}” içine birleştirilsin mi?",
-        "title_other": "{{count}} oyun “{{target}}” içine birleştirilsin mi?",
-        "body": "Bu oyunların tüm mağaza ürünleri hedefe taşınır ve orada kilitlenir. Aşağıdaki oyunlar sonra silinir. Birini gizleyenler için oyun gizli kalır.",
+        "title_one": "{{count}} oyun “{{target}}” altında birleştirilsin mi?",
+        "title_other": "{{count}} oyun “{{target}}” altında birleştirilsin mi?",
+        "body": "Bu oyunlara ait tüm mağaza ürünleri hedef oyuna taşınır ve orada kilitlenir. Ardından aşağıdaki oyunlar silinir. Bu oyunlardan birini gizleyenler için oyun gizli kalmaya devam eder.",
         "confirm_one": "{{count}} oyunu birleştir",
         "confirm_other": "{{count}} oyunu birleştir"
       },
-      "merged": "“{{target}}” içine birleştirildi."
+      "merged": "“{{target}}” altında birleştirildi."
     }
   }
 }
