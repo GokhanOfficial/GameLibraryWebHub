@@ -1,1 +1,0 @@
-"""Legendary integration package."""

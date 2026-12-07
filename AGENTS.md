@@ -1,0 +1,22 @@
+# GeekGameLibrary: agent guide
+
+Self-hosted, invite-only web app that unifies users' Steam, Epic, GOG and Amazon libraries and shows pooled libraries for groups of friends. Read [docs/decisions.md](docs/decisions.md) and [docs/architecture.md](docs/architecture.md) before changing anything structural. Store API knowledge is in [docs/legacy-notes.md](docs/legacy-notes.md).
+
+## Rules
+
+- The repository is public. Never commit personal domains, hostnames, emails, tokens, real store responses or anything identifying. Use `example.com` and anonymized fixtures.
+- Code, comments, commit messages and docs are in English. UI strings go through i18n (EN and TR).
+- Do not reopen settled decisions in `docs/decisions.md`. If a change requires a different decision, stop and report it.
+- Never weaken security defaults: no optional auth, no default secrets, no raw error text in responses, no decrypted credentials on disk.
+- Sync must never delete ownership data on a failed or empty fetch (D13).
+- Code ported from GPL projects (legendary, heroic-gogdl, nile) keeps a header naming the upstream repo, file and commit.
+- Generated code in `internal/db/sqlc` is produced by `sqlc`; edit the queries, not the output.
+- Workers do not commit, push or widen scope; the orchestrator commits.
+
+## Commands
+
+Filled in by F0 once the skeleton exists: build, test, lint, generate, run.
+
+## Friction log
+
+Note recurring agent friction as one line in `docs/ax-scratchpad.md`.

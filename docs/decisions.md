@@ -1,0 +1,93 @@
+# Decisions
+
+Settled product and architecture decisions for GeekGameLibrary. Each entry records what was chosen and why. Change a decision only by adding a new entry that supersedes the old one.
+
+The previous Python/Next.js prototype is preserved at the git tag `legacy-v0`. Nothing from it is reused as code. Knowledge from it is carried in [legacy-notes.md](legacy-notes.md).
+
+## Product
+
+**D1. Self-hosted, invite-only, single instance.**
+One Docker deployment serves its operator and the friends they invite. There is no public sign-up and no multi-tenant SaaS mode. The code is public so others can host their own instance.
+*Why:* Holding strangers' store tokens multiplies ToS and security exposure, and IGDB's free tier is for non-commercial use.
+
+**D2. The product is for seeing, not sharing.**
+Users see their own library and the pooled library of their groups. Store credentials, sessions or tokens are never transferred between users. There is no borrow-request feature; users talk to each other outside the app.
+*Why:* Every supported store forbids account sharing. Steam Families is the only sanctioned sharing and has no usable API.
+
+**D3. Groups are the sharing model.**
+A user can belong to many groups. A group has one owner and members. Each group has a pooled library. A two-person group covers the "friend" case.
+
+**D4. Default view is the default group's library.**
+A user's first joined group becomes their default group; they can change it in settings. A user with no group lands on their own library. A switcher ("My library / Group A / Group B") is always available.
+
+**D5. Pooled library presentation.**
+The same game appears once, with owner avatars and store icons on its card. Filters: owned by me, not owned by me but in the group, owned by everyone (co-op), plus store and owner filters. Owned games get a launch link; games the user lacks show who owns them and a store-page link. Each user can hide individual games from group views.
+
+**D6. Stores in the MVP: Steam, Epic Games Store, GOG, Amazon Games.**
+A user can link several accounts per store. A store account (store plus external id) can be linked by only one user in the instance.
+
+**D7. MVP scope.**
+In: accounts and groups, the four store connectors, manual and periodic sync, unified library (grid and list, search, filters), game detail, group library with ownership info, launch links, Steam playtime, admin panel, EN and TR UI, light and dark themes, mobile layout.
+Later (long-term plan): wishlist and price tracking, achievements, installed-game detection, notifications, more stores.
+
+## Accounts and access
+
+**D8. Registration flow.**
+The first registered user becomes the instance admin. Afterwards there is no open sign-up. The admin creates single-use, expiring invite links. A group owner can add existing users by username or share a group invite link; someone without an account who opens it creates an account and joins the group in one step.
+Roles: instance `admin` / `user`; group `owner` / `member`.
+
+**D9. Local username and password authentication.**
+Passwords are hashed with argon2id. Sessions are server-side rows referenced by an HttpOnly, Secure, SameSite=Lax cookie, revoked on logout and password change. Login is rate-limited. State-changing requests require a CSRF token. No JWT. OIDC may be added later.
+
+## Stores and data
+
+**D10. Store tokens are stored in the database, encrypted.**
+Refresh tokens and per-account secrets are encrypted with AES-256-GCM. The master key comes only from the environment; the server refuses to start without a valid key. Deleting a store account or user deletes its credentials immediately.
+
+**D11. Steam linking.**
+Users link Steam accounts with Steam OpenID (only the SteamID is received). The instance uses one Steam Web API key from configuration. When a profile's game details are private, the UI says so and offers two fixes: make game details public, or enter that Steam account's own Web API key (stored encrypted), which can read the owner's private library.
+
+**D12. Epic, GOG and Amazon linking uses a guided paste flow.**
+The user signs in on the store's own page and pastes back the code or redirect URL it shows. The UI walks through it step by step. These flows are unofficial, ported from legendary, heroic-gogdl and nile.
+
+**D13. Sync never destroys data on an empty or failed fetch.**
+If a fetch fails or returns zero items for an account that previously had items, existing ownership rows are kept and the account is put into a warning state. Items that disappear from a non-empty fetch are marked missing and purged after a grace period.
+
+**D14. Sync schedule.**
+Each account syncs every 12 hours by default (configurable). Manual sync has a 5-minute cooldown per account. The UI shows last sync time, last error and credential health ("Epic needs to be reconnected").
+
+**D15. Cross-store matching.**
+IGDB `external_games` maps store ids to one canonical game. If IGDB has no match, the fallback is a normalized-title match. The admin can split and merge matches manually, and manual decisions are never overwritten by automation. Cover, genres and description prefer IGDB; store artwork is the fallback. IGDB credentials (Twitch client id and secret) come from configuration.
+
+**D16. Images go through a signed, uncached proxy.**
+The server never stores images. Image URLs are rewritten to `/img/<signature>/<id>.<ext>`, signed with HMAC so the endpoint cannot be used as an open proxy. The endpoint needs no session, only fetches from an allowlist of store and IGDB CDN hosts, enforces size and time limits, and responds with `Cache-Control: public, max-age=2592000, immutable` so browsers and a CDN in front can cache.
+
+## Technology
+
+**D17. Backend: Go, single binary.**
+Standard `net/http` routing, `modernc.org/sqlite` (pure Go, no cgo), `sqlc` for typed queries, `goose` for migrations, `log/slog` for logs, an in-process scheduler.
+*Why:* Low memory on a small shared server and trivial multi-arch builds. Python's only real advantage was legendary for Epic; that logic is ported instead.
+
+**D18. Database: SQLite only.**
+No PostgreSQL support is planned for this project. Data lives in a `/data` volume.
+
+**D19. Frontend: React, Vite, TypeScript, Tailwind CSS, shadcn/ui.**
+Built into static files and embedded in the Go binary. The whole app ships as one container. The look is a Heroic/Steam-style cover grid, designed from scratch, with no templated "dark background plus one neon accent" look.
+
+**D20. Configuration.**
+A config file plus environment variables, and an admin panel for runtime settings. A value set in the file or environment is shown as locked in the panel. Secrets (master key, API secrets) come from the environment.
+
+**D21. Internationalization.**
+English and Turkish from the start, detected from the browser and switchable per user. Code, comments and docs are in English.
+
+**D22. License: AGPL-3.0-or-later.**
+It is compatible with the GPL-3.0 projects we port logic from (legendary, heroic-gogdl, nile) and prevents closed hosted forks. Ported code keeps attribution to its source project and commit.
+
+**D23. Upstream tracking.**
+A weekly GitHub Action checks the upstream files our store connectors were ported from and opens an issue when they change.
+
+**D24. Distribution.**
+GitHub Actions builds and tests, then pushes multi-arch (amd64, arm64) images to GHCR. Deployments only pull and restart images. The repository contains no personal domains, hostnames or credentials; examples use `example.com`.
+
+**D25. Testing.**
+Core rules (permissions, group visibility, matching, sync safety) are test-driven. Store connectors are tested against recorded, anonymized responses; CI never uses real tokens. Live end-to-end testing with real store accounts happens on a private test deployment.
