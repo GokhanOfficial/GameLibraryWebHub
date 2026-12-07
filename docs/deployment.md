@@ -315,7 +315,7 @@ If `GGL_STEAM_API_KEY` is not set, GeekGameLibrary logs a warning at startup. Us
 
 With `GGL_IGDB_CLIENT_ID` and `GGL_IGDB_CLIENT_SECRET` set, a background job looks up every store product in IGDB's `external_games` and attaches it to the canonical IGDB game, so the same game bought on two stores shows up once. Cover art, genres and descriptions then come from IGDB, with store artwork as the fallback. The job resumes where it stopped after a restart, refreshes metadata every 30 days, and re-checks products IGDB did not know after 30 days.
 
-How well a store maps depends on IGDB's data: Steam and GOG ids match well, Amazon only partly, and Epic products are matched by title (IGDB keys Epic by offer ids the Epic library API does not return). When an automatic match is wrong, fix it in **Admin → Matching**: merge games that belong together or split a store product into its own game. Manual decisions lock the product and are never overwritten.
+How well a store maps depends on IGDB's data: Steam and GOG ids match well (about 97% of a real test library). Epic and Amazon products are matched by title, because IGDB keys them by ids their library APIs do not return; when the title matches a Steam or GOG game, they still get its IGDB metadata. When an automatic match is wrong, fix it in **Admin → Matching**: merge games that belong together or split a store product into its own game. Manual decisions lock the product and are never overwritten.
 
 Without IGDB credentials everything works, but matching uses normalized titles only and metadata comes from the stores. The job logs one line at startup saying so.
 

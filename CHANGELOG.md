@@ -31,7 +31,7 @@ First public release of GeekGameLibrary.
 - **Sync engine & matching:**
   - Automatic background sync every 12 hours by default (configurable from 15m to 720h) and manual sync with a 5-minute per-account cooldown.
   - Sync safety: failed or empty fetches never delete existing ownership data; items missing from a non-empty fetch are purged after a 30-day grace period.
-  - Cross-store game matching through IGDB `external_games` (Steam, GOG and Amazon ids), with normalized-title fallback and a background backfill that resumes after restarts.
+  - Cross-store game matching through IGDB `external_games` (Steam and GOG ids; Epic and Amazon by title), with normalized-title fallback and a background backfill that resumes after restarts.
   - IGDB metadata (cover, genres, description) with store artwork as the fallback, refreshed every 30 days.
 - **Library & UI ("Vitrin"):**
   - Personal and pooled group libraries with cover grid and list views, virtualized scrolling, recently played strip, search, sorting (A–Z, recently played, playtime), ownership filters (*All*, *I own it*, *I don't own it*, *Everyone owns it*), store filters, owner filters, and keyboard navigation.

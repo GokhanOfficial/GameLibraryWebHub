@@ -47,7 +47,7 @@ Knowledge carried over from the legacy prototype (git tag `legacy-v0`) and from 
 - What `uid` holds per store, and which of our `ExternalIDs` match it:
   - Steam: the appid as a string. Our `steam` id matches. Best coverage.
   - GOG: the GOG product id. Our `gog` id matches. Good coverage.
-  - Amazon Games: sources 22 and 23 hold `amzn1.adg.product.<uuid>`, which is our `amazon_product`. Source 20 holds the retail ASIN (`B0...`), which is our `amazon_asin`. Coverage is thin (many Prime Gaming titles are absent), so Amazon products often fall back to title matching.
+  - Amazon Games: sources 22 and 23 hold `amzn1.adg.product.<uuid>`, and source 20 holds retail ASINs (`B0...`). Checked against a real library (2026-12): the UUIDs IGDB stores do not equal the entitlement `product.id` the Amazon Games library API returns, with or without the prefix, not even for titles present on both sides, and entitlements carry no ASIN. So in practice Amazon products match by title. The lookup still sends `amazon_product`/`amazon_asin` in case IGDB's data or the API changes.
   - Epic: source 26 holds the store offer id (32 hex characters) or the product page id (a UUID), not the namespace, catalog item id or app name that the library API returns. We have no value to look up, so Epic products do not match by id today and are matched by title. Adding the offer id to the Epic connector would fix this; it needs a catalog call per product.
 - Batch lookups with `uid = ("a","b",...)`, 50 uids per request, and expand the game (`game.id`, `game.version_parent`). A `version_parent` means the row is an edition of another game: match the parent.
 - A missing row is not proof the game is absent from IGDB; treat it as "unknown" and re-check after 30 days.
