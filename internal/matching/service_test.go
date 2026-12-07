@@ -688,3 +688,36 @@ func TestRunProcessesBackfillInBackground(t *testing.T) {
 		t.Fatal("Run did not stop with its context")
 	}
 }
+
+// A sync that only changes external ids of already-matched products creates
+// no unmatched product, but must still wake the background job.
+func TestMatchUnmatchedNudgesForPendingLookups(t *testing.T) {
+	h := newHarness(t)
+	id := h.steam("620", "Portal 2")
+	h.backfill() // matched and checked
+	select {
+	case <-h.svc.nudge: // drain anything earlier calls queued
+	default:
+	}
+
+	if _, err := h.svc.MatchUnmatched(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-h.svc.nudge:
+		t.Fatal("nothing pending: no nudge expected")
+	default:
+	}
+
+	if _, err := h.db.Exec(`UPDATE store_products SET igdb_checked_at = NULL WHERE id = ?`, id); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.svc.MatchUnmatched(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-h.svc.nudge:
+	default:
+		t.Fatal("a pending lookup must nudge the job")
+	}
+}

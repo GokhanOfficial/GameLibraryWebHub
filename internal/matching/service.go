@@ -171,8 +171,12 @@ func (s *Service) MatchUnmatched(ctx context.Context) (int, error) {
 			break
 		}
 	}
-	if total > 0 && s.IGDBEnabled() {
-		s.Nudge() // products IGDB could not be asked about are picked up by the job
+	if s.IGDBEnabled() {
+		// New products, and products whose external ids a sync just changed,
+		// wait for the job; wake it instead of waiting for the next interval.
+		if pending, err := s.q.MatchCountIGDBPending(ctx); err == nil && pending > 0 {
+			s.Nudge()
+		}
 	}
 	return total, nil
 }
