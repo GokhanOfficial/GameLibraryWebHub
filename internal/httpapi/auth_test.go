@@ -241,8 +241,23 @@ func TestPatchMe(t *testing.T) {
 
 	st, body, _ := c.call("PATCH", "/api/v1/me", map[string]any{"displayName": "Boss", "locale": "tr", "theme": "dark", "avatarHue": 120})
 	u, _ := body["user"].(map[string]any)
-	if st != 200 || u["displayName"] != "Boss" || u["locale"] != "tr" || u["theme"] != "dark" || u["avatarHue"] != float64(120) {
+	if st != 200 || u["displayName"] != "Boss" || u["locale"] != "tr" || u["theme"] != "dark" || u["avatarHue"] != float64(120) || u["hideObscure"] != false {
 		t.Fatalf("patch = %d %v", st, body)
+	}
+	st, body, _ = c.call("PATCH", "/api/v1/me", map[string]any{"hideObscure": true})
+	u, _ = body["user"].(map[string]any)
+	if st != 200 || u["hideObscure"] != true || u["displayName"] != "Boss" {
+		t.Fatalf("enable hideObscure = %d %v", st, body)
+	}
+	st, body, _ = c.call("GET", "/api/v1/auth/me", nil)
+	u, _ = body["user"].(map[string]any)
+	if st != 200 || u["hideObscure"] != true {
+		t.Fatalf("persisted hideObscure = %d %v", st, body)
+	}
+	st, body, _ = c.call("PATCH", "/api/v1/me", map[string]any{"hideObscure": false})
+	u, _ = body["user"].(map[string]any)
+	if st != 200 || u["hideObscure"] != false {
+		t.Fatalf("disable hideObscure = %d %v", st, body)
 	}
 	st, body, _ = c.call("PATCH", "/api/v1/me", `{"locale":null}`)
 	u, _ = body["user"].(map[string]any)

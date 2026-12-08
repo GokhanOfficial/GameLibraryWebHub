@@ -110,6 +110,10 @@ func metadataParams(gameID int64, g igdb.Game, at int64) sqlc.MatchApplyIGDBMeta
 		ID:          gameID,
 
 		IgdbNormalizedTitle: textOrNull(Normalize(g.Name)),
+		IgdbRatingCount:     sql.NullInt64{Int64: int64(max(0, g.TotalRatingCount)), Valid: true},
+		IgdbCriticCount:     sql.NullInt64{Int64: int64(max(0, g.AggregatedRatingCount)), Valid: true},
+		IgdbHypes:           sql.NullInt64{Int64: int64(max(0, g.Hypes)), Valid: true},
+		IgdbAgeRatingsCount: sql.NullInt64{Int64: int64(max(0, g.AgeRatingsCount)), Valid: true},
 	}
 }
 

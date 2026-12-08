@@ -4,6 +4,7 @@ import { STORES } from '@/api/types'
 export type OwnFilter = 'all' | 'mine' | 'missing' | 'everyone'
 export type SortKey = 'title' | 'recent' | 'playtime'
 export type ViewMode = 'grid' | 'list'
+export type ObscureOverride = 'hide' | 'show'
 
 /** Library filter state, mirrored in the URL. Defaults are omitted from the URL. */
 export type LibrarySearch = {
@@ -13,6 +14,7 @@ export type LibrarySearch = {
   q?: string
   sort?: Exclude<SortKey, 'title'>
   view?: 'list'
+  obscure?: ObscureOverride
   game?: number
 }
 
@@ -39,6 +41,7 @@ export function validateLibrarySearch(raw: Record<string, unknown>): LibrarySear
   if (q) out.q = q
   if (raw.sort === 'recent' || raw.sort === 'playtime') out.sort = raw.sort
   if (raw.view === 'list') out.view = 'list'
+  if (raw.obscure === 'hide' || raw.obscure === 'show') out.obscure = raw.obscure
   const game = Number(raw.game)
   if (Number.isInteger(game) && game > 0) out.game = game
   return out

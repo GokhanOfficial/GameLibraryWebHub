@@ -116,9 +116,10 @@ SET game_id      = sqlc.arg(target_id),
     matched_at   = sqlc.arg(matched_at)
 WHERE game_id = sqlc.arg(source_id) AND match_locked = 0;
 
--- IGDB games whose metadata or normalized IGDB title was never fetched.
+-- IGDB games whose metadata, normalized IGDB title, or recognition counts were
+-- never fetched.
 -- name: MatchCountMetadataPending :one
-SELECT COUNT(*) FROM games WHERE igdb_id IS NOT NULL AND (metadata_updated_at IS NULL OR igdb_normalized_title IS NULL);
+SELECT COUNT(*) FROM games WHERE igdb_id IS NOT NULL AND (metadata_updated_at IS NULL OR igdb_normalized_title IS NULL OR igdb_rating_count IS NULL);
 
 -- name: MatchGameProductCount :one
 SELECT COUNT(*) FROM store_products WHERE game_id = ?;
@@ -132,10 +133,10 @@ SELECT h.user_id, sqlc.arg(target_id), h.created_at FROM hidden_games h WHERE h.
 DELETE FROM games WHERE id = ?;
 
 -- IGDB-backed games whose metadata is missing or stale, or that lack the
--- normalized IGDB name.
+-- normalized IGDB name or recognition counts.
 -- name: MatchListGamesNeedingMetadata :many
 SELECT id, igdb_id FROM games
-WHERE igdb_id IS NOT NULL AND (metadata_updated_at IS NULL OR metadata_updated_at < ? OR igdb_normalized_title IS NULL)
+WHERE igdb_id IS NOT NULL AND (metadata_updated_at IS NULL OR metadata_updated_at < ? OR igdb_normalized_title IS NULL OR igdb_rating_count IS NULL)
 ORDER BY metadata_updated_at, id
 LIMIT ?;
 
@@ -144,20 +145,28 @@ LIMIT ?;
 -- IGDB landscape fallback (D15).
 -- name: MatchApplyIGDBMetadata :exec
 UPDATE games
-SET summary             = COALESCE(sqlc.narg(summary), summary),
-    genres              = sqlc.arg(genres),
-    release_date        = COALESCE(sqlc.narg(release_date), release_date),
-    cover_url           = COALESCE(sqlc.narg(cover_url), cover_url),
-    hero_url            = CASE WHEN hero_url IS NULL OR hero_url = '' THEN sqlc.narg(hero_url) ELSE hero_url END,
-    hero_source         = CASE WHEN (hero_url IS NULL OR hero_url = '') AND sqlc.narg(hero_url) IS NOT NULL THEN 'igdb' ELSE hero_source END,
-    metadata_source     = 'igdb',
-    metadata_updated_at = sqlc.arg(at),
-    igdb_normalized_title = COALESCE(sqlc.narg(igdb_normalized_title), igdb_normalized_title, '')
+SET summary                = COALESCE(sqlc.narg(summary), summary),
+    genres                 = sqlc.arg(genres),
+    release_date           = COALESCE(sqlc.narg(release_date), release_date),
+    cover_url              = COALESCE(sqlc.narg(cover_url), cover_url),
+    hero_url               = CASE WHEN hero_url IS NULL OR hero_url = '' THEN sqlc.narg(hero_url) ELSE hero_url END,
+    hero_source            = CASE WHEN (hero_url IS NULL OR hero_url = '') AND sqlc.narg(hero_url) IS NOT NULL THEN 'igdb' ELSE hero_source END,
+    metadata_source        = 'igdb',
+    metadata_updated_at    = sqlc.arg(at),
+    igdb_normalized_title  = COALESCE(sqlc.narg(igdb_normalized_title), igdb_normalized_title, ''),
+    igdb_rating_count      = sqlc.arg(igdb_rating_count),
+    igdb_critic_count      = sqlc.arg(igdb_critic_count),
+    igdb_hypes             = sqlc.arg(igdb_hypes),
+    igdb_age_ratings_count = sqlc.arg(igdb_age_ratings_count)
 WHERE id = sqlc.arg(id) AND igdb_id IS NOT NULL;
 
 -- A game IGDB no longer knows is retried later, not in a loop.
 -- name: MatchTouchGameMetadata :exec
-UPDATE games SET metadata_updated_at = ?, igdb_normalized_title = COALESCE(igdb_normalized_title, '') WHERE id = ?;
+UPDATE games
+SET metadata_updated_at   = ?,
+    igdb_normalized_title = COALESCE(igdb_normalized_title, ''),
+    igdb_rating_count     = COALESCE(igdb_rating_count, -1)
+WHERE id = ?;
 
 -- SteamGridDB banner queue: games never checked or due for a periodic refresh.
 -- Includes the linked Steam product id (when any) so SteamGridDB can be queried

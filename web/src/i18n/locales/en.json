@@ -85,6 +85,13 @@
     "hintBrowse": "browse,",
     "hintOpen": "open",
     "count": "<b>{{shown}}</b> / {{total}} games",
+    "obscure": {
+      "label": "Hide obscure",
+      "hideHint_one": "Hide {{count}} obscure game",
+      "hideHint_other": "Hide {{count}} obscure games",
+      "showHint_one": "Showing without {{count}} obscure game — click to show",
+      "showHint_other": "Showing without {{count}} obscure games — click to show"
+    },
     "sort": {
       "label": "Sort",
       "title": "A–Z",
@@ -655,7 +662,11 @@
       "defaultGroup": "Default library",
       "defaultGroupHint": "The library you land on after signing in.",
       "defaultMine": "My library",
-      "defaultSaved": "Default library saved."
+      "defaultSaved": "Default library saved.",
+      "hideObscure": "Hide obscure games by default",
+      "hideObscureHint": "Hides rarely rated, barely known games (such as bundle filler or trading-card games) from your library and group views. Games you played recently or for 10+ hours are kept, and you can toggle them back anytime in the filter bar.",
+      "hideObscureOn": "Obscure games are now hidden by default.",
+      "hideObscureOff": "Obscure games are now shown by default."
     },
     "password": {
       "title": "Password",

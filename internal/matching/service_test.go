@@ -758,3 +758,65 @@ func TestMatchUnmatchedNudgesForPendingLookups(t *testing.T) {
 		t.Fatal("a pending lookup must nudge the job")
 	}
 }
+
+func TestMetadataBackfillsRecognitionCountsAndTouchSentinel(t *testing.T) {
+	h := newHarness(t)
+	// Existing IGDB-matched games from before migration 00008 have a fresh
+	// metadata_updated_at and igdb_normalized_title, but NULL igdb_rating_count.
+	now := h.now.Unix()
+	knownID := h.insertGame("Known Indie", 101, now, "known indie")
+	missingID := h.insertGame("Gone From IGDB", 102, now, "gone from igdb")
+
+	h.fake.games[101] = igdb.Game{
+		ID:                    101,
+		Name:                  "Known Indie",
+		Summary:               "A great indie.",
+		TotalRatingCount:      28,
+		AggregatedRatingCount: 2,
+		Hypes:                 4,
+		AgeRatingsCount:       3,
+	}
+	// 102 is deliberately absent from h.fake.games.
+
+	n, err := h.svc.RefreshMetadata(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n != 1 {
+		t.Fatalf("updated = %d, want 1", n)
+	}
+
+	var rc, cc, hypes, ar sql.NullInt64
+	if err := h.db.QueryRow(`SELECT igdb_rating_count, igdb_critic_count, igdb_hypes, igdb_age_ratings_count FROM games WHERE id = ?`, knownID).Scan(&rc, &cc, &hypes, &ar); err != nil {
+		t.Fatal(err)
+	}
+	if !rc.Valid || rc.Int64 != 28 || !cc.Valid || cc.Int64 != 2 || !hypes.Valid || hypes.Int64 != 4 || !ar.Valid || ar.Int64 != 3 {
+		t.Fatalf("known counts = %v %v %v %v, want 28 2 4 3", rc, cc, hypes, ar)
+	}
+
+	if err := h.db.QueryRow(`SELECT igdb_rating_count FROM games WHERE id = ?`, missingID).Scan(&rc); err != nil {
+		t.Fatal(err)
+	}
+	if !rc.Valid || rc.Int64 != -1 {
+		t.Fatalf("missing game sentinel igdb_rating_count = %v, want -1", rc)
+	}
+
+	// Second pass must not loop on either game.
+	h.fake.gameReqs = nil
+	if n, err := h.svc.RefreshMetadata(context.Background()); err != nil || n != 0 || len(h.fake.gameReqs) != 0 {
+		t.Fatalf("second pass = %d, %v, reqs=%v; want 0, nil, none", n, err, h.fake.gameReqs)
+	}
+}
+
+func (h *harness) insertGame(title string, igdbID, metaAt int64, igdbNorm string) int64 {
+	h.t.Helper()
+	res, err := h.db.Exec(
+		`INSERT INTO games (title, sort_title, normalized_title, igdb_id, metadata_source, metadata_updated_at, igdb_normalized_title, created_at) VALUES (?, ?, ?, ?, 'igdb', ?, ?, 1)`,
+		title, title, Normalize(title), igdbID, metaAt, igdbNorm,
+	)
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	id, _ := res.LastInsertId()
+	return id
+}

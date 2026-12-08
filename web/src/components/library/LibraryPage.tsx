@@ -38,6 +38,9 @@ export function LibraryPage({ scope }: { scope: string }) {
   const q = search.q ?? ''
   const sort: SortKey = search.sort ?? 'title'
   const view: ViewMode = search.view === 'list' ? 'list' : 'grid'
+  const defaultHideObscure = me?.hideObscure ?? false
+  const hideObscure =
+    search.obscure === 'hide' ? true : search.obscure === 'show' ? false : defaultHideObscure
   const selectedId = search.game ?? null
   const deferredQ = useDeferredValue(q)
 
@@ -55,16 +58,30 @@ export function LibraryPage({ scope }: { scope: string }) {
   )
 
   const index = useMemo(() => (snapshot ? indexGames(snapshot.games) : []), [snapshot])
+  const obscureIds = useMemo(() => {
+    const ids = new Set<number>()
+    for (const it of index) if (it.game.obscure) ids.add(it.game.id)
+    return ids
+  }, [index])
+  const baseIndex = useMemo(
+    () => (hideObscure ? index.filter((it) => !it.game.obscure) : index),
+    [index, hideObscure],
+  )
   const members = useMemo(() => snapshot?.summary.members ?? [], [snapshot])
   const memberMap = useMemo(() => new Map(members.map((m) => [m.userId, m])), [members])
   const group = snapshot?.summary.kind === 'group'
-  const counts = useMemo(() => countOwnership(index, members.length), [index, members.length])
-  const presentStores = useMemo(() => storesPresent(index), [index])
+  const counts = useMemo(() => countOwnership(baseIndex, members.length), [baseIndex, members.length])
+  const presentStores = useMemo(() => storesPresent(baseIndex), [baseIndex])
 
   const visible = useMemo(
-    () => applyFilters(index, { own, stores, owners, q: deferredQ, sort }, members, group, locale),
-    [index, own, stores, owners, deferredQ, sort, members, group, locale],
+    () => applyFilters(baseIndex, { own, stores, owners, q: deferredQ, sort }, members, group, locale),
+    [baseIndex, own, stores, owners, deferredQ, sort, members, group, locale],
   )
+
+  const recentAdditions = useMemo(() => {
+    const raw = recentQuery.data ?? []
+    return hideObscure ? raw.filter((a) => !obscureIds.has(a.gameId)) : raw
+  }, [recentQuery.data, hideObscure, obscureIds])
 
   const libraryName = snapshot
     ? snapshot.summary.kind === 'personal'
@@ -88,10 +105,15 @@ export function LibraryPage({ scope }: { scope: string }) {
     void navigate({
       to: '/l/$scope',
       params: { scope },
-      search: { sort: search.sort, view: search.view, game: gameId },
+      search: { sort: search.sort, view: search.view, obscure: search.obscure, game: gameId },
       replace: false,
       resetScroll: false,
     })
+
+  const toggleHideObscure = () => {
+    const next = !hideObscure
+    update({ obscure: next === defaultHideObscure ? undefined : next ? 'hide' : 'show' })
+  }
 
   const select = useCallback(
     (id: number | null) => update({ game: id ?? undefined }, id === null),
@@ -110,7 +132,7 @@ export function LibraryPage({ scope }: { scope: string }) {
       ) : (
         <>
           <RecentStrip
-            additions={recentQuery.data ?? []}
+            additions={recentAdditions}
             members={memberMap}
             group={group}
             onOpen={openFromStrip}
@@ -125,12 +147,15 @@ export function LibraryPage({ scope }: { scope: string }) {
             selectedOwners={owners}
             sort={sort}
             view={view}
+            obscureCount={obscureIds.size}
+            hideObscure={hideObscure}
             shown={visible.length}
-            total={index.length}
+            total={baseIndex.length}
             meId={me.id}
             onOwn={(value) => update({ own: value === 'all' ? undefined : value })}
             onToggleStore={(s: Store) => update({ stores: toggle(stores, s) })}
             onToggleOwner={(id) => update({ owners: toggle(owners, id) })}
+            onToggleHideObscure={toggleHideObscure}
             onSort={(value) => update({ sort: value === 'title' ? undefined : value })}
             onView={(value) => update({ view: value === 'grid' ? undefined : 'list' })}
           />

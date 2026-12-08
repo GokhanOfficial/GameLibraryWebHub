@@ -104,6 +104,7 @@ export function installMockApi(): void {
     avatarHue: 70,
     defaultGroupId: groups[0]?.id ?? null,
     hasPassword: true,
+    hideObscure: false,
   }
 
   let needsSetup = flag === 'setup' || flag === 'setuptoken'
@@ -228,6 +229,7 @@ export function installMockApi(): void {
       releaseYear: game.year,
       summary: game.summary,
       releaseDate: `${game.year}-06-15`,
+      obscure: Boolean(game.obscure),
     }
   }
 

@@ -16,6 +16,7 @@ export type User = {
   avatarHue: number
   defaultGroupId: number | null
   hasPassword: boolean
+  hideObscure: boolean
 }
 
 export type MeResponse = { user: User; csrfToken: string }
@@ -63,6 +64,7 @@ export type GameCard = {
   releaseYear: number | null
   summary: string | null
   releaseDate: string | null
+  obscure: boolean
 }
 
 export type LibrarySnapshot = {
@@ -130,7 +132,7 @@ export type LoginBody = { username: string; password: string }
 export type SetupBody = { username: string; displayName: string; password: string; setupToken?: string }
 export type SignupBody = Omit<SetupBody, 'setupToken'>
 export type UserPatch = Partial<
-  Pick<User, 'displayName' | 'locale' | 'theme' | 'avatarHue' | 'defaultGroupId'>
+  Pick<User, 'displayName' | 'locale' | 'theme' | 'avatarHue' | 'defaultGroupId' | 'hideObscure'>
 >
 
 export type ApiErrorBody = { error: { code: string; message: string } }

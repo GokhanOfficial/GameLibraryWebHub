@@ -39,6 +39,21 @@ var ErrNotFound = errors.New("library: not found")
 // MaxRecent is the length limit of the recently added list.
 const MaxRecent = 20
 
+// Obscure-game classification thresholds (D30).
+const (
+	// ObscureMaxRatingCount is the upper bound on IGDB total_rating_count for
+	// an obscure/shovelware candidate (must also have 0 critic reviews, 0 hypes
+	// and 0 age ratings).
+	ObscureMaxRatingCount = 2
+	// ObscurePlaytimeProtectMinutes exempts a game when any visible owner has
+	// at least 10 hours of playtime. Steam trading-card idling typically lands
+	// in the 3–9 hour range, whereas genuinely played games exceed 10 hours.
+	ObscurePlaytimeProtectMinutes = 600
+	// ObscureRecentPlayWindow exempts a game played by any visible owner within
+	// the last 180 days.
+	ObscureRecentPlayWindow = 180 * 24 * time.Hour
+)
+
 // Scope identifies a library: the caller's own or one of their groups.
 type Scope struct {
 	Group   bool
@@ -106,6 +121,7 @@ type Card struct {
 	ReleaseYear     *int64      `json:"releaseYear"`
 	Summary         *string     `json:"summary"`
 	ReleaseDate     *string     `json:"releaseDate"`
+	Obscure         bool        `json:"obscure"`
 }
 
 type Snapshot struct {
@@ -163,6 +179,7 @@ type Detail struct {
 	ReleaseYear     *int64        `json:"releaseYear"`
 	Summary         *string       `json:"summary"`
 	ReleaseDate     *string       `json:"releaseDate"`
+	Obscure         bool          `json:"obscure"`
 	StoreLinks      []StoreLink   `json:"storeLinks"`
 	HiddenByMe      bool          `json:"hiddenByMe"`
 }
@@ -246,15 +263,22 @@ func (s *Service) loadRows(ctx context.Context, userID int64, sc Scope) (scopeDa
 
 // agg accumulates the visible owners of one game.
 type agg struct {
-	owners     map[int64]map[string]bool // visible owners and their stores
-	mine       map[string]bool           // the viewer's stores, hidden or not
-	playtime   int64
-	hasPlay    bool
-	lastPlayed int64
-	hasLast    bool
+	owners        map[int64]map[string]bool // visible owners and their stores
+	ownerPlaytime map[int64]int64           // visible playtime per owner (for obscure protection)
+	mine          map[string]bool           // the viewer's stores, hidden or not
+	playtime      int64
+	hasPlay       bool
+	lastPlayed    int64
+	hasLast       bool
 }
 
-func newAgg() *agg { return &agg{owners: map[int64]map[string]bool{}, mine: map[string]bool{}} }
+func newAgg() *agg {
+	return &agg{
+		owners:        map[int64]map[string]bool{},
+		ownerPlaytime: map[int64]int64{},
+		mine:          map[string]bool{},
+	}
+}
 
 func (a *agg) add(r ownRow, viewer int64) {
 	if r.user == viewer {
@@ -269,6 +293,7 @@ func (a *agg) add(r ownRow, viewer int64) {
 	a.owners[r.user][r.store] = true
 	if r.playtime.Valid {
 		a.playtime += r.playtime.Int64
+		a.ownerPlaytime[r.user] += r.playtime.Int64
 		a.hasPlay = true
 	}
 	if r.lastPlayed.Valid && r.lastPlayed.Int64 > 0 && (!a.hasLast || r.lastPlayed.Int64 > a.lastPlayed) {
@@ -276,7 +301,45 @@ func (a *agg) add(r ownRow, viewer int64) {
 	}
 }
 
+func (a *agg) maxOwnerPlaytime() int64 {
+	var best int64
+	for _, pt := range a.ownerPlaytime {
+		if pt > best {
+			best = pt
+		}
+	}
+	return best
+}
+
 func (a *agg) visible() bool { return len(a.owners) > 0 }
+
+// isObscure classifies a game as obscure/shovelware only when IGDB metadata has
+// been positively fetched and shows minimal recognition, and no visible owner
+// in the scope has played it extensively or recently (D30).
+func isObscure(g sqlc.Game, a *agg, now time.Time) bool {
+	if !g.IgdbID.Valid || !g.IgdbRatingCount.Valid || g.IgdbRatingCount.Int64 < 0 {
+		return false
+	}
+	if g.IgdbRatingCount.Int64 > ObscureMaxRatingCount {
+		return false
+	}
+	if g.IgdbCriticCount.Valid && g.IgdbCriticCount.Int64 > 0 {
+		return false
+	}
+	if g.IgdbHypes.Valid && g.IgdbHypes.Int64 > 0 {
+		return false
+	}
+	if g.IgdbAgeRatingsCount.Valid && g.IgdbAgeRatingsCount.Int64 > 0 {
+		return false
+	}
+	if a.maxOwnerPlaytime() >= ObscurePlaytimeProtectMinutes {
+		return false
+	}
+	if a.hasLast && a.lastPlayed >= now.Add(-ObscureRecentPlayWindow).Unix() {
+		return false
+	}
+	return true
+}
 
 // storeList returns the set in display order.
 func storeList(set map[string]bool) []string {
@@ -289,13 +352,14 @@ func storeList(set map[string]bool) []string {
 	return out
 }
 
-func (s *Service) card(g sqlc.Game, a *agg, order map[int64]int) Card {
+func (s *Service) card(g sqlc.Game, a *agg, order map[int64]int, now time.Time) Card {
 	c := Card{
 		ID: g.ID, Title: g.Title, SortTitle: g.SortTitle,
 		CoverURL: s.img(g.CoverUrl), HeroURL: s.img(g.HeroUrl),
 		Mine: len(a.mine) > 0, MyStores: storeList(a.mine),
 		Genres: parseGenres(g.Genres), ReleaseYear: releaseYear(g.ReleaseDate),
 		Summary: optString(g.Summary), ReleaseDate: optString(g.ReleaseDate),
+		Obscure: isObscure(g, a, now),
 	}
 	uids := make([]int64, 0, len(a.owners))
 	for u := range a.owners {
@@ -405,6 +469,7 @@ func (s *Service) Snapshot(ctx context.Context, userID int64, sc Scope) (*Snapsh
 		}
 	}
 
+	now := s.now().UTC()
 	order := memberOrder(d.members)
 	cards := make([]Card, 0, len(aggs))
 	for id, a := range aggs {
@@ -412,7 +477,7 @@ func (s *Service) Snapshot(ctx context.Context, userID int64, sc Scope) (*Snapsh
 		if !ok || !a.visible() {
 			continue // hidden by everyone who owns it, or the game vanished between queries
 		}
-		cards = append(cards, s.card(g, a, order))
+		cards = append(cards, s.card(g, a, order, now))
 	}
 	slices.SortFunc(cards, func(x, y Card) int {
 		if c := strings.Compare(strings.ToLower(x.SortTitle), strings.ToLower(y.SortTitle)); c != 0 {
@@ -426,7 +491,7 @@ func (s *Service) Snapshot(ctx context.Context, userID int64, sc Scope) (*Snapsh
 		sum.Members[i].GameCount = int64(len(perMember[sum.Members[i].UserID]))
 	}
 	sum.GameCount = int64(len(cards))
-	snap := &Snapshot{Summary: sum, Games: cards, GeneratedAt: s.now().UTC()}
+	snap := &Snapshot{Summary: sum, Games: cards, GeneratedAt: now}
 	snap.ETag, err = etag(snap)
 	return snap, err
 }
@@ -646,12 +711,13 @@ func (s *Service) Game(ctx context.Context, userID int64, sc Scope, gameID int64
 		return nil, ErrNotFound
 	}
 	order := memberOrder(d.members)
-	card := s.card(g, a, order)
+	card := s.card(g, a, order, s.now().UTC())
 	det := &Detail{
 		ID: card.ID, Title: card.Title, SortTitle: card.SortTitle, CoverURL: card.CoverURL, HeroURL: card.HeroURL,
 		Mine: card.Mine, MyStores: card.MyStores, PlaytimeMinutes: card.PlaytimeMinutes, LastPlayedAt: card.LastPlayedAt,
 		Genres: card.Genres, ReleaseYear: card.ReleaseYear,
 		Summary: card.Summary, ReleaseDate: card.ReleaseDate,
+		Obscure:    card.Obscure,
 		StoreLinks: []StoreLink{}, Owners: []DetailOwner{},
 	}
 	info := map[int64]sqlc.LibGroupMembersRow{}

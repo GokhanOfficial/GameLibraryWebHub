@@ -368,6 +368,7 @@ type ProfileUpdate struct {
 	// otherwise the user must be a member of that group.
 	DefaultGroupSet bool
 	DefaultGroupID  *int64
+	HideObscure     *bool
 }
 
 // UpdateProfile applies a partial profile update and returns the new user.
@@ -398,7 +399,7 @@ func (s *Service) UpdateProfile(ctx context.Context, userID int64, up ProfileUpd
 			return fmt.Errorf("auth: get user: %w", err)
 		}
 		p := sqlc.UpdateUserProfileParams{
-			DisplayName: u.DisplayName, Locale: u.Locale, Theme: u.Theme, AvatarHue: u.AvatarHue, ID: u.ID,
+			DisplayName: u.DisplayName, Locale: u.Locale, Theme: u.Theme, AvatarHue: u.AvatarHue, HideObscure: u.HideObscure, ID: u.ID,
 		}
 		if up.DisplayName != nil {
 			p.DisplayName = name
@@ -414,6 +415,13 @@ func (s *Service) UpdateProfile(ctx context.Context, userID int64, up ProfileUpd
 		}
 		if up.AvatarHue != nil {
 			p.AvatarHue = *up.AvatarHue
+		}
+		if up.HideObscure != nil {
+			if *up.HideObscure {
+				p.HideObscure = 1
+			} else {
+				p.HideObscure = 0
+			}
 		}
 		if err := q.UpdateUserProfile(ctx, p); err != nil {
 			return fmt.Errorf("auth: update profile: %w", err)

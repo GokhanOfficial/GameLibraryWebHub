@@ -59,6 +59,8 @@ export type MockGame = {
   summary: string
   /** false: no artwork at all (typographic placeholder) */
   art: boolean
+  /** true: rarely rated, obscure/shovelware title */
+  obscure?: boolean
 }
 
 const g = (
@@ -70,7 +72,8 @@ const g = (
   lastHours: number,
   lastBy: number,
   summary: string,
-): MockGame => ({ id, title, year, genres, own, lastHours, lastBy, summary, art: true })
+  obscure = false,
+): MockGame => ({ id, title, year, genres, own, lastHours, lastBy, summary, art: !obscure, obscure })
 
 // Users: 1 Deniz, 2 Ali, 3 Zeynep, 4 Mert, 5 Ece
 export const MOCK_GAMES: MockGame[] = [
@@ -104,6 +107,9 @@ export const MOCK_GAMES: MockGame[] = [
   g(588650, 'Dead Cells', 2018, ['Roguelite', 'Action'], [[1, 'amazon'], [4, 'gog']], 700, 1, 'A metroidvania and roguelite hybrid in an ever-changing castle, with fluid action.'),
   g(1794680, 'Vampire Survivors', 2022, ['Roguelite', 'Co-op'], [[1, 'steam', 1900], [2, 'steam', 2400], [3, 'steam', 800], [4, 'steam', 1100]], 22, 2, 'Survive with a single button; upgrades pile up as the screen fills. Has local co-op.'),
   g(264710, 'Subnautica', 2018, ['Survival', 'Exploration'], [[1, 'epic'], [3, 'epic'], [5, 'steam', 3300]], 500, 5, 'You crashed on an alien ocean planet. Dive deep, build a base, survive.'),
+  g(900001, 'Star Cube Clicker', 2016, ['Indie', 'Casual'], [[1, 'steam', 273]], 9000, 1, 'Minimalist bundle filler with trading cards.', true),
+  g(900002, 'Cosmic Space Mess', 2016, ['Shooter', 'Indie'], [[1, 'steam', 274], [2, 'steam', 245]], 9500, 2, 'Barely known space arcade micro-game.', true),
+  g(900003, 'Dollar Pixel Run', 2017, ['Action', 'Indie'], [[2, 'steam', 210]], 10000, 2, 'Obscure bargain-bin platformer.', true),
 ]
 
 const WORDS_A = ['Crimson', 'Silent', 'Neon', 'Hollow', 'Iron', 'Lost', 'Midnight', 'Rusty', 'Golden', 'Frozen', 'Wild', 'Broken', 'Last', 'Hidden', 'Electric', 'Ancient']
@@ -145,6 +151,7 @@ export function generateLargeFixture(count: number): MockGame[] {
       lastBy: [...owners.keys()][0] ?? 1,
       summary: 'Generated entry used to exercise virtualization with thousands of cards.',
       art: false,
+      obscure: i % 7 === 0,
     })
   }
   return games

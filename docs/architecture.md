@@ -48,7 +48,7 @@ All ids are integers unless noted. Timestamps are UTC Unix seconds.
 
 | Table | Purpose | Key columns |
 |---|---|---|
-| `users` | Accounts | `username` (unique, case-insensitive), `display_name`, `password_hash`, `role` (`admin`/`user`), `locale`, `theme`, `default_group_id`, `disabled_at` |
+| `users` | Accounts | `username` (unique, case-insensitive), `display_name`, `password_hash`, `role` (`admin`/`user`), `locale`, `theme`, `default_group_id`, `hide_obscure`, `disabled_at` |
 | `sessions` | Login sessions | `token_hash` (SHA-256 of cookie value), `user_id`, `expires_at`, `last_seen_at`, `user_agent` |
 | `invites` | Instance and group invites | `token_hash`, `kind` (`instance`/`group`), `group_id`, `created_by`, `expires_at`, `max_uses`, `use_count` |
 | `groups` | Sharing groups | `name`, `created_by` |
@@ -57,7 +57,7 @@ All ids are integers unless noted. Timestamps are UTC Unix seconds.
 | `store_accounts` | Linked store accounts | `user_id`, `store`, `external_id`, `display_name`, `status` (`ok`/`warning`/`needs_reauth`/`error`), `last_sync_at`, `last_error`, `next_sync_at`, `item_count`; unique (`store`, `external_id`) |
 | `store_credentials` | Encrypted secrets per account | PK `account_id`, `ciphertext`, `key_version`, `expires_at` |
 | `pending_auth` | In-flight link flows (PKCE verifier, device serial, OpenID nonce) | `user_id`, `store`, `ciphertext`, `expires_at` |
-| `games` | Canonical games | `title`, `sort_title`, `normalized_title`, `igdb_id` (unique, nullable), `summary`, `genres` (JSON), `release_date`, artwork URLs |
+| `games` | Canonical games | `title`, `sort_title`, `normalized_title`, `igdb_id` (unique, nullable), `summary`, `genres` (JSON), `release_date`, artwork URLs, IGDB recognition counts (`igdb_rating_count`, `igdb_critic_count`, `igdb_hypes`, `igdb_age_ratings_count`) |
 | `store_products` | A product in one store's catalog | unique (`store`, `store_product_id`), `title`, `game_id`, `match_source` (`igdb`/`title`/`new`/`manual`), `match_locked`, store artwork URLs, `launch_ref`, `store_url`, `raw` (JSON), `external_ids` (JSON, connector ids for IGDB), `igdb_id` (what IGDB resolved them to), `igdb_checked_at` |
 | `ownerships` | Account owns product | PK (`account_id`, `product_id`), `playtime_minutes`, `last_played_at`, `first_seen_at`, `missing_since` |
 | `hidden_games` | User hides a game from group views | PK (`user_id`, `game_id`) |
@@ -121,7 +121,7 @@ After a sync and after each background pass, duplicate games without an id, lock
 
 The pipeline is idempotent: re-running it with the same IGDB answers changes nothing. An existing placement is only changed when IGDB says something else or duplicate reconciliation applies.
 
-Progress is stored in the database, so it survives restarts: `store_products.igdb_checked_at` (NULL: never looked up), `store_products.igdb_id` (what the ids resolved to) and `games.metadata_updated_at`. `internal/matching` runs inside the sync (`MatchUnmatched` after each run: IGDB for new products, title fallback if IGDB fails) and as a background job (`Service.Run`) that looks up every unlocked, never-checked product in batches of 100, re-checks products IGDB did not know 30 days ago, and refreshes IGDB metadata (`summary`, `genres`, `release_date`, `cover_url`, `hero_url`, `metadata_source = 'igdb'`) of games older than 30 days. A failed batch stops the pass and is retried after 15 minutes; nothing is marked checked on failure. Without `GGL_IGDB_CLIENT_ID` and `GGL_IGDB_CLIENT_SECRET` one info line is logged and only the title rules run.
+Progress is stored in the database, so it survives restarts: `store_products.igdb_checked_at` (NULL: never looked up), `store_products.igdb_id` (what the ids resolved to) and `games.metadata_updated_at`. `internal/matching` runs inside the sync (`MatchUnmatched` after each run: IGDB for new products, title fallback if IGDB fails) and as a background job (`Service.Run`) that looks up every unlocked, never-checked product in batches of 100, re-checks products IGDB did not know 30 days ago, and refreshes IGDB metadata (`summary`, `genres`, `release_date`, `cover_url`, `hero_url`, `metadata_source = 'igdb'`, plus the recognition counts `igdb_rating_count`, `igdb_critic_count`, `igdb_hypes`, `igdb_age_ratings_count` used by D30) of games older than 30 days (or missing recognition counts). A failed batch stops the pass and is retried after 15 minutes; nothing is marked checked on failure. Without `GGL_IGDB_CLIENT_ID` and `GGL_IGDB_CLIENT_SECRET` one info line is logged and only the title rules run.
 
 Library and detail responses read the game row, which holds IGDB art when IGDB has it and the first product's store art otherwise (D15). Artwork URLs always go through the image proxy signer.
 

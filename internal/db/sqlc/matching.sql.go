@@ -12,16 +12,20 @@ import (
 
 const matchApplyIGDBMetadata = `-- name: MatchApplyIGDBMetadata :exec
 UPDATE games
-SET summary             = COALESCE(?1, summary),
-    genres              = ?2,
-    release_date        = COALESCE(?3, release_date),
-    cover_url           = COALESCE(?4, cover_url),
-    hero_url            = CASE WHEN hero_url IS NULL OR hero_url = '' THEN ?5 ELSE hero_url END,
-    hero_source         = CASE WHEN (hero_url IS NULL OR hero_url = '') AND ?5 IS NOT NULL THEN 'igdb' ELSE hero_source END,
-    metadata_source     = 'igdb',
-    metadata_updated_at = ?6,
-    igdb_normalized_title = COALESCE(?7, igdb_normalized_title, '')
-WHERE id = ?8 AND igdb_id IS NOT NULL
+SET summary                = COALESCE(?1, summary),
+    genres                 = ?2,
+    release_date           = COALESCE(?3, release_date),
+    cover_url              = COALESCE(?4, cover_url),
+    hero_url               = CASE WHEN hero_url IS NULL OR hero_url = '' THEN ?5 ELSE hero_url END,
+    hero_source            = CASE WHEN (hero_url IS NULL OR hero_url = '') AND ?5 IS NOT NULL THEN 'igdb' ELSE hero_source END,
+    metadata_source        = 'igdb',
+    metadata_updated_at    = ?6,
+    igdb_normalized_title  = COALESCE(?7, igdb_normalized_title, ''),
+    igdb_rating_count      = ?8,
+    igdb_critic_count      = ?9,
+    igdb_hypes             = ?10,
+    igdb_age_ratings_count = ?11
+WHERE id = ?12 AND igdb_id IS NOT NULL
 `
 
 type MatchApplyIGDBMetadataParams struct {
@@ -32,6 +36,10 @@ type MatchApplyIGDBMetadataParams struct {
 	HeroUrl             sql.NullString
 	At                  sql.NullInt64
 	IgdbNormalizedTitle sql.NullString
+	IgdbRatingCount     sql.NullInt64
+	IgdbCriticCount     sql.NullInt64
+	IgdbHypes           sql.NullInt64
+	IgdbAgeRatingsCount sql.NullInt64
 	ID                  int64
 }
 
@@ -47,6 +55,10 @@ func (q *Queries) MatchApplyIGDBMetadata(ctx context.Context, arg MatchApplyIGDB
 		arg.HeroUrl,
 		arg.At,
 		arg.IgdbNormalizedTitle,
+		arg.IgdbRatingCount,
+		arg.IgdbCriticCount,
+		arg.IgdbHypes,
+		arg.IgdbAgeRatingsCount,
 		arg.ID,
 	)
 	return err
@@ -110,10 +122,11 @@ func (q *Queries) MatchCountIGDBPending(ctx context.Context) (int64, error) {
 }
 
 const matchCountMetadataPending = `-- name: MatchCountMetadataPending :one
-SELECT COUNT(*) FROM games WHERE igdb_id IS NOT NULL AND (metadata_updated_at IS NULL OR igdb_normalized_title IS NULL)
+SELECT COUNT(*) FROM games WHERE igdb_id IS NOT NULL AND (metadata_updated_at IS NULL OR igdb_normalized_title IS NULL OR igdb_rating_count IS NULL)
 `
 
-// IGDB games whose metadata or normalized IGDB title was never fetched.
+// IGDB games whose metadata, normalized IGDB title, or recognition counts were
+// never fetched.
 func (q *Queries) MatchCountMetadataPending(ctx context.Context) (int64, error) {
 	row := q.db.QueryRowContext(ctx, matchCountMetadataPending)
 	var count int64
@@ -186,7 +199,7 @@ func (q *Queries) MatchFindGameByTitle(ctx context.Context, normalizedTitle stri
 }
 
 const matchGameByIGDB = `-- name: MatchGameByIGDB :one
-SELECT id, title, sort_title, normalized_title, igdb_id, summary, genres, release_date, cover_url, hero_url, logo_url, metadata_source, metadata_updated_at, created_at, hero_source, sgdb_checked_at, igdb_normalized_title FROM games WHERE igdb_id = ?
+SELECT id, title, sort_title, normalized_title, igdb_id, summary, genres, release_date, cover_url, hero_url, logo_url, metadata_source, metadata_updated_at, created_at, hero_source, sgdb_checked_at, igdb_normalized_title, igdb_rating_count, igdb_critic_count, igdb_hypes, igdb_age_ratings_count FROM games WHERE igdb_id = ?
 `
 
 func (q *Queries) MatchGameByIGDB(ctx context.Context, igdbID sql.NullInt64) (Game, error) {
@@ -210,6 +223,10 @@ func (q *Queries) MatchGameByIGDB(ctx context.Context, igdbID sql.NullInt64) (Ga
 		&i.HeroSource,
 		&i.SgdbCheckedAt,
 		&i.IgdbNormalizedTitle,
+		&i.IgdbRatingCount,
+		&i.IgdbCriticCount,
+		&i.IgdbHypes,
+		&i.IgdbAgeRatingsCount,
 	)
 	return i, err
 }
@@ -226,7 +243,7 @@ func (q *Queries) MatchGameProductCount(ctx context.Context, gameID sql.NullInt6
 }
 
 const matchGetGame = `-- name: MatchGetGame :one
-SELECT id, title, sort_title, normalized_title, igdb_id, summary, genres, release_date, cover_url, hero_url, logo_url, metadata_source, metadata_updated_at, created_at, hero_source, sgdb_checked_at, igdb_normalized_title FROM games WHERE id = ?
+SELECT id, title, sort_title, normalized_title, igdb_id, summary, genres, release_date, cover_url, hero_url, logo_url, metadata_source, metadata_updated_at, created_at, hero_source, sgdb_checked_at, igdb_normalized_title, igdb_rating_count, igdb_critic_count, igdb_hypes, igdb_age_ratings_count FROM games WHERE id = ?
 `
 
 func (q *Queries) MatchGetGame(ctx context.Context, id int64) (Game, error) {
@@ -250,6 +267,10 @@ func (q *Queries) MatchGetGame(ctx context.Context, id int64) (Game, error) {
 		&i.HeroSource,
 		&i.SgdbCheckedAt,
 		&i.IgdbNormalizedTitle,
+		&i.IgdbRatingCount,
+		&i.IgdbCriticCount,
+		&i.IgdbHypes,
+		&i.IgdbAgeRatingsCount,
 	)
 	return i, err
 }
@@ -394,7 +415,7 @@ func (q *Queries) MatchListGamesNeedingBanners(ctx context.Context, arg MatchLis
 
 const matchListGamesNeedingMetadata = `-- name: MatchListGamesNeedingMetadata :many
 SELECT id, igdb_id FROM games
-WHERE igdb_id IS NOT NULL AND (metadata_updated_at IS NULL OR metadata_updated_at < ? OR igdb_normalized_title IS NULL)
+WHERE igdb_id IS NOT NULL AND (metadata_updated_at IS NULL OR metadata_updated_at < ? OR igdb_normalized_title IS NULL OR igdb_rating_count IS NULL)
 ORDER BY metadata_updated_at, id
 LIMIT ?
 `
@@ -410,7 +431,7 @@ type MatchListGamesNeedingMetadataRow struct {
 }
 
 // IGDB-backed games whose metadata is missing or stale, or that lack the
-// normalized IGDB name.
+// normalized IGDB name or recognition counts.
 func (q *Queries) MatchListGamesNeedingMetadata(ctx context.Context, arg MatchListGamesNeedingMetadataParams) ([]MatchListGamesNeedingMetadataRow, error) {
 	rows, err := q.db.QueryContext(ctx, matchListGamesNeedingMetadata, arg.MetadataUpdatedAt, arg.Limit)
 	if err != nil {
@@ -870,7 +891,11 @@ func (q *Queries) MatchTouchGameBanner(ctx context.Context, arg MatchTouchGameBa
 }
 
 const matchTouchGameMetadata = `-- name: MatchTouchGameMetadata :exec
-UPDATE games SET metadata_updated_at = ?, igdb_normalized_title = COALESCE(igdb_normalized_title, '') WHERE id = ?
+UPDATE games
+SET metadata_updated_at   = ?,
+    igdb_normalized_title = COALESCE(igdb_normalized_title, ''),
+    igdb_rating_count     = COALESCE(igdb_rating_count, -1)
+WHERE id = ?
 `
 
 type MatchTouchGameMetadataParams struct {

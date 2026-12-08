@@ -55,12 +55,14 @@ type userJSON struct {
 	AvatarHue      int64   `json:"avatarHue"`
 	DefaultGroupID *int64  `json:"defaultGroupId"`
 	HasPassword    bool    `json:"hasPassword"`
+	HideObscure    bool    `json:"hideObscure"`
 }
 
 func toUserJSON(u sqlc.User) userJSON {
 	out := userJSON{
 		ID: u.ID, Username: u.Username, DisplayName: u.DisplayName, Role: u.Role,
 		Theme: u.Theme, AvatarHue: u.AvatarHue, HasPassword: u.PasswordHash != "",
+		HideObscure: u.HideObscure != 0,
 	}
 	if u.Locale.Valid {
 		out.Locale = &u.Locale.String
@@ -253,11 +255,12 @@ func (a *authAPI) patchMe(w http.ResponseWriter, r *http.Request) {
 		AvatarHue   *int64          `json:"avatarHue"`
 		// DefaultGroupID: absent, null (clear) or a group id I belong to.
 		DefaultGroupID json.RawMessage `json:"defaultGroupId"`
+		HideObscure    *bool           `json:"hideObscure"`
 	}
 	if !decode(w, r, &in) {
 		return
 	}
-	up := auth.ProfileUpdate{DisplayName: in.DisplayName, Theme: in.Theme, AvatarHue: in.AvatarHue}
+	up := auth.ProfileUpdate{DisplayName: in.DisplayName, Theme: in.Theme, AvatarHue: in.AvatarHue, HideObscure: in.HideObscure}
 	if in.Locale != nil {
 		up.LocaleSet = true
 		if string(in.Locale) != "null" {

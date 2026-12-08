@@ -9,6 +9,9 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/pressly/goose/v3"
+
+	"github.com/GokhanOfficial/GeekGameLibrary/internal/db/migrations"
 	"github.com/GokhanOfficial/GeekGameLibrary/internal/db/sqlc"
 )
 
@@ -142,5 +145,54 @@ func TestCoreSchemaInvariants(t *testing.T) {
 	mustExec(`DELETE FROM games WHERE id = 1`)
 	if err := conn.QueryRowContext(ctx, `SELECT rowid FROM games_fts WHERE games_fts MATCH '"hades"'`).Scan(&id); !errors.Is(err, sql.ErrNoRows) {
 		t.Fatalf("fts delete trigger: err=%v", err)
+	}
+}
+
+func TestMigration00008UpDown(t *testing.T) {
+	ctx := context.Background()
+	conn := openTemp(t)
+	provider, err := goose.NewProvider(goose.DialectSQLite3, conn, migrations.FS)
+	if err != nil {
+		t.Fatalf("new provider: %v", err)
+	}
+	if _, err := provider.Up(ctx); err != nil {
+		t.Fatalf("up: %v", err)
+	}
+
+	// Default hide_obscure is 0 (opt-in) and rejects values outside {0, 1}.
+	if _, err := conn.ExecContext(ctx, `INSERT INTO users (id, username, display_name, password_hash, password_changed_at, created_at) VALUES (1, 'alice', 'Alice', 'x', 0, 0)`); err != nil {
+		t.Fatalf("insert user: %v", err)
+	}
+	var hideObscure int
+	if err := conn.QueryRowContext(ctx, `SELECT hide_obscure FROM users WHERE id = 1`).Scan(&hideObscure); err != nil || hideObscure != 0 {
+		t.Fatalf("hide_obscure = %d, %v; want 0, nil", hideObscure, err)
+	}
+	if _, err := conn.ExecContext(ctx, `UPDATE users SET hide_obscure = 2 WHERE id = 1`); err == nil {
+		t.Fatal("hide_obscure must reject values outside 0/1")
+	}
+	// Recognition columns on games exist and default to NULL.
+	if _, err := conn.ExecContext(ctx, `INSERT INTO games (id, title, sort_title, normalized_title, created_at) VALUES (1, 'Test', 'test', 'test', 0)`); err != nil {
+		t.Fatalf("insert game: %v", err)
+	}
+	var rc, cc, hypes, ar sql.NullInt64
+	if err := conn.QueryRowContext(ctx, `SELECT igdb_rating_count, igdb_critic_count, igdb_hypes, igdb_age_ratings_count FROM games WHERE id = 1`).Scan(&rc, &cc, &hypes, &ar); err != nil {
+		t.Fatalf("select game recognition cols: %v", err)
+	}
+	if rc.Valid || cc.Valid || hypes.Valid || ar.Valid {
+		t.Fatalf("expected NULL defaults, got %v %v %v %v", rc, cc, hypes, ar)
+	}
+
+	// Down reverses 00008 cleanly, and Up re-applies cleanly.
+	if _, err := provider.Down(ctx); err != nil {
+		t.Fatalf("down 00008: %v", err)
+	}
+	if _, err := conn.ExecContext(ctx, `SELECT hide_obscure FROM users`); err == nil {
+		t.Fatal("hide_obscure should be dropped after Down")
+	}
+	if _, err := conn.ExecContext(ctx, `SELECT igdb_rating_count FROM games`); err == nil {
+		t.Fatal("igdb_rating_count should be dropped after Down")
+	}
+	if _, err := provider.Up(ctx); err != nil {
+		t.Fatalf("re-up 00008: %v", err)
 	}
 }

@@ -85,6 +85,13 @@
     "hintBrowse": "gezin,",
     "hintOpen": "aç",
     "count": "<b>{{shown}}</b> / {{total}} oyun",
+    "obscure": {
+      "label": "Az bilinenleri gizle",
+      "hideHint_one": "{{count}} az bilinen oyunu gizle",
+      "hideHint_other": "{{count}} az bilinen oyunu gizle",
+      "showHint_one": "{{count}} az bilinen oyun gizlendi — göstermek için tıkla",
+      "showHint_other": "{{count}} az bilinen oyun gizlendi — göstermek için tıkla"
+    },
     "sort": {
       "label": "Sırala",
       "title": "A–Z",
@@ -655,7 +662,11 @@
       "defaultGroup": "Varsayılan kütüphane",
       "defaultGroupHint": "Giriş yaptıktan sonra açılan kütüphane.",
       "defaultMine": "Kütüphanem",
-      "defaultSaved": "Varsayılan kütüphane kaydedildi."
+      "defaultSaved": "Varsayılan kütüphane kaydedildi.",
+      "hideObscure": "Az bilinen oyunları varsayılan olarak gizle",
+      "hideObscureHint": "Çok az değerlendirilmiş, neredeyse hiç bilinmeyen oyunları (paket dolgusu veya takas kartı oyunları gibi) kütüphanenden ve grup görünümlerinden gizler. Son zamanlarda ya da 10 saatten fazla oynanan oyunlar korunur; filtre çubuğundan istediğin zaman tekrar gösterebilirsin.",
+      "hideObscureOn": "Az bilinen oyunlar artık varsayılan olarak gizlenecek.",
+      "hideObscureOff": "Az bilinen oyunlar artık varsayılan olarak gösterilecek."
     },
     "password": {
       "title": "Parola",

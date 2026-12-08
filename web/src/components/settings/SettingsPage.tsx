@@ -121,6 +121,7 @@ function PreferencesSection({ user }: { user: User }) {
   const { t } = useTranslation()
   const toast = useToast()
   const update = useUpdateMe()
+  const updateObscure = useUpdateMe()
   const prefs = usePreferences()
   const groups = useGroups()
   const [theme] = useTheme()
@@ -181,6 +182,30 @@ function PreferencesSection({ user }: { user: User }) {
             <ToggleGroupItem value="dark">{t('theme.dark')}</ToggleGroupItem>
           </ToggleGroup>
         </div>
+
+        <label className="sw pref-sw">
+          <span>
+            <b>{t('settings.prefs.hideObscure')}</b>
+            <small>{t('settings.prefs.hideObscureHint')}</small>
+          </span>
+          <input
+            type="checkbox"
+            role="switch"
+            checked={user.hideObscure}
+            disabled={updateObscure.isPending}
+            onChange={(e) => {
+              const next = e.target.checked
+              updateObscure.mutate(
+                { hideObscure: next },
+                {
+                  onSuccess: () =>
+                    toast(t(next ? 'settings.prefs.hideObscureOn' : 'settings.prefs.hideObscureOff')),
+                  onError: (err) => toast(errorText(t, err)),
+                },
+              )
+            }}
+          />
+        </label>
       </div>
     </Section>
   )

@@ -648,6 +648,15 @@ fieldset.hue {
   font-weight: 800;
   font-size: 13.5px;
 }
+.pref-sw {
+  background: var(--surface-2);
+}
+.pref-sw small {
+  display: block;
+  margin-top: 2px;
+  max-width: 58ch;
+  line-height: 1.4;
+}
 .vt.text button {
   width: auto;
   padding: 0 14px;

@@ -26,6 +26,10 @@ type Game struct {
 	HeroSource          string
 	SgdbCheckedAt       sql.NullInt64
 	IgdbNormalizedTitle sql.NullString
+	IgdbRatingCount     sql.NullInt64
+	IgdbCriticCount     sql.NullInt64
+	IgdbHypes           sql.NullInt64
+	IgdbAgeRatingsCount sql.NullInt64
 }
 
 type GamesFt struct {
@@ -177,6 +181,7 @@ type User struct {
 	PasswordChangedAt int64
 	CreatedAt         int64
 	DisabledAt        sql.NullInt64
+	HideObscure       int64
 }
 
 type UserOidcIdentity struct {

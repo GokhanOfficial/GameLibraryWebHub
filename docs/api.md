@@ -20,7 +20,7 @@ A library (personal or group) is returned as one snapshot and filtered, sorted a
 | POST | `/auth/password` | `{currentPassword, newPassword}`; revokes other sessions |
 | GET | `/auth/sessions` | own sessions, `current: true` on this one |
 | DELETE | `/auth/sessions/{id}` | |
-| PATCH | `/me` | any of `displayName, locale, theme, avatarHue, defaultGroupId`; returns `{user}` |
+| PATCH | `/me` | any of `displayName, locale, theme, avatarHue, defaultGroupId, hideObscure`; returns `{user}` |
 
 ```ts
 type User = {
@@ -28,6 +28,8 @@ type User = {
   role: "admin" | "user"; locale: "en" | "tr" | null;
   theme: "light" | "dark" | "system"; avatarHue: number;
   defaultGroupId: number | null;
+  hasPassword: boolean;
+  hideObscure: boolean;             // opt-in default to hide obscure/shovelware games (D30)
 };
 ```
 
@@ -69,6 +71,7 @@ type GameCard = {
   releaseYear: number | null;
   summary: string | null;           // game description
   releaseDate: string | null;       // YYYY-MM-DD
+  obscure: boolean;                 // true when IGDB recognition is minimal and no visible owner played >=10h or within 180d (D30)
 };
 
 type LibrarySnapshot = {
@@ -99,7 +102,7 @@ type GameDetail = GameCard & {
 };
 ```
 
-Filters the client implements on `games`: ownership (`all`, `mine`, `missing` = in group but not mine, `everyone` = every member owns it), stores (any of), owners (any of), text search on title, sort by `title`, `recent`, `playtime`.
+Filters the client implements on `games`: ownership (`all`, `mine`, `missing` = in group but not mine, `everyone` = every member owns it), stores (any of), owners (any of), obscure/shovelware toggle (defaults to `user.hideObscure`, overridable per view via `?obscure=hide|show`), text search on title, sort by `title`, `recent`, `playtime`.
 
 ## Store accounts
 

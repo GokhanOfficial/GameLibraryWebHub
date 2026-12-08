@@ -203,15 +203,19 @@ func (c *Client) LookupExternal(ctx context.Context, refs []ExternalRef) (map[Ex
 
 // Game is the metadata the library shows.
 type Game struct {
-	ID               int64
-	Name             string
-	Slug             string
-	Summary          string
-	Genres           []string
-	FirstReleaseDate time.Time // zero when unknown
-	CoverImageID     string
-	ArtworkImageIDs  []string
-	ScreenshotIDs    []string
+	ID                    int64
+	Name                  string
+	Slug                  string
+	Summary               string
+	Genres                []string
+	FirstReleaseDate      time.Time // zero when unknown
+	CoverImageID          string
+	ArtworkImageIDs       []string
+	ScreenshotIDs         []string
+	TotalRatingCount      int
+	AggregatedRatingCount int
+	Hypes                 int
+	AgeRatingsCount       int
 }
 
 // Image URL templates (IGDB image sizes). Cover art is portrait; the hero is
@@ -267,9 +271,13 @@ type gameRow struct {
 	Genres           []struct {
 		Name string `json:"name"`
 	} `json:"genres"`
-	Cover       *imageRow  `json:"cover"`
-	Artworks    []imageRow `json:"artworks"`
-	Screenshots []imageRow `json:"screenshots"`
+	Cover                 *imageRow  `json:"cover"`
+	Artworks              []imageRow `json:"artworks"`
+	Screenshots           []imageRow `json:"screenshots"`
+	TotalRatingCount      int        `json:"total_rating_count"`
+	AggregatedRatingCount int        `json:"aggregated_rating_count"`
+	Hypes                 int        `json:"hypes"`
+	AgeRatings            []int64    `json:"age_ratings"`
 }
 
 // validImageID accepts the short alphanumeric ids IGDB uses (for example
@@ -324,7 +332,7 @@ func (c *Client) Games(ctx context.Context, ids []int64) (map[int64]Game, error)
 		for i, id := range chunk {
 			parts[i] = strconv.FormatInt(id, 10)
 		}
-		body := fmt.Sprintf("fields name,slug,summary,genres.name,first_release_date,cover.image_id,artworks.image_id,artworks.width,artworks.height,screenshots.image_id,screenshots.width,screenshots.height; where id = (%s); limit %d;",
+		body := fmt.Sprintf("fields name,slug,summary,genres.name,first_release_date,cover.image_id,artworks.image_id,artworks.width,artworks.height,screenshots.image_id,screenshots.width,screenshots.height,total_rating_count,aggregated_rating_count,hypes,age_ratings; where id = (%s); limit %d;",
 			strings.Join(parts, ","), pageLimit)
 		data, err := c.query(ctx, "games", body)
 		if err != nil {
@@ -341,6 +349,10 @@ func (c *Client) Games(ctx context.Context, ids []int64) (map[int64]Game, error)
 			g := Game{
 				ID: r.ID, Name: strings.TrimSpace(r.Name), Slug: strings.TrimSpace(r.Slug), Summary: strings.TrimSpace(r.Summary),
 				ArtworkImageIDs: imageIDs(r.Artworks), ScreenshotIDs: imageIDs(r.Screenshots),
+				TotalRatingCount:      max(0, r.TotalRatingCount),
+				AggregatedRatingCount: max(0, r.AggregatedRatingCount),
+				Hypes:                 max(0, r.Hypes),
+				AgeRatingsCount:       len(r.AgeRatings),
 			}
 			if r.Cover != nil && validImageID(r.Cover.ImageID) {
 				g.CoverImageID = r.Cover.ImageID

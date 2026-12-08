@@ -112,7 +112,7 @@ func (q *Queries) GetOIDCFlow(ctx context.Context, arg GetOIDCFlowParams) (OidcF
 }
 
 const getUserByOIDCIdentity = `-- name: GetUserByOIDCIdentity :one
-SELECT u.id, u.username, u.display_name, u.password_hash, u.role, u.locale, u.theme, u.avatar_hue, u.default_group_id, u.invited_by, u.password_changed_at, u.created_at, u.disabled_at
+SELECT u.id, u.username, u.display_name, u.password_hash, u.role, u.locale, u.theme, u.avatar_hue, u.default_group_id, u.invited_by, u.password_changed_at, u.created_at, u.disabled_at, u.hide_obscure
 FROM users u
 JOIN user_oidc_identities oi ON oi.user_id = u.id
 WHERE oi.issuer = ? AND oi.subject = ?
@@ -140,6 +140,7 @@ func (q *Queries) GetUserByOIDCIdentity(ctx context.Context, arg GetUserByOIDCId
 		&i.PasswordChangedAt,
 		&i.CreatedAt,
 		&i.DisabledAt,
+		&i.HideObscure,
 	)
 	return i, err
 }

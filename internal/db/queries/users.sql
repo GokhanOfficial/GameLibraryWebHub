@@ -21,4 +21,4 @@ UPDATE users SET password_hash = ?, password_changed_at = ? WHERE id = ?;
 UPDATE users SET password_hash = ? WHERE id = ?;
 
 -- name: UpdateUserProfile :exec
-UPDATE users SET display_name = ?, locale = ?, theme = ?, avatar_hue = ? WHERE id = ?;
+UPDATE users SET display_name = ?, locale = ?, theme = ?, avatar_hue = ?, hide_obscure = ? WHERE id = ?;

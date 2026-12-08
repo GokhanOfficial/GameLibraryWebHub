@@ -53,7 +53,7 @@ func (q *Queries) CreateUser(ctx context.Context, arg CreateUserParams) (int64, 
 }
 
 const getUserByID = `-- name: GetUserByID :one
-SELECT id, username, display_name, password_hash, role, locale, theme, avatar_hue, default_group_id, invited_by, password_changed_at, created_at, disabled_at FROM users WHERE id = ?
+SELECT id, username, display_name, password_hash, role, locale, theme, avatar_hue, default_group_id, invited_by, password_changed_at, created_at, disabled_at, hide_obscure FROM users WHERE id = ?
 `
 
 func (q *Queries) GetUserByID(ctx context.Context, id int64) (User, error) {
@@ -73,12 +73,13 @@ func (q *Queries) GetUserByID(ctx context.Context, id int64) (User, error) {
 		&i.PasswordChangedAt,
 		&i.CreatedAt,
 		&i.DisabledAt,
+		&i.HideObscure,
 	)
 	return i, err
 }
 
 const getUserByUsername = `-- name: GetUserByUsername :one
-SELECT id, username, display_name, password_hash, role, locale, theme, avatar_hue, default_group_id, invited_by, password_changed_at, created_at, disabled_at FROM users WHERE username = ?
+SELECT id, username, display_name, password_hash, role, locale, theme, avatar_hue, default_group_id, invited_by, password_changed_at, created_at, disabled_at, hide_obscure FROM users WHERE username = ?
 `
 
 // Case-insensitive: users.username is COLLATE NOCASE.
@@ -99,6 +100,7 @@ func (q *Queries) GetUserByUsername(ctx context.Context, username string) (User,
 		&i.PasswordChangedAt,
 		&i.CreatedAt,
 		&i.DisabledAt,
+		&i.HideObscure,
 	)
 	return i, err
 }
@@ -134,7 +136,7 @@ func (q *Queries) UpdateUserPasswordHash(ctx context.Context, arg UpdateUserPass
 }
 
 const updateUserProfile = `-- name: UpdateUserProfile :exec
-UPDATE users SET display_name = ?, locale = ?, theme = ?, avatar_hue = ? WHERE id = ?
+UPDATE users SET display_name = ?, locale = ?, theme = ?, avatar_hue = ?, hide_obscure = ? WHERE id = ?
 `
 
 type UpdateUserProfileParams struct {
@@ -142,6 +144,7 @@ type UpdateUserProfileParams struct {
 	Locale      sql.NullString
 	Theme       string
 	AvatarHue   int64
+	HideObscure int64
 	ID          int64
 }
 
@@ -151,6 +154,7 @@ func (q *Queries) UpdateUserProfile(ctx context.Context, arg UpdateUserProfilePa
 		arg.Locale,
 		arg.Theme,
 		arg.AvatarHue,
+		arg.HideObscure,
 		arg.ID,
 	)
 	return err

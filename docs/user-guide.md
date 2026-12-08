@@ -160,6 +160,7 @@ At the top of a library, the **Recently added** strip shows the games that appea
   - **Everyone owns it** — Games owned by every member of the group (handy for picking co-op games).
 - **Store chips:** Filter to games owned on any selected store (**Steam**, **Epic**, **GOG**, **Amazon**).
 - **Owner filter:** In a group view, filter by specific group members.
+- **Hide obscure:** When IGDB metadata identifies rarely rated, barely known titles (such as bundle filler or trading-card games) that nobody in the view has played recently or for 10+ hours, a **Hide obscure** pill appears with their count so you can hide or reveal them with one click. Turn on **Hide obscure games by default** in **Settings → Preferences** to keep them hidden automatically across all libraries.
 - **Search:** Type in the top search bar to filter titles instantaneously.
 - **Sort:** **A–Z** (ignores leading "The"/"A"/"An"), **Recently played**, or **Playtime**.
 - **View:** Switch between **Cover grid** and **List** view.
@@ -215,7 +216,7 @@ GeekGameLibrary is designed so friends only see what is needed for pooled librar
 Open the profile menu (top-right avatar) → **Settings** to manage:
 
 - **Profile:** Change your display name and avatar color.
-- **Preferences:** Choose your default library, theme (**Light**, **Dark**, **System**), and interface language (**English**, **Türkçe**).
+- **Preferences:** Choose your default library, theme (**Light**, **Dark**, **System**), interface language (**English**, **Türkçe**), and whether to **Hide obscure games by default**.
 - **Password:** Change your password. Doing so automatically revokes all of your other active sessions.
 - **Active sessions:** See every device/browser signed in to your account and revoke any session you do not recognize.
 

@@ -316,11 +316,17 @@ func TestGamesParsesMetadataAndImages(t *testing.T) {
 		if endpoint != "games" || !strings.Contains(body, "where id = (113112,1942);") {
 			t.Errorf("unexpected request %s: %s", endpoint, body)
 		}
+		for _, field := range []string{"total_rating_count", "aggregated_rating_count", "hypes", "age_ratings"} {
+			if !strings.Contains(body, field) {
+				t.Errorf("games query missing %s: %s", field, body)
+			}
+		}
 		fmt.Fprint(w, `[
 		 {"id":113112,"name":"Example Hero","slug":"example-hero","summary":" A summary. ","first_release_date":1600300800,
 		  "genres":[{"name":"Adventure"},{"name":"Indie"}],"cover":{"image_id":"co1abc"},
-		  "artworks":[{"image_id":"ar0port","width":600,"height":900},{"image_id":"ar1xyz","width":1920,"height":1080},{"image_id":"../evil"}],"screenshots":[{"image_id":"sc1aaa"}]},
-		 {"id":1942,"name":"Shots Only","screenshots":[{"image_id":"sc2bbb"}]},
+		  "artworks":[{"image_id":"ar0port","width":600,"height":900},{"image_id":"ar1xyz","width":1920,"height":1080},{"image_id":"../evil"}],"screenshots":[{"image_id":"sc1aaa"}],
+		  "total_rating_count":42,"aggregated_rating_count":5,"hypes":3,"age_ratings":[101,102]},
+		 {"id":1942,"name":"Shots Only","screenshots":[{"image_id":"sc2bbb"}],"total_rating_count":-1},
 		 {"id":999,"name":"Not requested"}
 		]`)
 	}
@@ -335,6 +341,9 @@ func TestGamesParsesMetadataAndImages(t *testing.T) {
 	if g.Name != "Example Hero" || g.Summary != "A summary." || len(g.Genres) != 2 || g.ReleaseDate() != "2020-09-17" {
 		t.Fatalf("game = %+v", g)
 	}
+	if g.TotalRatingCount != 42 || g.AggregatedRatingCount != 5 || g.Hypes != 3 || g.AgeRatingsCount != 2 {
+		t.Fatalf("recognition counts = %+v", g)
+	}
 	if g.CoverURL() != "https://images.igdb.com/igdb/image/upload/t_cover_big_2x/co1abc.jpg" {
 		t.Errorf("cover = %s", g.CoverURL())
 	}
@@ -347,6 +356,9 @@ func TestGamesParsesMetadataAndImages(t *testing.T) {
 	s := got[1942]
 	if s.CoverURL() != "" || s.HeroURL() != "https://images.igdb.com/igdb/image/upload/t_1080p/sc2bbb.jpg" || s.ReleaseDate() != "" {
 		t.Errorf("screenshot fallback / empty cover failed: %+v", s)
+	}
+	if s.TotalRatingCount != 0 || s.AggregatedRatingCount != 0 || s.Hypes != 0 || s.AgeRatingsCount != 0 {
+		t.Errorf("zero/clamped recognition counts failed: %+v", s)
 	}
 }
 

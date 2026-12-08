@@ -17,12 +17,15 @@ type Props = {
   selectedOwners: number[]
   sort: SortKey
   view: ViewMode
+  obscureCount: number
+  hideObscure: boolean
   shown: number
   total: number
   meId: number
   onOwn: (own: OwnFilter) => void
   onToggleStore: (store: Store) => void
   onToggleOwner: (userId: number) => void
+  onToggleHideObscure: () => void
   onSort: (sort: SortKey) => void
   onView: (view: ViewMode) => void
 }
@@ -81,6 +84,23 @@ export function FilterBar(p: Props) {
                 {m.userId === p.meId ? t('filters.you', { name: m.displayName }) : m.displayName}
               </button>
             ))}
+          </>
+        )}
+        {p.obscureCount > 0 && (
+          <>
+            {(p.stores.length > 0 || (p.group && p.members.length > 1)) && <span className="divider" aria-hidden="true" />}
+            <button
+              type="button"
+              className="pill"
+              aria-pressed={p.hideObscure}
+              title={t(p.hideObscure ? 'filters.obscure.showHint' : 'filters.obscure.hideHint', {
+                count: p.obscureCount,
+              })}
+              onClick={p.onToggleHideObscure}
+            >
+              {t('filters.obscure.label')}
+              <span className="n">{p.obscureCount}</span>
+            </button>
           </>
         )}
       </div>
