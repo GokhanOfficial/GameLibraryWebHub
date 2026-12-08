@@ -1,17 +1,11 @@
 import { Link, useNavigate, useSearch } from '@tanstack/react-router'
-import { useCallback, useDeferredValue, useEffect, useMemo } from 'react'
+import { useCallback, useEffect, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ApiError } from '@/api/client'
-import { useLibrary, useMe, useRecent } from '@/api/queries'
-import type { Store } from '@/api/types'
+import { libraryGamesSearch, useLibraryGames, useMe, useRecent } from '@/api/queries'
+import type { GameCard, LibraryGamesParams, Store } from '@/api/types'
 import { Button } from '@/components/ui/button'
 import { TopBar } from '@/components/shell/TopBar'
-import {
-  applyFilters,
-  countOwnership,
-  indexGames,
-  storesPresent,
-} from '@/lib/library'
 import type { LibrarySearch, OwnFilter, SortKey, ViewMode } from '@/lib/search'
 import { FilterBar } from './FilterBar'
 import { GameGrid } from './GameGrid'
@@ -24,13 +18,10 @@ export function LibraryPage({ scope }: { scope: string }) {
   const me = useMe().data?.user
   const search = useSearch({ strict: false }) as LibrarySearch
   const navigate = useNavigate()
-  const snapshotQuery = useLibrary(scope)
-  const recentQuery = useRecent(scope)
-  const snapshot = snapshotQuery.data
 
   const own: OwnFilter = search.own ?? 'all'
   // The router hands out new arrays on every navigation (opening a game included); key on the
-  // contents so the filtered list is not rebuilt and re-sorted when the filters did not change.
+  // contents so the query parameters stay the same object while the filters do.
   const storesKey = (search.stores ?? []).join(',')
   const ownersKey = (search.owners ?? []).join(',')
   const stores = useMemo(() => (storesKey ? (storesKey.split(',') as Store[]) : []), [storesKey])
@@ -38,11 +29,8 @@ export function LibraryPage({ scope }: { scope: string }) {
   const q = search.q ?? ''
   const sort: SortKey = search.sort ?? 'title'
   const view: ViewMode = search.view === 'list' ? 'list' : 'grid'
-  const defaultHideObscure = me?.hideObscure ?? false
-  const hideObscure =
-    search.obscure === 'hide' ? true : search.obscure === 'show' ? false : defaultHideObscure
+  const hideObscure = me?.hideObscure ?? false
   const selectedId = search.game ?? null
-  const deferredQ = useDeferredValue(q)
 
   const update = useCallback(
     (patch: Partial<LibrarySearch>, replace = true) => {
@@ -57,36 +45,36 @@ export function LibraryPage({ scope }: { scope: string }) {
     [navigate, scope],
   )
 
-  const index = useMemo(() => (snapshot ? indexGames(snapshot.games) : []), [snapshot])
-  const obscureIds = useMemo(() => {
-    const ids = new Set<number>()
-    for (const it of index) if (it.game.obscure) ids.add(it.game.id)
-    return ids
-  }, [index])
-  const baseIndex = useMemo(
-    () => (hideObscure ? index.filter((it) => !it.game.obscure) : index),
-    [index, hideObscure],
+  const params = useMemo<LibraryGamesParams>(
+    () => ({ own, stores, owners, q, sort, hideObscure, locale: locale === 'tr' ? 'tr' : 'en' }),
+    [own, stores, owners, q, sort, hideObscure, locale],
   )
-  const members = useMemo(() => snapshot?.summary.members ?? [], [snapshot])
+  const library = useLibraryGames(scope, params, Boolean(me))
+  const recent = useRecent(scope, hideObscure, Boolean(me))
+  const pages = library.data?.pages
+  // Totals and member counts come from the most recently fetched page.
+  const page = pages?.at(-1)
+  const games = useMemo(() => {
+    // A sync between two page requests can shift offsets and repeat a game.
+    const byId = new Map<number, GameCard>()
+    for (const p of pages ?? []) for (const g of p.games) byId.set(g.id, g)
+    return [...byId.values()]
+  }, [pages])
+  const members = useMemo(() => page?.summary.members ?? [], [page])
   const memberMap = useMemo(() => new Map(members.map((m) => [m.userId, m])), [members])
-  const group = snapshot?.summary.kind === 'group'
-  const counts = useMemo(() => countOwnership(baseIndex, members.length), [baseIndex, members.length])
-  const presentStores = useMemo(() => storesPresent(baseIndex), [baseIndex])
+  const group = page?.summary.kind === 'group'
+  const { fetchNextPage } = library
+  const loadMore = useCallback(() => {
+    void fetchNextPage({ cancelRefetch: false }).catch(() => {})
+  }, [fetchNextPage])
+  // A library that is gone (removed from the group) must not keep showing cached games.
+  const notFound = library.error instanceof ApiError && library.error.status === 404
+  const failed = library.isError && (!page || notFound)
 
-  const visible = useMemo(
-    () => applyFilters(baseIndex, { own, stores, owners, q: deferredQ, sort }, members, group, locale),
-    [baseIndex, own, stores, owners, deferredQ, sort, members, group, locale],
-  )
-
-  const recentAdditions = useMemo(() => {
-    const raw = recentQuery.data ?? []
-    return hideObscure ? raw.filter((a) => !obscureIds.has(a.gameId)) : raw
-  }, [recentQuery.data, hideObscure, obscureIds])
-
-  const libraryName = snapshot
-    ? snapshot.summary.kind === 'personal'
+  const libraryName = page
+    ? page.summary.kind === 'personal'
       ? t('library.mine')
-      : snapshot.summary.name
+      : page.summary.name
     : ''
   useEffect(() => {
     document.title = libraryName ? `${libraryName} · GeekGameLibrary` : 'GeekGameLibrary'
@@ -101,66 +89,66 @@ export function LibraryPage({ scope }: { scope: string }) {
   }
 
   const openFromStrip = (gameId: number) =>
-    // Like Vitrin: clear filters so the game is certainly in the list, then open it.
+    // Like Vitrin: clear filters, then open the game. If it is beyond the loaded pages its
+    // panel opens at the top of the wall.
     void navigate({
       to: '/l/$scope',
       params: { scope },
-      search: { sort: search.sort, view: search.view, obscure: search.obscure, game: gameId },
+      search: { sort: search.sort, view: search.view, game: gameId },
       replace: false,
       resetScroll: false,
     })
-
-  const toggleHideObscure = () => {
-    const next = !hideObscure
-    update({ obscure: next === defaultHideObscure ? undefined : next ? 'hide' : 'show' })
-  }
 
   const select = useCallback(
     (id: number | null) => update({ game: id ?? undefined }, id === null),
     [update],
   )
 
+  const changeQuery = useCallback((value: string) => update({ q: value || undefined }), [update])
+
   return (
     <>
-      <TopBar query={q} onQueryChange={(value) => update({ q: value || undefined })} />
+      <TopBar query={q} onQueryChange={changeQuery} />
       <h1 className="sr-only-v">{libraryName || t('library.loading')}</h1>
 
-      {snapshotQuery.isError ? (
-        <LibraryError error={snapshotQuery.error} onRetry={() => void snapshotQuery.refetch()} />
-      ) : !snapshot || !me ? (
+      {failed ? (
+        <LibraryError error={library.error} onRetry={() => void library.refetch()} />
+      ) : !page || !me ? (
         <LibrarySkeleton />
       ) : (
         <>
           <RecentStrip
-            additions={recentAdditions}
+            additions={recent.data ?? []}
             members={memberMap}
             group={group}
             onOpen={openFromStrip}
           />
           <FilterBar
             group={group}
-            counts={counts}
-            stores={presentStores}
+            counts={page.counts}
+            stores={page.presentStores}
             members={members}
             own={own}
             selectedStores={stores}
             selectedOwners={owners}
             sort={sort}
             view={view}
-            obscureCount={obscureIds.size}
-            hideObscure={hideObscure}
-            shown={visible.length}
-            total={baseIndex.length}
+            shown={page.filteredTotal}
+            total={page.total}
             meId={me.id}
             onOwn={(value) => update({ own: value === 'all' ? undefined : value })}
             onToggleStore={(s: Store) => update({ stores: toggle(stores, s) })}
+            onClearStores={() => update({ stores: undefined })}
             onToggleOwner={(id) => update({ owners: toggle(owners, id) })}
-            onToggleHideObscure={toggleHideObscure}
+            onClearOwners={() => update({ owners: undefined })}
+            onClearFilters={() => update({ own: undefined, stores: undefined, owners: undefined })}
             onSort={(value) => update({ sort: value === 'title' ? undefined : value })}
             onView={(value) => update({ view: value === 'grid' ? undefined : 'list' })}
           />
           <GameGrid
-            games={visible}
+            games={games}
+            resultKey={`${scope}?${libraryGamesSearch(params)}`}
+            settled={!library.isPlaceholderData}
             members={memberMap}
             group={group}
             view={view}
@@ -168,6 +156,10 @@ export function LibraryPage({ scope }: { scope: string }) {
             me={me}
             selectedId={selectedId}
             onSelect={select}
+            canLoadMore={library.hasNextPage && !library.isFetching && !library.isPlaceholderData && !library.isFetchNextPageError}
+            loadingMore={library.isFetchingNextPage}
+            loadMoreFailed={library.isFetchNextPageError}
+            onLoadMore={loadMore}
           />
         </>
       )}

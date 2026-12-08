@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- The library loads in pages of 60 games as you scroll; searching, filtering and sorting happen on the server (`GET /api/v1/libraries/{scope}/games`). `GET /api/v1/libraries/{scope}/recent` accepts `?hideObscure=true`. Search now also matches genres.
 - The library's "recently played" strip (Steam only) is now a "recently added" strip covering all stores, with new additions ranked ahead of initial account imports. `GET /api/v1/libraries/{scope}/recent` returns `RecentAddition` objects (`addedAt`, `store`, `coverUrl`) instead of `lastPlayedAt`.
 
 ## [0.1.0] - 2026-12-07

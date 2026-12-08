@@ -67,6 +67,42 @@ export type GameCard = {
   obscure: boolean
 }
 
+export type OwnFilter = 'all' | 'mine' | 'missing' | 'everyone'
+export type SortKey = 'title' | 'recent' | 'playtime'
+export type OwnershipCounts = Record<OwnFilter, number>
+
+/** Query of `GET /libraries/{scope}/games`; the page size and offset are added per request. */
+export type LibraryGamesParams = {
+  own: OwnFilter
+  stores: Store[]
+  owners: number[]
+  q: string
+  sort: SortKey
+  hideObscure: boolean
+  /** Alphabet used to order titles. */
+  locale: Locale
+}
+
+/** One page of a filtered and sorted library. The base set excludes hidden obscure games. */
+export type LibraryPageData = {
+  summary: LibrarySummary
+  /** Over the base set. */
+  counts: OwnershipCounts
+  /** Over the base set. */
+  presentStores: Store[]
+  /** Obscure games in the scope, hidden or not. */
+  obscureCount: number
+  /** Size of the base set. */
+  total: number
+  /** Games matching every active filter. */
+  filteredTotal: number
+  games: GameCard[]
+  offset: number
+  limit: number
+  hasMore: boolean
+  nextOffset: number | null
+}
+
 export type LibrarySnapshot = {
   summary: LibrarySummary
   games: GameCard[]

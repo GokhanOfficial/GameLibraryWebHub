@@ -186,10 +186,10 @@ type Detail struct {
 
 // Service reads libraries.
 type Service struct {
-	db     *sql.DB
-	q      *sqlc.Queries
-	signer *imgproxy.Signer
-	now    func() time.Time
+	db   *sql.DB
+	q    *sqlc.Queries
+	sign func(string) *string // signs an image source URL
+	now  func() time.Time
 }
 
 // New returns a Service. now may be nil.
@@ -197,7 +197,7 @@ func New(db *sql.DB, signer *imgproxy.Signer, now func() time.Time) *Service {
 	if now == nil {
 		now = time.Now
 	}
-	return &Service{db: db, q: sqlc.New(db), signer: signer, now: now}
+	return &Service{db: db, q: sqlc.New(db), sign: signer.OptionalURL, now: now}
 }
 
 // ownRow is one non-missing ownership of a game by a member.
@@ -391,7 +391,7 @@ func (s *Service) img(n sql.NullString) *string {
 	if !n.Valid {
 		return nil
 	}
-	return s.signer.OptionalURL(n.String)
+	return s.sign(n.String)
 }
 
 // optString maps a NULL or empty column to JSON null.
@@ -432,13 +432,37 @@ func memberOrder(members []sqlc.LibGroupMembersRow) map[int64]int {
 	return m
 }
 
-// Snapshot returns the whole library of a scope for the caller.
-func (s *Service) Snapshot(ctx context.Context, userID int64, sc Scope) (*Snapshot, error) {
-	d, err := s.loadRows(ctx, userID, sc)
-	if err != nil {
-		return nil, err
+// scopeEntry is one visible game of a scope before it is turned into a Card.
+type scopeEntry struct {
+	game sqlc.Game
+	agg  *agg
+}
+
+// scopeView is a scope's visible games, shared by the full snapshot and the
+// paginated listing so both apply the same visibility rules.
+type scopeView struct {
+	summary Summary
+	order   map[int64]int // member display order
+	entries []scopeEntry  // unsorted
+	now     time.Time
+}
+
+func aggregate(rows []ownRow, viewer int64) map[int64]*agg {
+	aggs := map[int64]*agg{}
+	for _, r := range rows {
+		a := aggs[r.game]
+		if a == nil {
+			a = newAgg()
+			aggs[r.game] = a
+		}
+		a.add(r, viewer)
 	}
+	return aggs
+}
+
+func (s *Service) scopeGames(ctx context.Context, userID int64, sc Scope) (map[int64]sqlc.Game, error) {
 	var games []sqlc.Game
+	var err error
 	if sc.Group {
 		games, err = s.q.LibGroupGames(ctx, sc.GroupID)
 	} else {
@@ -451,16 +475,21 @@ func (s *Service) Snapshot(ctx context.Context, userID int64, sc Scope) (*Snapsh
 	for _, g := range games {
 		byID[g.ID] = g
 	}
+	return byID, nil
+}
 
-	aggs := make(map[int64]*agg, len(games))
+func (s *Service) view(ctx context.Context, userID int64, sc Scope) (*scopeView, error) {
+	d, err := s.loadRows(ctx, userID, sc)
+	if err != nil {
+		return nil, err
+	}
+	byID, err := s.scopeGames(ctx, userID, sc)
+	if err != nil {
+		return nil, err
+	}
+
 	perMember := map[int64]map[int64]struct{}{}
 	for _, r := range d.rows {
-		a := aggs[r.game]
-		if a == nil {
-			a = newAgg()
-			aggs[r.game] = a
-		}
-		a.add(r, userID)
 		if !r.hidden {
 			if perMember[r.user] == nil {
 				perMember[r.user] = map[int64]struct{}{}
@@ -468,16 +497,33 @@ func (s *Service) Snapshot(ctx context.Context, userID int64, sc Scope) (*Snapsh
 			perMember[r.user][r.game] = struct{}{}
 		}
 	}
-
-	now := s.now().UTC()
-	order := memberOrder(d.members)
-	cards := make([]Card, 0, len(aggs))
+	aggs := aggregate(d.rows, userID)
+	v := &scopeView{order: memberOrder(d.members), entries: make([]scopeEntry, 0, len(aggs)), now: s.now().UTC()}
 	for id, a := range aggs {
 		g, ok := byID[id]
 		if !ok || !a.visible() {
 			continue // hidden by everyone who owns it, or the game vanished between queries
 		}
-		cards = append(cards, s.card(g, a, order, now))
+		v.entries = append(v.entries, scopeEntry{game: g, agg: a})
+	}
+
+	v.summary = s.summary(sc, d, userID)
+	for i := range v.summary.Members {
+		v.summary.Members[i].GameCount = int64(len(perMember[v.summary.Members[i].UserID]))
+	}
+	v.summary.GameCount = int64(len(v.entries))
+	return v, nil
+}
+
+// Snapshot returns the whole library of a scope for the caller.
+func (s *Service) Snapshot(ctx context.Context, userID int64, sc Scope) (*Snapshot, error) {
+	v, err := s.view(ctx, userID, sc)
+	if err != nil {
+		return nil, err
+	}
+	cards := make([]Card, 0, len(v.entries))
+	for _, e := range v.entries {
+		cards = append(cards, s.card(e.game, e.agg, v.order, v.now))
 	}
 	slices.SortFunc(cards, func(x, y Card) int {
 		if c := strings.Compare(strings.ToLower(x.SortTitle), strings.ToLower(y.SortTitle)); c != 0 {
@@ -486,13 +532,11 @@ func (s *Service) Snapshot(ctx context.Context, userID int64, sc Scope) (*Snapsh
 		return int(x.ID - y.ID)
 	})
 
-	sum := s.summary(sc, d, userID)
-	for i := range sum.Members {
-		sum.Members[i].GameCount = int64(len(perMember[sum.Members[i].UserID]))
-	}
-	sum.GameCount = int64(len(cards))
-	snap := &Snapshot{Summary: sum, Games: cards, GeneratedAt: now}
-	snap.ETag, err = etag(snap)
+	snap := &Snapshot{Summary: v.summary, Games: cards, GeneratedAt: v.now}
+	snap.ETag, err = contentTag(struct {
+		S Summary `json:"s"`
+		G []Card  `json:"g"`
+	}{snap.Summary, snap.Games})
 	return snap, err
 }
 
@@ -509,12 +553,10 @@ func (s *Service) summary(sc Scope, d scopeData, _ int64) Summary {
 	return sum
 }
 
-func etag(snap *Snapshot) (string, error) {
+// contentTag is the ETag value of a response body.
+func contentTag(v any) (string, error) {
 	h := sha256.New()
-	if err := json.NewEncoder(h).Encode(struct {
-		S Summary `json:"s"`
-		G []Card  `json:"g"`
-	}{snap.Summary, snap.Games}); err != nil {
+	if err := json.NewEncoder(h).Encode(v); err != nil {
 		return "", fmt.Errorf("library: etag: %w", err)
 	}
 	return hex.EncodeToString(h.Sum(nil)[:16]), nil
@@ -543,8 +585,9 @@ func compareAdditions(a, b addition) int {
 
 // Recent lists the games most recently added to the scope, one per game. New
 // purchases come first, so linking an account with a large existing library
-// does not push them out of the list.
-func (s *Service) Recent(ctx context.Context, userID int64, sc Scope) ([]RecentAddition, error) {
+// does not push them out of the list. With hideObscure, obscure games (D30) are
+// left out before the list is cut to MaxRecent.
+func (s *Service) Recent(ctx context.Context, userID int64, sc Scope, hideObscure bool) ([]RecentAddition, error) {
 	d, err := s.loadRows(ctx, userID, sc)
 	if err != nil {
 		return nil, err
@@ -572,6 +615,17 @@ func (s *Service) Recent(ctx context.Context, userID int64, sc Scope) ([]RecentA
 			best[r.game] = n
 		}
 	}
+	var byID map[int64]sqlc.Game
+	if hideObscure && len(best) > 0 {
+		if byID, err = s.scopeGames(ctx, userID, sc); err != nil {
+			return nil, err
+		}
+		aggs, now := aggregate(d.rows, userID), s.now().UTC()
+		maps.DeleteFunc(best, func(id int64, _ addition) bool {
+			g, ok := byID[id]
+			return ok && isObscure(g, aggs[id], now)
+		})
+	}
 	adds := slices.SortedFunc(maps.Values(best), func(a, b addition) int {
 		return cmp.Or(compareAdditions(a, b), cmp.Compare(b.game, a.game))
 	})
@@ -582,17 +636,19 @@ func (s *Service) Recent(ctx context.Context, userID int64, sc Scope) ([]RecentA
 	if len(adds) == 0 {
 		return out, nil
 	}
-	ids := make([]int64, len(adds))
-	for i, a := range adds {
-		ids[i] = a.game
-	}
-	games, err := s.q.LibGamesByIDs(ctx, ids)
-	if err != nil {
-		return nil, fmt.Errorf("library: recent games: %w", err)
-	}
-	byID := make(map[int64]sqlc.Game, len(games))
-	for _, g := range games {
-		byID[g.ID] = g
+	if byID == nil {
+		ids := make([]int64, len(adds))
+		for i, a := range adds {
+			ids[i] = a.game
+		}
+		games, err := s.q.LibGamesByIDs(ctx, ids)
+		if err != nil {
+			return nil, fmt.Errorf("library: recent games: %w", err)
+		}
+		byID = make(map[int64]sqlc.Game, len(games))
+		for _, g := range games {
+			byID[g.ID] = g
+		}
 	}
 	for _, a := range adds {
 		g, ok := byID[a.game]

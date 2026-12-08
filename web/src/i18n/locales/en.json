@@ -74,24 +74,26 @@
   "filters": {
     "label": "Filters",
     "own": {
+      "label": "Ownership",
       "all": "All",
       "mine": "I own it",
       "missing": "I don't own it",
       "everyone": "Everyone owns it"
     },
+    "stores": {
+      "label": "Stores"
+    },
+    "members": {
+      "label": "Members"
+    },
+    "clear": "Clear",
+    "clearAll": "Clear filters",
     "ownerCount_one": "{{count}} game",
     "ownerCount_other": "{{count}} games",
     "you": "{{name}} (you)",
     "hintBrowse": "browse,",
     "hintOpen": "open",
     "count": "<b>{{shown}}</b> / {{total}} games",
-    "obscure": {
-      "label": "Hide obscure",
-      "hideHint_one": "Hide {{count}} obscure game",
-      "hideHint_other": "Hide {{count}} obscure games",
-      "showHint_one": "Showing without {{count}} obscure game — click to show",
-      "showHint_other": "Showing without {{count}} obscure games — click to show"
-    },
     "sort": {
       "label": "Sort",
       "title": "A–Z",
@@ -107,7 +109,9 @@
   "grid": {
     "label": "Games",
     "emptyTitle": "No games match these filters",
-    "emptyHint": "Clear a filter or try a different search."
+    "emptyHint": "Clear a filter or try a different search.",
+    "loadingMore": "Loading more games…",
+    "loadMoreError": "Couldn’t load more games."
   },
   "card": {
     "mine": "You own it",
@@ -664,7 +668,7 @@
       "defaultMine": "My library",
       "defaultSaved": "Default library saved.",
       "hideObscure": "Hide obscure games by default",
-      "hideObscureHint": "Hides rarely rated, barely known games (such as bundle filler or trading-card games) from your library and group views. Games you played recently or for 10+ hours are kept, and you can toggle them back anytime in the filter bar.",
+      "hideObscureHint": "Hides rarely rated, barely known games (such as bundle filler or trading-card games) from your library and group views. Games you played recently or for 10+ hours are kept.",
       "hideObscureOn": "Obscure games are now hidden by default.",
       "hideObscureOff": "Obscure games are now shown by default."
     },

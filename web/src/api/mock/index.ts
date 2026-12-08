@@ -13,6 +13,7 @@ import type {
   GameCard,
   GameDetail,
   InviteInfo,
+  LibraryGamesParams,
   LibrarySnapshot,
   LibrarySummary,
   RecentAddition,
@@ -24,6 +25,7 @@ import type {
 import { STORES } from '../types'
 import { communityRoutes, STEAM_PENDING_KEY } from './community'
 import { err, notFound, type Body, type Result, type Route } from './http'
+import { libraryPage } from './library'
 import { matchingRoutes } from './matching'
 import {
   generateLargeFixture,
@@ -336,11 +338,13 @@ export function installMockApi(): void {
     [
       'GET',
       /^\/libraries\/([^/]+)\/recent$/,
-      ({ params }) => {
+      ({ params, query }) => {
         const scope = params[0] ?? ''
         const ids = scopeMembers(scope)
         if (!ids) return notFound()
+        const hideObscure = query.get('hideObscure') === 'true'
         const recent: RecentAddition[] = gamesIn(ids)
+          .filter(({ game }) => !(hideObscure && game.obscure))
           .map(({ game }) => ({ game, by: ids.includes(game.lastBy) ? game.lastBy : (ids[0] ?? ME_ID) }))
           .sort((a, b) => a.game.lastHours - b.game.lastHours)
           .slice(0, 12)
@@ -358,6 +362,29 @@ export function installMockApi(): void {
             }
           })
         return { json: recent }
+      },
+    ],
+    [
+      'GET',
+      /^\/libraries\/([^/]+)\/games$/,
+      ({ params, query }) => {
+        const scope = params[0] ?? ''
+        const ids = scopeMembers(scope)
+        const summary = summaryOf(scope)
+        if (!ids || !summary) return notFound()
+        const list = (key: string) => query.get(key)?.split(',').filter(Boolean) ?? []
+        const filters: LibraryGamesParams = {
+          own: (query.get('own') as LibraryGamesParams['own'] | null) ?? 'all',
+          stores: list('stores') as Store[],
+          owners: list('owners').map(Number),
+          q: query.get('q') ?? '',
+          sort: (query.get('sort') as LibraryGamesParams['sort'] | null) ?? 'title',
+          hideObscure: query.get('hideObscure') === 'true',
+          locale: query.get('locale') === 'tr' ? 'tr' : 'en',
+        }
+        const cards = gamesIn(ids).map(({ game, own }) => toCard(game, own, ids))
+        const limit = Number(query.get('limit') ?? 60)
+        return { json: libraryPage(summary, cards, filters, limit, Number(query.get('offset') ?? 0)) }
       },
     ],
     [

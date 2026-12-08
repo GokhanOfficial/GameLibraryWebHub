@@ -6,7 +6,7 @@ JSON over `/api/v1`. This is the contract between the Go backend and the React a
 
 ## Library loading model
 
-A library (personal or group) is returned as one snapshot and filtered, sorted and counted in the browser. Libraries are a few thousand games at most, the payload is small after compression, and client-side filtering keeps filter counts and keyboard navigation instant. The snapshot carries a weak `ETag` (a hash of the content, so it changes when anything visible to the caller changes, including hiding a game); clients revalidate with `If-None-Match` and get `304`. Snapshots are sent `Cache-Control: private, no-cache` (they depend on the caller) and gzip-compressed when the client accepts it. List endpoints (`/libraries`, `/libraries/{scope}/recent`, `/accounts`, `/admin/sync`) return bare JSON arrays. A scope the caller may not read (unknown group, not a member, malformed) is always `404 not_found`.
+The web app reads a library (personal or group) in pages of 60 from `/libraries/{scope}/games`; the server searches, filters, sorts and counts (D31). `/libraries/{scope}` still returns the whole library as one `LibrarySnapshot` for other API consumers. Both carry a weak `ETag` (a hash of the response content, so it changes when anything in it changes, including hiding a game); clients revalidate with `If-None-Match` and get `304`. Both are sent `Cache-Control: private, no-cache` (they depend on the caller) and gzip-compressed above 1 KB when the client accepts it. List endpoints (`/libraries`, `/libraries/{scope}/recent`, `/accounts`, `/admin/sync`) return bare JSON arrays. A scope the caller may not read (unknown group, not a member, malformed) is always `404 not_found`.
 
 ## Session and profile
 
@@ -39,7 +39,8 @@ type User = {
 |---|---|---|
 | GET | `/libraries` | `LibrarySummary[]`: personal first, then groups |
 | GET | `/libraries/{scope}` | `LibrarySnapshot`; `scope` is `me` or `group-{id}` |
-| GET | `/libraries/{scope}/recent` | `RecentAddition[]`, one per game, max 20: additions after an account's first sync, then initial imports; newest first within each |
+| GET | `/libraries/{scope}/games` | `LibraryPage`: one filtered, sorted page (parameters below) |
+| GET | `/libraries/{scope}/recent` | `RecentAddition[]`, one per game, max 20: additions after an account's first sync, then initial imports; newest first within each. `?hideObscure=true` leaves out obscure games (D30) before the cut to 20 |
 | GET | `/games/{id}?scope=` | `GameDetail` as seen from that scope |
 | PUT | `/games/{id}/hidden` | hide from my group views |
 | DELETE | `/games/{id}/hidden` | unhide |
@@ -80,6 +81,20 @@ type LibrarySnapshot = {
   generatedAt: string;
 };
 
+type LibraryPage = {
+  summary: LibrarySummary;          // the same as in the snapshot
+  counts: { all: number; mine: number; missing: number; everyone: number }; // over the base set
+  presentStores: Store[];           // stores present in the base set
+  obscureCount: number;             // obscure games in the scope, hidden or not
+  total: number;                    // size of the base set: all games, minus obscure ones with hideObscure
+  filteredTotal: number;            // games matching every filter
+  games: GameCard[];                // this page only
+  offset: number;
+  limit: number;
+  hasMore: boolean;
+  nextOffset: number | null;
+};
+
 type RecentAddition = {
   gameId: number; title: string;
   heroUrl: string | null; coverUrl: string | null;
@@ -102,7 +117,23 @@ type GameDetail = GameCard & {
 };
 ```
 
-Filters the client implements on `games`: ownership (`all`, `mine`, `missing` = in group but not mine, `everyone` = every member owns it), stores (any of), owners (any of), obscure/shovelware toggle (defaults to `user.hideObscure`, overridable per view via `?obscure=hide|show`), text search on title, sort by `title`, `recent`, `playtime`.
+### `/libraries/{scope}/games` parameters
+
+All are optional; an empty value counts as unset. An invalid value is `400 invalid_query`.
+
+| Parameter | Values | Meaning |
+|---|---|---|
+| `limit` | integer, default `60` | Page size, clamped to `1..200` |
+| `offset` | integer `>= 0`, default `0` | Games to skip; past the end gives `games: []` |
+| `own` | `all` (default), `mine`, `missing`, `everyone` | `missing` = in the group but not mine, `everyone` = every member owns it. Ignored in `me` |
+| `stores` | comma-separated `Store` | Owned in any of these |
+| `owners` | comma-separated user ids | Owned by any of these members. Ignored in `me` |
+| `q` | text | Substring of title, sort title or a genre; ignores case and accents (`ı`, `İ` and `i` are equal) |
+| `sort` | `title` (default), `recent`, `playtime` | `recent` and `playtime` are descending. Titles break ties (accents and case ignored, numbers by value), then the id, so pages do not overlap |
+| `locale` | `en` (default), `tr` | Alphabet used to order titles |
+| `hideObscure` | `true`, `false`, `1`, `0` | Leave obscure games out of the base set (D30). The web app passes `user.hideObscure` from **Settings → Preferences** |
+
+Offsets are not a snapshot: a sync between two requests can shift them, so a client appending pages should drop ids it already has.
 
 ## Store accounts
 

@@ -23,10 +23,10 @@ export function TopBar({ query, onQueryChange }: Props) {
     setValue(query)
   }
 
-  // Debounce URL updates while typing.
+  // Debounce URL updates (and with them library requests) while typing.
   useEffect(() => {
     if (value === query) return
-    const timer = window.setTimeout(() => onQueryChange(value.trim()), 160)
+    const timer = window.setTimeout(() => onQueryChange(value.trim()), 200)
     return () => window.clearTimeout(timer)
   }, [value, query, onQueryChange])
 

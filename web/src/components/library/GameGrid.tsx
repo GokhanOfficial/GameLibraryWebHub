@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next'
 import { gameQuery } from '@/api/queries'
 import type { GameCard as GameCardData, Member, User } from '@/api/types'
 import { GameDetail } from '@/components/detail/GameDetail'
+import { Button } from '@/components/ui/button'
 import { MOBILE_QUERY, useMediaQuery } from '@/hooks/use-media-query'
 import { useElementWidth } from '@/hooks/use-element-width'
 import { cssVars } from '@/lib/members'
@@ -12,7 +13,12 @@ import type { ViewMode } from '@/lib/search'
 import { GameCard, GameRow } from './GameCard'
 
 type Props = {
+  /** The games loaded so far, in order. */
   games: GameCardData[]
+  /** Identifies the listing (scope, filters, sort) that `games` belongs to. */
+  resultKey: string
+  /** False while `games` still holds the previous listing. */
+  settled: boolean
   members: ReadonlyMap<number, Member>
   group: boolean
   view: ViewMode
@@ -20,6 +26,11 @@ type Props = {
   me: User
   selectedId: number | null
   onSelect: (id: number | null) => void
+  /** There is a further page and nothing is being fetched. */
+  canLoadMore: boolean
+  loadingMore: boolean
+  loadMoreFailed: boolean
+  onLoadMore: () => void
 }
 
 type Item =
@@ -29,6 +40,8 @@ type Item =
 const PANEL_ID = 'game-detail-panel'
 /** How long the pointer rests on a tile before its detail is prefetched. */
 const HOVER_INTENT_MS = 100
+/** The next page is requested when this few virtual rows remain below the rendered ones. */
+const LOAD_AHEAD_ROWS = 3
 
 /** Layout constants matching the Vitrin CSS (desktop / mobile). */
 function metrics(mobile: boolean) {
@@ -41,9 +54,29 @@ function metrics(mobile: boolean) {
  * Virtualized cover wall. Rows are positioned by the window virtualizer; the
  * detail panel is a virtual item inserted after the selected tile's row, as in
  * Vitrin. Keyboard navigation is a roving tabindex with arrow keys, and the
- * "glide cursor" is a single element moved imperatively.
+ * "glide cursor" is a single element moved imperatively. Further pages are
+ * requested as the end of the loaded rows approaches.
+ *
+ * A selected game whose tile is not loaded (deep link, refresh, recent strip)
+ * gets its panel at the top of the wall, and the panel stays there until the
+ * selection or the listing changes (D31).
  */
-export function GameGrid({ games, members, group, view, scope, me, selectedId, onSelect }: Props) {
+export function GameGrid({
+  games,
+  resultKey,
+  settled,
+  members,
+  group,
+  view,
+  scope,
+  me,
+  selectedId,
+  onSelect,
+  canLoadMore,
+  loadingMore,
+  loadMoreFailed,
+  onLoadMore,
+}: Props) {
   const { t } = useTranslation()
   const mobile = useMediaQuery(MOBILE_QUERY)
   const [wallRef, width] = useElementWidth<HTMLDivElement>()
@@ -65,17 +98,26 @@ export function GameGrid({ games, members, group, view, scope, me, selectedId, o
     [games, selectedId],
   )
 
+  // Moving an open top panel under a tile that a later page delivers would shift the wall
+  // under the reader, so remember that this selection opened without one.
+  const selectionKey = selectedId === null ? null : `${selectedId} ${resultKey}`
+  const [pinnedTop, setPinnedTop] = useState<string | null>(null)
+  if (pinnedTop !== null && pinnedTop !== selectionKey) setPinnedTop(null)
+  else if (pinnedTop === null && selectionKey !== null && settled && selectedIndex < 0) setPinnedTop(selectionKey)
+  /** Index of the tile the panel hangs under; -1 when the panel sits at the top. */
+  const anchorIndex = pinnedTop !== null && pinnedTop === selectionKey ? -1 : selectedIndex
+
   const items = useMemo<Item[]>(() => {
     const rows = Math.ceil(games.length / cols)
     const out: Item[] = []
-    const panelAfter = selectedIndex >= 0 ? Math.floor(selectedIndex / cols) : -1
-    if (selectedId !== null && selectedIndex < 0) out.push({ kind: 'panel', anchored: false })
+    const panelAfter = anchorIndex >= 0 ? Math.floor(anchorIndex / cols) : -1
+    if (selectedId !== null && anchorIndex < 0) out.push({ kind: 'panel', anchored: false })
     for (let r = 0; r < rows; r++) {
       out.push({ kind: 'row', start: r * cols, end: Math.min(games.length, (r + 1) * cols) })
       if (r === panelAfter) out.push({ kind: 'panel', anchored: true })
     }
     return out
-  }, [games.length, cols, selectedIndex, selectedId])
+  }, [games.length, cols, anchorIndex, selectedId])
 
   const scrollMargin = useWallOffset(wallRef)
   const virtualizer = useWindowVirtualizer({
@@ -109,7 +151,12 @@ export function GameGrid({ games, members, group, view, scope, me, selectedId, o
       return it?.kind === 'row' && idx >= it.start && idx < it.end
     })
   }, [activeId, games, virtualItems, items])
-  const tabbableId = selectedIndex >= 0 ? selectedId : activeRendered ? activeId : firstRendered
+  const tabbableId = anchorIndex >= 0 ? selectedId : activeRendered ? activeId : firstRendered
+
+  const lastRendered = virtualItems.at(-1)?.index ?? -1
+  useEffect(() => {
+    if (canLoadMore && lastRendered >= items.length - 1 - LOAD_AHEAD_ROWS) onLoadMore()
+  }, [canLoadMore, lastRendered, items.length, onLoadMore])
 
   /* ---- glide cursor ---- */
   const hideCursor = useCallback(() => cursorRef.current?.classList.remove('on'), [])
@@ -130,12 +177,15 @@ export function GameGrid({ games, members, group, view, scope, me, selectedId, o
     [wallRef, list, hideCursor],
   )
 
-  useEffect(() => {
-    hideCursor()
-  }, [width, view, games, hideCursor])
-
   const tileOf = (target: EventTarget | null) =>
     target instanceof Element ? target.closest<HTMLElement>('[data-tile]') : null
+
+  // Re-place the cursor when the layout or the games change (an appended page keeps focus).
+  useEffect(() => {
+    const focused = tileOf(document.activeElement)
+    if (focused && wallRef.current?.contains(focused)) moveCursor(focused)
+    else hideCursor()
+  }, [width, view, games, wallRef, moveCursor, hideCursor])
 
   const focusTile = useCallback(
     (id: number, scroll: boolean) => {
@@ -186,8 +236,23 @@ export function GameGrid({ games, members, group, view, scope, me, selectedId, o
   }
 
   /* ---- selection ---- */
+  // A panel scrolled out above the viewport shifts every row up when it closes or moves.
+  // Scroll by the same amount so that what is on screen stays put.
+  const pendingShift = useRef(0)
+  const holdWallStill = useCallback(() => {
+    const panel = panelItemIndex >= 0 ? virtualizer.measurementsCache[panelItemIndex] : undefined
+    pendingShift.current = panel && panel.end <= window.scrollY ? panel.size : 0
+  }, [panelItemIndex, virtualizer])
+  useLayoutEffect(() => {
+    const by = pendingShift.current
+    if (!by) return
+    pendingShift.current = 0
+    window.scrollBy(0, -by)
+  }, [selectedId, anchorIndex])
+
   const closeAndRestoreFocus = useCallback(() => {
     const id = selectedId
+    holdWallStill()
     onSelect(null)
     if (id !== null) {
       setActiveId(id)
@@ -200,7 +265,7 @@ export function GameGrid({ games, members, group, view, scope, me, selectedId, o
         focusTile(id, false)
       })
     }
-  }, [selectedId, onSelect, focusTile])
+  }, [selectedId, onSelect, focusTile, holdWallStill])
 
   /* ---- detail prefetch ---- */
   const queryClient = useQueryClient()
@@ -226,8 +291,15 @@ export function GameGrid({ games, members, group, view, scope, me, selectedId, o
     const id = Number(tile?.dataset.gid)
     if (!tile || !id) return
     setActiveId(id)
-    if (id === selectedId) closeAndRestoreFocus()
-    else onSelect(id)
+    if (id !== selectedId) {
+      holdWallStill()
+      onSelect(id)
+    } else if (anchorIndex < 0) {
+      // The tile of a panel pinned at the top: bring the panel down to it.
+      holdWallStill()
+      setPinnedTop(null)
+      window.setTimeout(revealPanel, 120)
+    } else closeAndRestoreFocus()
   }
 
   // Esc closes the open detail unless a menu or popover owns the key.
@@ -245,18 +317,22 @@ export function GameGrid({ games, members, group, view, scope, me, selectedId, o
 
   // Bring a newly opened detail into view once it has been measured. The timer reads the
   // latest layout (columns, panel position) rather than the one from when it was scheduled.
-  const latest = useRef({ panelItemIndex, scrollTo: virtualizer.scrollToIndex })
+  const latest = useRef({ panelItemIndex, pinned: anchorIndex < 0 })
   useLayoutEffect(() => {
-    latest.current = { panelItemIndex, scrollTo: virtualizer.scrollToIndex }
+    latest.current = { panelItemIndex, pinned: anchorIndex < 0 }
   })
+  const revealPanel = useCallback(() => {
+    const { panelItemIndex: idx, pinned } = latest.current
+    if (idx < 0) return
+    // A top panel taller than the window shows its title first, not its end.
+    const tall = pinned && (virtualizer.measurementsCache[idx]?.size ?? 0) > window.innerHeight
+    virtualizer.scrollToIndex(idx, { align: tall ? 'start' : 'auto' })
+  }, [virtualizer])
   useEffect(() => {
     if (selectedId === null) return
-    const timer = window.setTimeout(() => {
-      const { panelItemIndex: idx, scrollTo } = latest.current
-      if (idx >= 0) scrollTo(idx, { align: 'auto' })
-    }, 120)
+    const timer = window.setTimeout(revealPanel, 120)
     return () => window.clearTimeout(timer)
-  }, [selectedId])
+  }, [selectedId, revealPanel])
 
   if (games.length === 0 && selectedId === null) {
     return (
@@ -268,9 +344,10 @@ export function GameGrid({ games, members, group, view, scope, me, selectedId, o
   }
 
   const nx = (startIndex: number) =>
-    list ? 40 : (selectedIndex - startIndex) * (tileW + m.gap) + tileW / 2 - 10
+    list ? 40 : (anchorIndex - startIndex) * (tileW + m.gap) + tileW / 2 - 10
 
   return (
+    <>
     <div
       className="wall"
       ref={wallRef}
@@ -309,7 +386,7 @@ export function GameGrid({ games, members, group, view, scope, me, selectedId, o
         if (!item) return null
         const style = { transform: `translateY(${vi.start - virtualizer.options.scrollMargin}px)` }
         if (item.kind === 'panel') {
-          const startIndex = selectedIndex >= 0 ? Math.floor(selectedIndex / cols) * cols : 0
+          const startIndex = anchorIndex >= 0 ? Math.floor(anchorIndex / cols) * cols : 0
           return (
             <div key={vi.key} className="vrow panel-row" style={style} ref={virtualizer.measureElement} data-index={vi.index}>
               <PanelHost
@@ -347,6 +424,24 @@ export function GameGrid({ games, members, group, view, scope, me, selectedId, o
       })}
       <div className="cursor" ref={cursorRef} aria-hidden="true" />
     </div>
+    {(loadingMore || loadMoreFailed) && (
+      <div className="more">
+        {loadingMore ? (
+          <p role="status">
+            <span className="more-spin" aria-hidden="true" />
+            {t('grid.loadingMore')}
+          </p>
+        ) : (
+          <p role="alert">
+            {t('grid.loadMoreError')}
+            <Button variant="outline" size="sm" onClick={onLoadMore}>
+              {t('library.retry')}
+            </Button>
+          </p>
+        )}
+      </div>
+    )}
+    </>
   )
 }
 

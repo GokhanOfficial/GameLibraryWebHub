@@ -1,5 +1,7 @@
 import {
+  infiniteQueryOptions,
   queryOptions,
+  useInfiniteQuery,
   useMutation,
   useQuery,
   useQueryClient,
@@ -9,7 +11,8 @@ import { api, ApiError, del, get, patch, post, put, setCsrfToken } from './clien
 import type {
   GameDetail,
   InviteInfo,
-  LibrarySnapshot,
+  LibraryGamesParams,
+  LibraryPageData,
   LibrarySummary,
   LoginBody,
   MeResponse,
@@ -29,8 +32,9 @@ export const keys = {
   setup: ['setup-status'] as const,
   oidcPending: ['oidc-pending'] as const,
   libraries: ['libraries'] as const,
-  library: (scope: string) => ['library', scope] as const,
-  recent: (scope: string) => ['recent', scope] as const,
+  // Prefixes `['library']` and `['recent']` are what mutations invalidate.
+  library: (scope: string, params: LibraryGamesParams) => ['library', scope, params] as const,
+  recent: (scope: string, hideObscure: boolean) => ['recent', scope, hideObscure] as const,
   game: (id: number, scope: string) => ['game', id, scope] as const,
   accounts: ['accounts'] as const,
   invite: (token: string) => ['invite', token] as const,
@@ -85,18 +89,48 @@ export const librariesQuery = queryOptions({
   staleTime: 60_000,
 })
 
-export const libraryQuery = (scope: string) =>
-  queryOptions({
-    queryKey: keys.library(scope),
-    queryFn: ({ signal }) => get<LibrarySnapshot>(`/libraries/${encodeURIComponent(scope)}`, signal),
+export const LIBRARY_PAGE_SIZE = 60
+/** Beyond this many loaded pages, focusing the window no longer refetches them all. */
+const FOCUS_REFETCH_MAX_PAGES = 3
+
+/** The query string of a library listing, without defaults. */
+export function libraryGamesSearch(p: LibraryGamesParams): string {
+  const out = new URLSearchParams()
+  if (p.own !== 'all') out.set('own', p.own)
+  if (p.stores.length) out.set('stores', p.stores.join(','))
+  if (p.owners.length) out.set('owners', p.owners.join(','))
+  if (p.q) out.set('q', p.q)
+  if (p.sort !== 'title') out.set('sort', p.sort)
+  if (p.hideObscure) out.set('hideObscure', 'true')
+  out.set('locale', p.locale)
+  return out.toString()
+}
+
+export const libraryGamesInfiniteQuery = (scope: string, params: LibraryGamesParams) =>
+  infiniteQueryOptions({
+    queryKey: keys.library(scope, params),
+    queryFn: ({ pageParam, signal }) =>
+      get<LibraryPageData>(
+        `/libraries/${encodeURIComponent(scope)}/games?${libraryGamesSearch(params)}&limit=${LIBRARY_PAGE_SIZE}&offset=${pageParam}`,
+        signal,
+      ),
+    initialPageParam: 0,
+    getNextPageParam: (last) => last.nextOffset ?? undefined,
+    // Keep the wall while filters change, but never show one library under another's name.
+    placeholderData: (previous, query) => (query?.queryKey[1] === scope ? previous : undefined),
+    refetchOnWindowFocus: (query) => (query.state.data?.pages.length ?? 0) <= FOCUS_REFETCH_MAX_PAGES,
     staleTime: 60_000,
   })
 
-export const recentQuery = (scope: string) =>
+export const recentQuery = (scope: string, hideObscure: boolean) =>
   queryOptions({
-    queryKey: keys.recent(scope),
+    queryKey: keys.recent(scope, hideObscure),
     queryFn: ({ signal }) =>
-      get<RecentAddition[]>(`/libraries/${encodeURIComponent(scope)}/recent`, signal),
+      get<RecentAddition[]>(
+        `/libraries/${encodeURIComponent(scope)}/recent${hideObscure ? '?hideObscure=true' : ''}`,
+        signal,
+      ),
+    placeholderData: (previous, query) => (query?.queryKey[1] === scope ? previous : undefined),
     staleTime: 60_000,
   })
 
@@ -124,8 +158,10 @@ export const inviteQuery = (token: string) =>
 
 export const useMe = () => useQuery(meQuery)
 export const useLibraries = () => useQuery(librariesQuery)
-export const useLibrary = (scope: string) => useQuery(libraryQuery(scope))
-export const useRecent = (scope: string) => useQuery(recentQuery(scope))
+export const useLibraryGames = (scope: string, params: LibraryGamesParams, enabled: boolean) =>
+  useInfiniteQuery({ ...libraryGamesInfiniteQuery(scope, params), enabled })
+export const useRecent = (scope: string, hideObscure: boolean, enabled: boolean) =>
+  useQuery({ ...recentQuery(scope, hideObscure), enabled })
 export const useGameDetail = (id: number | null, scope: string) =>
   useQuery({ ...gameQuery(id ?? 0, scope), enabled: id !== null })
 

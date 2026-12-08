@@ -9,10 +9,14 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"net/url"
+	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/GokhanOfficial/GeekGameLibrary/internal/auth"
 	"github.com/GokhanOfficial/GeekGameLibrary/internal/library"
+	"github.com/GokhanOfficial/GeekGameLibrary/internal/stores"
 )
 
 type libraryAPI struct {
@@ -24,6 +28,7 @@ func (a *libraryAPI) register(mux *http.ServeMux) {
 	user := func(h http.HandlerFunc) http.Handler { return auth.RequireUser(h) }
 	mux.Handle("GET /api/v1/libraries", user(a.list))
 	mux.Handle("GET /api/v1/libraries/{scope}", user(a.snapshot))
+	mux.Handle("GET /api/v1/libraries/{scope}/games", user(a.games))
 	mux.Handle("GET /api/v1/libraries/{scope}/recent", user(a.recent))
 	mux.Handle("GET /api/v1/games/{id}", user(a.game))
 	mux.Handle("PUT /api/v1/games/{id}/hidden", user(a.hide))
@@ -56,9 +61,7 @@ func (a *libraryAPI) list(w http.ResponseWriter, r *http.Request) {
 	WriteJSON(w, http.StatusOK, out)
 }
 
-// snapshot serves a whole library with a content ETag. Responses are private
-// (they depend on the caller) and must be revalidated, so Cache-Control is
-// "private, no-cache" instead of the API default "no-store".
+// snapshot serves a whole library with a content ETag.
 func (a *libraryAPI) snapshot(w http.ResponseWriter, r *http.Request) {
 	sc, ok := a.scope(w, r, r.PathValue("scope"))
 	if !ok {
@@ -70,18 +73,121 @@ func (a *libraryAPI) snapshot(w http.ResponseWriter, r *http.Request) {
 		a.fail(w, r, err)
 		return
 	}
+	a.writeRevalidated(w, r, snap.ETag, snap)
+}
+
+// games serves one filtered and sorted page of a library.
+func (a *libraryAPI) games(w http.ResponseWriter, r *http.Request) {
+	sc, ok := a.scope(w, r, r.PathValue("scope"))
+	if !ok {
+		return
+	}
+	pq, bad := parsePageQuery(r.URL.Query())
+	if bad != "" {
+		WriteError(w, http.StatusBadRequest, "invalid_query", "Invalid query parameter: "+bad+".")
+		return
+	}
+	p, _ := auth.PrincipalFrom(r.Context())
+	page, err := a.svc.Page(r.Context(), p.UserID, sc, pq)
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	a.writeRevalidated(w, r, page.ETag, page)
+}
+
+// parsePageQuery reads the listing parameters; bad names the first invalid one.
+// Empty values mean "not set".
+func parsePageQuery(v url.Values) (q library.PageQuery, bad string) {
+	q = library.PageQuery{Limit: library.DefaultPageLimit, Own: library.OwnAll, Sort: library.SortByTitle}
+	if s := v.Get("limit"); s != "" {
+		n, err := strconv.Atoi(s)
+		if err != nil {
+			return q, "limit"
+		}
+		q.Limit = min(max(n, 1), library.MaxPageLimit)
+	}
+	if s := v.Get("offset"); s != "" {
+		n, err := strconv.Atoi(s)
+		if err != nil || n < 0 {
+			return q, "offset"
+		}
+		q.Offset = n
+	}
+	switch s := v.Get("own"); s {
+	case "":
+	case library.OwnAll, library.OwnMine, library.OwnMissing, library.OwnEveryone:
+		q.Own = s
+	default:
+		return q, "own"
+	}
+	switch s := v.Get("sort"); s {
+	case "":
+	case library.SortByTitle, library.SortByRecent, library.SortByPlaytime:
+		q.Sort = s
+	default:
+		return q, "sort"
+	}
+	switch s := v.Get("locale"); s {
+	case "", "en", "tr":
+		q.Locale = s
+	default:
+		return q, "locale"
+	}
+	for _, s := range splitList(v.Get("stores")) {
+		if !slices.Contains(stores.All, stores.Store(s)) {
+			return q, "stores"
+		}
+		q.Stores = append(q.Stores, s)
+	}
+	for _, s := range splitList(v.Get("owners")) {
+		n, err := strconv.ParseInt(s, 10, 64)
+		if err != nil || n < 1 {
+			return q, "owners"
+		}
+		q.Owners = append(q.Owners, n)
+	}
+	q.Search = v.Get("q")
+	hide, ok := parseFlag(v.Get("hideObscure"))
+	if !ok {
+		return q, "hideObscure"
+	}
+	q.HideObscure = hide
+	return q, ""
+}
+
+// splitList splits a comma-separated parameter, dropping empty items.
+func splitList(s string) []string {
+	return strings.FieldsFunc(s, func(r rune) bool { return r == ',' })
+}
+
+// parseFlag reads an optional boolean parameter; unset is false.
+func parseFlag(s string) (value, ok bool) {
+	switch s {
+	case "", "false", "0":
+		return false, true
+	case "true", "1":
+		return true, true
+	}
+	return false, false
+}
+
+// writeRevalidated sends a caller-dependent library response. It is private and
+// must be revalidated, so Cache-Control is "private, no-cache" instead of the
+// API default "no-store"; large bodies are gzipped when the client accepts it.
+func (a *libraryAPI) writeRevalidated(w http.ResponseWriter, r *http.Request, etag string, v any) {
 	h := w.Header()
 	h.Set("Cache-Control", "private, no-cache")
 	h.Add("Vary", "Cookie")
 	h.Add("Vary", "Accept-Encoding")
-	tag := `W/"` + snap.ETag + `"`
+	tag := `W/"` + etag + `"`
 	h.Set("ETag", tag)
 	if etagMatches(r.Header.Get("If-None-Match"), tag) {
 		w.WriteHeader(http.StatusNotModified)
 		return
 	}
 
-	body, err := json.Marshal(snap)
+	body, err := json.Marshal(v)
 	if err != nil {
 		internalError(w, r, a.log, err)
 		return
@@ -131,8 +237,13 @@ func (a *libraryAPI) recent(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	hide, ok := parseFlag(r.URL.Query().Get("hideObscure"))
+	if !ok {
+		WriteError(w, http.StatusBadRequest, "invalid_query", "Invalid query parameter: hideObscure.")
+		return
+	}
 	p, _ := auth.PrincipalFrom(r.Context())
-	out, err := a.svc.Recent(r.Context(), p.UserID, sc)
+	out, err := a.svc.Recent(r.Context(), p.UserID, sc, hide)
 	if err != nil {
 		a.fail(w, r, err)
 		return

@@ -153,15 +153,14 @@ At the top of a library, the **Recently added** strip shows the games that appea
 
 ### Filters, search, sorting, and views
 
-- **Ownership filter** (in group views):
+- **Ownership menu** (in group views):
   - **All** — Every visible game in the group.
   - **I own it** — Games you own in at least one linked store.
   - **I don't own it** — Games other group members own that you do not.
   - **Everyone owns it** — Games owned by every member of the group (handy for picking co-op games).
-- **Store chips:** Filter to games owned on any selected store (**Steam**, **Epic**, **GOG**, **Amazon**).
-- **Owner filter:** In a group view, filter by specific group members.
-- **Hide obscure:** When IGDB metadata identifies rarely rated, barely known titles (such as bundle filler or trading-card games) that nobody in the view has played recently or for 10+ hours, a **Hide obscure** pill appears with their count so you can hide or reveal them with one click. Turn on **Hide obscure games by default** in **Settings → Preferences** to keep them hidden automatically across all libraries.
-- **Search:** Type in the top search bar to filter titles instantaneously.
+- **Stores menu:** Multi-select filter for games owned on any selected store (**Steam**, **Epic**, **GOG**, **Amazon**).
+- **Members menu:** In a group view, multi-select filter by specific group members.
+- **Search:** Type in the top search bar to filter by title or genre. Accents and letter case are ignored. Large libraries load more games as you scroll.
 - **Sort:** **A–Z** (ignores leading "The"/"A"/"An"), **Recently played**, or **Playtime**.
 - **View:** Switch between **Cover grid** and **List** view.
 
@@ -216,7 +215,7 @@ GeekGameLibrary is designed so friends only see what is needed for pooled librar
 Open the profile menu (top-right avatar) → **Settings** to manage:
 
 - **Profile:** Change your display name and avatar color.
-- **Preferences:** Choose your default library, theme (**Light**, **Dark**, **System**), interface language (**English**, **Türkçe**), and whether to **Hide obscure games by default**.
+- **Preferences:** Choose your default library, theme (**Light**, **Dark**, **System**), interface language (**English**, **Türkçe**), and whether to **Hide obscure games by default** (hides rarely rated, barely known titles such as bundle filler or trading-card games that nobody in the view has played recently or for 10+ hours across all libraries).
 - **Password:** Change your password. Doing so automatically revokes all of your other active sessions.
 - **Active sessions:** See every device/browser signed in to your account and revoke any session you do not recognize.
 

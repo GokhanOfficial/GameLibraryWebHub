@@ -339,7 +339,7 @@ func TestNonMembersGetNotFound(t *testing.T) {
 		if _, err := w.svc.Snapshot(ctx, w.carol, sc); !errors.Is(err, ErrNotFound) {
 			t.Errorf("snapshot group %d: %v", gid, err)
 		}
-		if _, err := w.svc.Recent(ctx, w.carol, sc); !errors.Is(err, ErrNotFound) {
+		if _, err := w.svc.Recent(ctx, w.carol, sc, false); !errors.Is(err, ErrNotFound) {
 			t.Errorf("recent group %d: %v", gid, err)
 		}
 		if _, err := w.svc.Game(ctx, w.carol, sc, w.witcher); !errors.Is(err, ErrNotFound) {
@@ -575,7 +575,7 @@ func (f *fx) addedAt(account, game int64, store string, at int64) {
 
 func (f *fx) recent(user int64, sc Scope) []RecentAddition {
 	f.t.Helper()
-	r, err := f.svc.Recent(f.ctx, user, sc)
+	r, err := f.svc.Recent(f.ctx, user, sc, false)
 	if err != nil {
 		f.t.Fatalf("recent: %v", err)
 	}
@@ -761,7 +761,7 @@ func TestLargeLibraryPerformance(t *testing.T) {
 	if d := timeIt("list", func() { _, err = f.svc.List(f.ctx, baseUser) }); d > limit {
 		t.Errorf("list took %v", d)
 	}
-	if d := timeIt("recent", func() { _, err = f.svc.Recent(f.ctx, baseUser, scope) }); d > limit {
+	if d := timeIt("recent", func() { _, err = f.svc.Recent(f.ctx, baseUser, scope, false) }); d > limit {
 		t.Errorf("recent took %v", d)
 	}
 	if d := timeIt("game detail", func() { _, err = f.svc.Game(f.ctx, baseUser, scope, snap.Games[0].ID) }); d > limit {
