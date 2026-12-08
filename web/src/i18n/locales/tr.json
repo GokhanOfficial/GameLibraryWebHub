@@ -67,9 +67,9 @@
     "placeholder": "Oyun ara"
   },
   "recent": {
-    "title": "Son oynananlar",
-    "group": "Gruptaki herkes",
-    "mine": "Hesapların"
+    "title": "Son eklenenler",
+    "group": "Gruba en son eklenenler",
+    "mine": "Kütüphanene en son eklenenler"
   },
   "filters": {
     "label": "Filtreler",

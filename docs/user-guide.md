@@ -147,9 +147,9 @@ Click **Unlink** on any store account and confirm. GeekGameLibrary immediately d
 
 ## Browsing the library
 
-### Recently played strip
+### Recently added strip
 
-At the top of a library, the **Recently played** strip shows games with recent playtime (reported by Steam) for either your own accounts or everyone in the active group.
+At the top of a library, the **Recently added** strip shows the games that appeared most recently in your own library or in the active group, from any store. Games added after an account's first sync come before the ones imported when it was linked. The date is when a sync first saw the game, not the store's purchase date.
 
 ### Filters, search, sorting, and views
 

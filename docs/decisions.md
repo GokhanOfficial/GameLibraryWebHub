@@ -93,6 +93,7 @@ GitHub Actions builds and tests, then pushes multi-arch (amd64, arm64) images to
 **D26. Visual direction: "Vitrin".**
 The UI follows the prototype in [design/vitrin-reference.html](design/vitrin-reference.html): a slim left rail of library avatars (my library and each group, with member-color dots), a "recently played" strip of landscape art, segmented ownership filters with counts plus store chips, keyboard navigation hints, and a portrait cover grid with owner avatar stacks, store glyphs and an "I own it" check. Rounded type (M PLUS Rounded 1c), soft surfaces and both themes as designed. Implementation stays faithful to it; deviations need a reason.
 Deviation (owner decision): the prototype's large library header card (group name, counts, member list) is dropped. The rail already identifies the library, so the page opens directly on the games; member selection lives in the owner filter.
+Deviation (owner decision): the landscape strip shows recently added games across all stores (additions after an account's first sync ahead of its initial import) instead of Steam-only recently played games.
 
 **D25. Testing.**
 Core rules (permissions, group visibility, matching, sync safety) are test-driven. Store connectors are tested against recorded, anonymized responses; CI never uses real tokens. Live end-to-end testing with real store accounts happens on a private test deployment.

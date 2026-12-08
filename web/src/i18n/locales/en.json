@@ -67,9 +67,9 @@
     "placeholder": "Search games"
   },
   "recent": {
-    "title": "Recently played",
-    "group": "Everyone in the group",
-    "mine": "Your accounts"
+    "title": "Recently added",
+    "group": "Latest additions in the group",
+    "mine": "Latest additions to your library"
   },
   "filters": {
     "label": "Filters",

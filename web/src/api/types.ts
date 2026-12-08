@@ -71,12 +71,14 @@ export type LibrarySnapshot = {
   generatedAt: string
 }
 
-export type RecentPlay = {
+export type RecentAddition = {
   gameId: number
   title: string
   heroUrl: string | null
+  coverUrl: string | null
   userId: number
-  lastPlayedAt: string
+  store: Store
+  addedAt: string
 }
 
 export type OwnerEntry = {

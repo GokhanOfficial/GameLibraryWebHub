@@ -15,7 +15,7 @@ import type {
   InviteInfo,
   LibrarySnapshot,
   LibrarySummary,
-  RecentPlay,
+  RecentAddition,
   Store,
   StoreAccount,
   User,
@@ -338,17 +338,23 @@ export function installMockApi(): void {
         const scope = params[0] ?? ''
         const ids = scopeMembers(scope)
         if (!ids) return notFound()
-        const recent: RecentPlay[] = gamesIn(ids)
+        const recent: RecentAddition[] = gamesIn(ids)
           .map(({ game }) => ({ game, by: ids.includes(game.lastBy) ? game.lastBy : (ids[0] ?? ME_ID) }))
           .sort((a, b) => a.game.lastHours - b.game.lastHours)
           .slice(0, 12)
-          .map(({ game, by }) => ({
-            gameId: game.id,
-            title: game.title,
-            heroUrl: game.art ? `${CDN}/${game.id}/library_hero.jpg` : null,
-            userId: scope === 'me' ? ME_ID : by,
-            lastPlayedAt: new Date(now - game.lastHours * HOUR).toISOString(),
-          }))
+          .map(({ game, by }) => {
+            const userId = scope === 'me' ? ME_ID : by
+            return {
+              gameId: game.id,
+              title: game.title,
+              heroUrl: game.art ? `${CDN}/${game.id}/library_hero.jpg` : null,
+              coverUrl: game.art ? `${CDN}/${game.id}/library_600x900.jpg` : null,
+              userId,
+              store: game.own.find(([u]) => u === userId)?.[1] ?? 'steam',
+              // The mock has no import history; reuse the activity age.
+              addedAt: new Date(now - game.lastHours * HOUR).toISOString(),
+            }
+          })
         return { json: recent }
       },
     ],

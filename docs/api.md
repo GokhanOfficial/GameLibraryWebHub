@@ -37,7 +37,7 @@ type User = {
 |---|---|---|
 | GET | `/libraries` | `LibrarySummary[]`: personal first, then groups |
 | GET | `/libraries/{scope}` | `LibrarySnapshot`; `scope` is `me` or `group-{id}` |
-| GET | `/libraries/{scope}/recent` | `RecentPlay[]`, newest first, max 20 |
+| GET | `/libraries/{scope}/recent` | `RecentAddition[]`, one per game, max 20: additions after an account's first sync, then initial imports; newest first within each |
 | GET | `/games/{id}?scope=` | `GameDetail` as seen from that scope |
 | PUT | `/games/{id}/hidden` | hide from my group views |
 | DELETE | `/games/{id}/hidden` | unhide |
@@ -77,9 +77,11 @@ type LibrarySnapshot = {
   generatedAt: string;
 };
 
-type RecentPlay = {
-  gameId: number; title: string; heroUrl: string | null;
-  userId: number; lastPlayedAt: string;
+type RecentAddition = {
+  gameId: number; title: string;
+  heroUrl: string | null; coverUrl: string | null;
+  userId: number; store: Store;     // the ownership shown for this game
+  addedAt: string;                  // when a sync first saw that ownership (UTC)
 };
 
 type OwnerEntry = {

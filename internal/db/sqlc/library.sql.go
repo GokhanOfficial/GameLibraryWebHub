@@ -315,7 +315,8 @@ func (q *Queries) LibGroupName(ctx context.Context, arg LibGroupNameParams) (Lib
 }
 
 const libGroupRows = `-- name: LibGroupRows :many
-SELECT p.game_id, a.user_id, p.store, o.playtime_minutes, o.last_played_at,
+SELECT p.game_id, a.user_id, p.store, o.account_id, o.first_seen_at,
+       o.playtime_minutes, o.last_played_at,
        CAST(h.user_id IS NOT NULL AS INTEGER) AS hidden
 FROM group_members gm
 JOIN users u ON u.id = gm.user_id AND u.disabled_at IS NULL
@@ -330,6 +331,8 @@ type LibGroupRowsRow struct {
 	GameID          sql.NullInt64
 	UserID          int64
 	Store           string
+	AccountID       int64
+	FirstSeenAt     int64
 	PlaytimeMinutes sql.NullInt64
 	LastPlayedAt    sql.NullInt64
 	Hidden          int64
@@ -348,6 +351,8 @@ func (q *Queries) LibGroupRows(ctx context.Context, groupID int64) ([]LibGroupRo
 			&i.GameID,
 			&i.UserID,
 			&i.Store,
+			&i.AccountID,
+			&i.FirstSeenAt,
 			&i.PlaytimeMinutes,
 			&i.LastPlayedAt,
 			&i.Hidden,
@@ -668,8 +673,8 @@ func (q *Queries) LibPersonalGames(ctx context.Context, userID int64) ([]Game, e
 
 const libPersonalRows = `-- name: LibPersonalRows :many
 
-SELECT p.game_id, a.user_id, p.store, o.playtime_minutes, o.last_played_at,
-       CAST(0 AS INTEGER) AS hidden
+SELECT p.game_id, a.user_id, p.store, o.account_id, o.first_seen_at,
+       o.playtime_minutes, o.last_played_at, CAST(0 AS INTEGER) AS hidden
 FROM store_accounts a
 JOIN ownerships o ON o.account_id = a.id AND o.missing_since IS NULL
 JOIN store_products p ON p.id = o.product_id AND p.game_id IS NOT NULL
@@ -680,6 +685,8 @@ type LibPersonalRowsRow struct {
 	GameID          sql.NullInt64
 	UserID          int64
 	Store           string
+	AccountID       int64
+	FirstSeenAt     int64
 	PlaytimeMinutes sql.NullInt64
 	LastPlayedAt    sql.NullInt64
 	Hidden          int64
@@ -703,6 +710,8 @@ func (q *Queries) LibPersonalRows(ctx context.Context, userID int64) ([]LibPerso
 			&i.GameID,
 			&i.UserID,
 			&i.Store,
+			&i.AccountID,
+			&i.FirstSeenAt,
 			&i.PlaytimeMinutes,
 			&i.LastPlayedAt,
 			&i.Hidden,

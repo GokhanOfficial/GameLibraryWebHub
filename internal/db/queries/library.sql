@@ -5,15 +5,16 @@
 -- that they own a game they hid.
 
 -- name: LibPersonalRows :many
-SELECT p.game_id, a.user_id, p.store, o.playtime_minutes, o.last_played_at,
-       CAST(0 AS INTEGER) AS hidden
+SELECT p.game_id, a.user_id, p.store, o.account_id, o.first_seen_at,
+       o.playtime_minutes, o.last_played_at, CAST(0 AS INTEGER) AS hidden
 FROM store_accounts a
 JOIN ownerships o ON o.account_id = a.id AND o.missing_since IS NULL
 JOIN store_products p ON p.id = o.product_id AND p.game_id IS NOT NULL
 WHERE a.user_id = ?;
 
 -- name: LibGroupRows :many
-SELECT p.game_id, a.user_id, p.store, o.playtime_minutes, o.last_played_at,
+SELECT p.game_id, a.user_id, p.store, o.account_id, o.first_seen_at,
+       o.playtime_minutes, o.last_played_at,
        CAST(h.user_id IS NOT NULL AS INTEGER) AS hidden
 FROM group_members gm
 JOIN users u ON u.id = gm.user_id AND u.disabled_at IS NULL

@@ -11,6 +11,7 @@
 package library
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"database/sql"
@@ -18,6 +19,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/url"
 	"slices"
 	"sort"
@@ -34,7 +36,7 @@ import (
 // that are not visible in the scope. Callers cannot tell these apart.
 var ErrNotFound = errors.New("library: not found")
 
-// MaxRecent is the length limit of the recently played list.
+// MaxRecent is the length limit of the recently added list.
 const MaxRecent = 20
 
 // Scope identifies a library: the caller's own or one of their groups.
@@ -114,12 +116,14 @@ type Snapshot struct {
 	ETag string `json:"-"`
 }
 
-type RecentPlay struct {
-	GameID       int64     `json:"gameId"`
-	Title        string    `json:"title"`
-	HeroURL      *string   `json:"heroUrl"`
-	UserID       int64     `json:"userId"`
-	LastPlayedAt time.Time `json:"lastPlayedAt"`
+type RecentAddition struct {
+	GameID   int64     `json:"gameId"`
+	Title    string    `json:"title"`
+	HeroURL  *string   `json:"heroUrl"`
+	CoverURL *string   `json:"coverUrl"`
+	UserID   int64     `json:"userId"`
+	Store    string    `json:"store"`
+	AddedAt  time.Time `json:"addedAt"`
 }
 
 type OwnerEntry struct {
@@ -186,6 +190,8 @@ type ownRow struct {
 	playtime   sql.NullInt64
 	lastPlayed sql.NullInt64
 	hidden     bool
+	// Set by loadRows only, for Recent.
+	account, firstSeen int64
 	// Detail-only fields.
 	accountName, launchRef, storeURL string
 }
@@ -210,7 +216,8 @@ func (s *Service) loadRows(ctx context.Context, userID int64, sc Scope) (scopeDa
 		}
 		d.rows = make([]ownRow, len(rows))
 		for i, r := range rows {
-			d.rows[i] = ownRow{game: r.GameID.Int64, user: r.UserID, store: r.Store, playtime: r.PlaytimeMinutes, lastPlayed: r.LastPlayedAt}
+			d.rows[i] = ownRow{game: r.GameID.Int64, user: r.UserID, store: r.Store, playtime: r.PlaytimeMinutes, lastPlayed: r.LastPlayedAt,
+				account: r.AccountID, firstSeen: r.FirstSeenAt}
 		}
 		return d, nil
 	}
@@ -231,7 +238,8 @@ func (s *Service) loadRows(ctx context.Context, userID int64, sc Scope) (scopeDa
 	}
 	d.rows = make([]ownRow, len(rows))
 	for i, r := range rows {
-		d.rows[i] = ownRow{game: r.GameID.Int64, user: r.UserID, store: r.Store, playtime: r.PlaytimeMinutes, lastPlayed: r.LastPlayedAt, hidden: r.Hidden != 0}
+		d.rows[i] = ownRow{game: r.GameID.Int64, user: r.UserID, store: r.Store, playtime: r.PlaytimeMinutes, lastPlayed: r.LastPlayedAt, hidden: r.Hidden != 0,
+			account: r.AccountID, firstSeen: r.FirstSeenAt}
 	}
 	return d, nil
 }
@@ -447,45 +455,71 @@ func etag(snap *Snapshot) (string, error) {
 	return hex.EncodeToString(h.Sum(nil)[:16]), nil
 }
 
-// Recent lists the latest plays in the scope, one per game, newest first.
-func (s *Service) Recent(ctx context.Context, userID int64, sc Scope) ([]RecentPlay, error) {
+// addition is the ownership that represents a game in the recently added list.
+type addition struct {
+	game, user, at int64
+	store          string
+	// postImport marks an ownership that appeared after its account's first
+	// sync: a new purchase or claim, not part of the initial bulk import.
+	postImport bool
+}
+
+// compareAdditions orders post-import additions before initial-import ones,
+// then newer before older.
+func compareAdditions(a, b addition) int {
+	if a.postImport != b.postImport {
+		if a.postImport {
+			return -1
+		}
+		return 1
+	}
+	return cmp.Compare(b.at, a.at)
+}
+
+// Recent lists the games most recently added to the scope, one per game. New
+// purchases come first, so linking an account with a large existing library
+// does not push them out of the list.
+func (s *Service) Recent(ctx context.Context, userID int64, sc Scope) ([]RecentAddition, error) {
 	d, err := s.loadRows(ctx, userID, sc)
 	if err != nil {
 		return nil, err
 	}
-	type play struct {
-		game, user, at int64
-	}
-	best := map[int64]play{}
+	// A sync stamps all new rows with one time, so an account's earliest
+	// first_seen_at is its initial import. Hidden rows count here too.
+	imported := map[int64]int64{}
 	for _, r := range d.rows {
-		if r.hidden || !r.lastPlayed.Valid || r.lastPlayed.Int64 <= 0 {
+		if at, ok := imported[r.account]; r.firstSeen > 0 && (!ok || r.firstSeen < at) {
+			imported[r.account] = r.firstSeen
+		}
+	}
+	rank := make(map[string]int, len(stores.All))
+	for i, st := range stores.All {
+		rank[string(st)] = i
+	}
+	best := map[int64]addition{}
+	for _, r := range d.rows {
+		if r.hidden || r.firstSeen <= 0 {
 			continue
 		}
-		p, ok := best[r.game]
-		if !ok || r.lastPlayed.Int64 > p.at || (r.lastPlayed.Int64 == p.at && r.user < p.user) {
-			best[r.game] = play{r.game, r.user, r.lastPlayed.Int64}
+		n := addition{game: r.game, user: r.user, at: r.firstSeen, store: r.store, postImport: r.firstSeen > imported[r.account]}
+		old, ok := best[r.game]
+		if !ok || cmp.Or(compareAdditions(n, old), cmp.Compare(n.user, old.user), cmp.Compare(rank[n.store], rank[old.store])) < 0 {
+			best[r.game] = n
 		}
 	}
-	plays := make([]play, 0, len(best))
-	for _, p := range best {
-		plays = append(plays, p)
-	}
-	slices.SortFunc(plays, func(a, b play) int {
-		if a.at != b.at {
-			return int(b.at - a.at)
-		}
-		return int(a.game - b.game)
+	adds := slices.SortedFunc(maps.Values(best), func(a, b addition) int {
+		return cmp.Or(compareAdditions(a, b), cmp.Compare(b.game, a.game))
 	})
-	if len(plays) > MaxRecent {
-		plays = plays[:MaxRecent]
+	if len(adds) > MaxRecent {
+		adds = adds[:MaxRecent]
 	}
-	out := make([]RecentPlay, 0, len(plays))
-	if len(plays) == 0 {
+	out := make([]RecentAddition, 0, len(adds))
+	if len(adds) == 0 {
 		return out, nil
 	}
-	ids := make([]int64, len(plays))
-	for i, p := range plays {
-		ids[i] = p.game
+	ids := make([]int64, len(adds))
+	for i, a := range adds {
+		ids[i] = a.game
 	}
 	games, err := s.q.LibGamesByIDs(ctx, ids)
 	if err != nil {
@@ -495,12 +529,15 @@ func (s *Service) Recent(ctx context.Context, userID int64, sc Scope) ([]RecentP
 	for _, g := range games {
 		byID[g.ID] = g
 	}
-	for _, p := range plays {
-		g, ok := byID[p.game]
+	for _, a := range adds {
+		g, ok := byID[a.game]
 		if !ok {
 			continue
 		}
-		out = append(out, RecentPlay{GameID: g.ID, Title: g.Title, HeroURL: s.img(g.HeroUrl), UserID: p.user, LastPlayedAt: time.Unix(p.at, 0).UTC()})
+		out = append(out, RecentAddition{
+			GameID: g.ID, Title: g.Title, HeroURL: s.img(g.HeroUrl), CoverURL: s.img(g.CoverUrl),
+			UserID: a.user, Store: a.store, AddedAt: time.Unix(a.at, 0).UTC(),
+		})
 	}
 	return out, nil
 }

@@ -15,7 +15,7 @@ import type {
   MeResponse,
   OidcCompleteSetupBody,
   OidcPendingSetup,
-  RecentPlay,
+  RecentAddition,
   SetupBody,
   SetupStatus,
   SignupBody,
@@ -96,7 +96,7 @@ export const recentQuery = (scope: string) =>
   queryOptions({
     queryKey: keys.recent(scope),
     queryFn: ({ signal }) =>
-      get<RecentPlay[]>(`/libraries/${encodeURIComponent(scope)}/recent`, signal),
+      get<RecentAddition[]>(`/libraries/${encodeURIComponent(scope)}/recent`, signal),
     staleTime: 60_000,
   })
 
@@ -244,6 +244,7 @@ export function useSetHidden(gameId: number, scope: string) {
     },
     onSettled: () => {
       void qc.invalidateQueries({ queryKey: ['library'] })
+      void qc.invalidateQueries({ queryKey: ['recent'] })
       void qc.invalidateQueries({ queryKey: ['game', gameId] })
     },
   })

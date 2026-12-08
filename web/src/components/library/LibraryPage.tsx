@@ -110,7 +110,7 @@ export function LibraryPage({ scope }: { scope: string }) {
       ) : (
         <>
           <RecentStrip
-            plays={recentQuery.data ?? []}
+            additions={recentQuery.data ?? []}
             members={memberMap}
             group={group}
             onOpen={openFromStrip}

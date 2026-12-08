@@ -567,39 +567,150 @@ func TestSnapshotCardsCarrySummaryAndReleaseDate(t *testing.T) {
 	}
 }
 
-func TestRecent(t *testing.T) {
-	w := newWorld(t)
-	scope := Scope{Group: true, GroupID: w.grp}
-	r, err := w.svc.Recent(w.ctx, w.alice, scope)
+// addedAt owns the game and sets when the ownership was first seen.
+func (f *fx) addedAt(account, game int64, store string, at int64) {
+	pid := f.own(account, game, store, nil, nil)
+	f.exec(`UPDATE ownerships SET first_seen_at = ? WHERE account_id = ? AND product_id = ?`, at, account, pid)
+}
+
+func (f *fx) recent(user int64, sc Scope) []RecentAddition {
+	f.t.Helper()
+	r, err := f.svc.Recent(f.ctx, user, sc)
 	if err != nil {
-		t.Fatal(err)
+		f.t.Fatalf("recent: %v", err)
 	}
-	// Witcher 3: bob 1_799_500_000 beats alice; Hades 1_798_000_000.
-	if len(r) != 2 || r[0].Title != "Witcher 3" || r[0].UserID != w.bob || r[1].Title != "Hades" {
-		t.Fatalf("recent %+v", r)
+	return r
+}
+
+// brief renders each entry as "title/user/store/addedAt".
+func brief(r []RecentAddition) string {
+	out := make([]string, len(r))
+	for i, a := range r {
+		out[i] = entry(a.Title, a.UserID, a.Store, a.AddedAt.Unix())
 	}
-	if r[0].LastPlayedAt.Unix() != 1_799_500_000 {
-		t.Errorf("time %v", r[0].LastPlayedAt)
+	return strings.Join(out, " ")
+}
+
+func entry(title string, user int64, store string, at int64) string {
+	return fmt.Sprintf("%s/%d/%s/%d", title, user, store, at)
+}
+
+func wantRecent(t *testing.T, got []RecentAddition, want ...string) {
+	t.Helper()
+	if b := brief(got); b != strings.Join(want, " ") {
+		t.Errorf("recent\n got %s\nwant %s", b, strings.Join(want, " "))
 	}
-	w.hide(w.bob, w.witcher)
-	r, _ = w.svc.Recent(w.ctx, w.alice, scope)
-	if len(r) != 2 || r[0].UserID != w.alice || r[0].LastPlayedAt.Unix() != 1_799_000_000 {
-		t.Errorf("hidden plays leaked: %+v", r)
+}
+
+func TestRecentNewPurchaseBeatsLaterBulkImport(t *testing.T) {
+	f := newFx(t)
+	alice, bob := f.user("alice"), f.user("bob")
+	scope := Scope{Group: true, GroupID: f.group("g", alice, bob)}
+	aSteam := f.account(alice, "steam", "a")
+	f.addedAt(aSteam, f.game("Old"), "steam", 100)
+	f.addedAt(aSteam, f.game("Bought"), "steam", 200)
+	// Bob links a big library afterwards.
+	bGog := f.account(bob, "gog", "b")
+	for i := range MaxRecent + 5 {
+		f.addedAt(bGog, f.game(fmt.Sprintf("Bulk %02d", i)), "gog", 900)
 	}
-	// Max 20, never an empty JSON null.
-	for i := range 30 {
-		g := w.game(fmt.Sprintf("Filler %02d", i))
-		w.own(w.aSteam, g, "steam", nil, 1_700_000_000+i)
+	r := f.recent(alice, scope)
+	if len(r) != MaxRecent {
+		t.Fatalf("%d entries", len(r))
 	}
-	if r, _ = w.svc.Recent(w.ctx, w.alice, scope); len(r) != MaxRecent || r[0].Title != "Witcher 3" {
-		t.Errorf("%d recents", len(r))
+	// Within one import the newer game record comes first.
+	wantRecent(t, r[:3], entry("Bought", alice, "steam", 200),
+		entry("Bulk 24", bob, "gog", 900), entry("Bulk 23", bob, "gog", 900))
+}
+
+func TestRecentAllStoresWithoutPlays(t *testing.T) {
+	f := newFx(t)
+	alice := f.user("alice")
+	for i, store := range []string{"steam", "epic", "gog", "amazon"} {
+		f.addedAt(f.account(alice, store, store), f.game(store+" game"), store, int64(100+i))
 	}
-	if r, err := w.svc.Recent(w.ctx, w.carol, Scope{}); err != nil || len(r) != 1 {
-		t.Errorf("carol %+v %v", r, err)
+	r := f.recent(alice, Scope{})
+	wantRecent(t, r, entry("amazon game", alice, "amazon", 103), entry("gog game", alice, "gog", 102),
+		entry("epic game", alice, "epic", 101), entry("steam game", alice, "steam", 100))
+	if r[0].CoverURL == nil || !strings.HasPrefix(*r[0].CoverURL, "/img/") {
+		t.Errorf("cover must be signed: %v", r[0].CoverURL)
 	}
-	empty := w.user("erin")
-	if r, _ := w.svc.Recent(w.ctx, empty, Scope{}); r == nil || len(r) != 0 {
+	if r[0].HeroURL != nil {
+		t.Errorf("no hero art, got %v", *r[0].HeroURL)
+	}
+	f.exec(`UPDATE games SET hero_url = 'https://images.igdb.com/hero.jpg'`)
+	if h := f.recent(alice, Scope{})[0].HeroURL; h == nil || !strings.HasPrefix(*h, "/img/") {
+		t.Errorf("hero must be signed: %v", h)
+	}
+}
+
+func TestRecentDedupe(t *testing.T) {
+	f := newFx(t)
+	alice, bob := f.user("alice"), f.user("bob")
+	scope := Scope{Group: true, GroupID: f.group("g", alice, bob)}
+	aSteam, aGog := f.account(alice, "steam", "a"), f.account(alice, "gog", "a")
+	bSteam, bEpic := f.account(bob, "steam", "b"), f.account(bob, "epic", "b")
+	for i, acct := range []int64{aSteam, aGog, bSteam, bEpic} {
+		f.addedAt(acct, f.game(fmt.Sprintf("Base %d", i)), "steam", 10)
+	}
+	// Post-import beats a newer initial import.
+	post := f.game("Post")
+	f.addedAt(aSteam, post, "steam", 50)
+	f.addedAt(f.account(bob, "amazon", "b"), post, "amazon", 500)
+	// Between two post-import owners the newer wins.
+	newer := f.game("Newer")
+	f.addedAt(aSteam, newer, "steam", 60)
+	f.addedAt(bSteam, newer, "steam", 70)
+	// Equal times: lowest user id, then store display order.
+	tie := f.game("Tie")
+	f.addedAt(bSteam, tie, "steam", 40)
+	f.addedAt(aGog, tie, "gog", 40)
+	f.addedAt(aSteam, tie, "steam", 40)
+
+	r := f.recent(alice, scope)
+	if len(r) != 7 { // three games above and four base games, one entry each
+		t.Fatalf("recent %s", brief(r))
+	}
+	wantRecent(t, r[:3], entry("Newer", bob, "steam", 70), entry("Post", alice, "steam", 50), entry("Tie", alice, "steam", 40))
+}
+
+func TestRecentVisibility(t *testing.T) {
+	f := newFx(t)
+	alice, bob, carol := f.user("alice"), f.user("bob"), f.user("carol")
+	scope := Scope{Group: true, GroupID: f.group("g", alice, bob, carol)}
+	aSteam, bSteam, cSteam := f.account(alice, "steam", "a"), f.account(bob, "steam", "b"), f.account(carol, "steam", "c")
+	f.addedAt(aSteam, f.game("Base"), "steam", 10)
+	// Bob hides the whole initial import; the later purchase must still count
+	// as one.
+	first := f.game("First")
+	f.addedAt(bSteam, first, "steam", 20)
+	f.hide(bob, first)
+	f.addedAt(bSteam, f.game("Second"), "steam", 30)
+	f.addedAt(cSteam, f.game("Carol only"), "steam", 40)
+	// Missing and unmatched ownerships never appear.
+	f.addedAt(aSteam, f.game("Gone"), "steam", 90)
+	f.exec(`UPDATE ownerships SET missing_since = 95 WHERE first_seen_at = 90`)
+	f.addedAt(aSteam, f.game("Unmatched"), "steam", 91)
+	f.exec(`UPDATE store_products SET game_id = NULL WHERE id IN (SELECT product_id FROM ownerships WHERE first_seen_at = 91)`)
+	f.exec(`UPDATE users SET disabled_at = 1 WHERE id = ?`, carol)
+
+	wantRecent(t, f.recent(alice, scope), entry("Second", bob, "steam", 30), entry("Base", alice, "steam", 10))
+	wantRecent(t, f.recent(bob, Scope{}), entry("Second", bob, "steam", 30), entry("First", bob, "steam", 20))
+}
+
+func TestRecentInitialImportsOnly(t *testing.T) {
+	f := newFx(t)
+	alice := f.user("alice")
+	if r := f.recent(alice, Scope{}); r == nil || len(r) != 0 {
 		t.Errorf("empty recents must be an empty slice, got %#v", r)
+	}
+	acct := f.account(alice, "epic", "a")
+	for i := range MaxRecent + 10 {
+		f.addedAt(acct, f.game(fmt.Sprintf("Game %02d", i)), "epic", 100)
+	}
+	r := f.recent(alice, Scope{})
+	if len(r) != MaxRecent || r[0].Title != "Game 29" {
+		t.Errorf("recent %s", brief(r))
 	}
 }
 

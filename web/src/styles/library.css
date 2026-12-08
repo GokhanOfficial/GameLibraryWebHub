@@ -53,7 +53,7 @@
   aspect-ratio: 460 / 215;
 }
 
-/* ---------- Recently played strip (landscape) ---------- */
+/* ---------- Recently added strip (landscape) ---------- */
 .sec {
   display: flex;
   align-items: baseline;
@@ -122,6 +122,22 @@
 }
 .rp .av {
   --s: 22px;
+}
+.rp .cap-l.by {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  row-gap: 0;
+}
+.rp .cap-l.by .av {
+  grid-row: span 2;
+}
+.rp .cap-l.by b,
+.rp .cap-l.by em {
+  grid-column: 2;
+}
+.rp .cap-l.by em {
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .rp:hover .art,
 .rp:focus-visible .art {
