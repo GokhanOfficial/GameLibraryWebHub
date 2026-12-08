@@ -38,7 +38,7 @@ export function MembersSection({ group, meId }: Props) {
     if (!name) return
     add.mutate(name, {
       onSuccess: () => {
-        toast(t('groups.members.added', { name }))
+        toast(t('groups.members.invited'))
         setUsername('')
       },
     })

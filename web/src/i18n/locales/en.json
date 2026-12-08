@@ -50,6 +50,8 @@
   },
   "user": {
     "menu": "Profile: {{name}}",
+    "menuRequests_one": "Profile: {{name}} ({{count}} pending group invitation)",
+    "menuRequests_other": "Profile: {{name}} ({{count}} pending group invitations)",
     "logout": "Sign out"
   },
   "library": {
@@ -569,7 +571,7 @@
     "create": {
       "open": "New group",
       "title": "Create a group",
-      "lead": "You become its owner. Add friends by username or share an invite link afterwards.",
+      "lead": "You become its owner. Invite friends by username or share an invite link afterwards.",
       "name": "Group name",
       "nameHint": "Up to 64 characters.",
       "submit": "Create group"
@@ -577,13 +579,24 @@
     "rename": {
       "title": "Group name"
     },
+    "requests": {
+      "title": "Incoming invitations",
+      "lead": "Nothing from your library is shared with a group until you accept.",
+      "by": "Invited by {{name}} · {{when}}",
+      "accept": "Accept",
+      "decline": "Decline",
+      "accepted": "You joined {{group}}.",
+      "declined": "Invitation to {{group}} declined.",
+      "pendingCount_one": "{{count}} pending invitation",
+      "pendingCount_other": "{{count}} pending invitations"
+    },
     "members": {
       "title": "Members",
       "lead": "Everyone here sees the pooled library. Only the owner can manage members.",
-      "addLabel": "Add a member by username",
-      "addHint": "They need an account on this instance already. For newcomers, use an invite link below.",
-      "add": "Add member",
-      "added": "{{name}} was added.",
+      "addLabel": "Invite a member by username",
+      "addHint": "Sends a join request if they have an account on this instance. They must accept before their games are shared. For newcomers, use an invite link below.",
+      "add": "Send invitation",
+      "invited": "Invitation sent if that username exists.",
       "joined": "Joined {{date}}",
       "makeOwner": "Make owner",
       "remove": "Remove",
@@ -612,7 +625,7 @@
       "ownerBody": "You are the owner. To leave, make another member the owner first.",
       "button": "Leave group",
       "confirmTitle": "Leave {{group}}?",
-      "confirmBody": "You can only rejoin if the owner adds you again or sends a new invite.",
+      "confirmBody": "You can only rejoin if the owner sends you a new invitation or invite link.",
       "left": "You left {{group}}."
     },
     "delete": {

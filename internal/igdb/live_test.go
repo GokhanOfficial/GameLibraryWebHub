@@ -7,6 +7,7 @@ package igdb
 import (
 	"context"
 	"os"
+	"strings"
 	"testing"
 	"time"
 )
@@ -70,5 +71,57 @@ func TestLiveLookupSteamAndGOG(t *testing.T) {
 	if g.Name != "Hades" || g.CoverURL() == "" || g.HeroURL() == "" || len(g.Genres) == 0 || g.ReleaseDate() == "" || g.Summary == "" {
 		t.Errorf("Hades metadata incomplete: name=%q cover=%v hero=%v genres=%d date=%q summary=%v",
 			g.Name, g.CoverURL() != "", g.HeroURL() != "", len(g.Genres), g.ReleaseDate(), g.Summary != "")
+	}
+}
+
+func TestLiveLookupByTitles(t *testing.T) {
+	c := liveClient(t)
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+
+	// Simple test normalizer (package igdb cannot import matching).
+	norm := func(s string) string {
+		s = strings.ToLower(s)
+		var b strings.Builder
+		for _, r := range s {
+			if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') {
+				b.WriteRune(r)
+			} else if r != '\'' && r != '’' {
+				b.WriteByte(' ')
+			}
+		}
+		toks := strings.Fields(b.String())
+		if len(toks) > 1 && (toks[0] == "the" || toks[0] == "a" || toks[0] == "an") {
+			toks = toks[1:]
+		}
+		return strings.Join(toks, " ")
+	}
+
+	titles := []string{
+		"A Plague Tale: Innocence",
+		"Disco Elysium - The Final Cut",
+		"Fallout: A Post Nuclear Role Playing Game",
+		"Trine 2: Complete Story",
+		"Prey",
+	}
+	got, err := c.LookupByTitles(ctx, titles, norm, true)
+	if err != nil {
+		t.Fatalf("LookupByTitles failed: %v", err)
+	}
+	t.Logf("LookupByTitles resolved: %+v", got)
+	if got["A Plague Tale: Innocence"] != 27316 {
+		t.Errorf("A Plague Tale: Innocence = %d, want 27316", got["A Plague Tale: Innocence"])
+	}
+	if got["Disco Elysium - The Final Cut"] != 26472 {
+		t.Errorf("Disco Elysium - The Final Cut = %d, want 26472 (base game)", got["Disco Elysium - The Final Cut"])
+	}
+	if got["Fallout: A Post Nuclear Role Playing Game"] != 13 {
+		t.Errorf("Fallout = %d, want 13", got["Fallout: A Post Nuclear Role Playing Game"])
+	}
+	if got["Trine 2: Complete Story"] != 6250 {
+		t.Errorf("Trine 2: Complete Story = %d, want 6250 (base game)", got["Trine 2: Complete Story"])
+	}
+	if got["Prey"] != 0 {
+		t.Errorf("ambiguous title Prey unexpectedly resolved to %d", got["Prey"])
 	}
 }

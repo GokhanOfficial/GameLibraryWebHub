@@ -9,22 +9,23 @@ import (
 )
 
 type Game struct {
-	ID                int64
-	Title             string
-	SortTitle         string
-	NormalizedTitle   string
-	IgdbID            sql.NullInt64
-	Summary           sql.NullString
-	Genres            string
-	ReleaseDate       sql.NullString
-	CoverUrl          sql.NullString
-	HeroUrl           sql.NullString
-	LogoUrl           sql.NullString
-	MetadataSource    string
-	MetadataUpdatedAt sql.NullInt64
-	CreatedAt         int64
-	HeroSource        string
-	SgdbCheckedAt     sql.NullInt64
+	ID                  int64
+	Title               string
+	SortTitle           string
+	NormalizedTitle     string
+	IgdbID              sql.NullInt64
+	Summary             sql.NullString
+	Genres              string
+	ReleaseDate         sql.NullString
+	CoverUrl            sql.NullString
+	HeroUrl             sql.NullString
+	LogoUrl             sql.NullString
+	MetadataSource      string
+	MetadataUpdatedAt   sql.NullInt64
+	CreatedAt           int64
+	HeroSource          string
+	SgdbCheckedAt       sql.NullInt64
+	IgdbNormalizedTitle sql.NullString
 }
 
 type GamesFt struct {
@@ -36,6 +37,14 @@ type Group struct {
 	Name      string
 	CreatedBy sql.NullInt64
 	CreatedAt int64
+}
+
+type GroupJoinRequest struct {
+	ID           int64
+	GroupID      int64
+	TargetUserID int64
+	InvitedBy    int64
+	CreatedAt    int64
 }
 
 type GroupMember struct {

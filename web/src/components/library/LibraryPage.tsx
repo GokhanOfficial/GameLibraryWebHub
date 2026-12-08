@@ -29,8 +29,12 @@ export function LibraryPage({ scope }: { scope: string }) {
   const snapshot = snapshotQuery.data
 
   const own: OwnFilter = search.own ?? 'all'
-  const stores = useMemo(() => search.stores ?? [], [search.stores])
-  const owners = useMemo(() => search.owners ?? [], [search.owners])
+  // The router hands out new arrays on every navigation (opening a game included); key on the
+  // contents so the filtered list is not rebuilt and re-sorted when the filters did not change.
+  const storesKey = (search.stores ?? []).join(',')
+  const ownersKey = (search.owners ?? []).join(',')
+  const stores = useMemo(() => (storesKey ? (storesKey.split(',') as Store[]) : []), [storesKey])
+  const owners = useMemo(() => (ownersKey ? ownersKey.split(',').map(Number) : []), [ownersKey])
   const q = search.q ?? ''
   const sort: SortKey = search.sort ?? 'title'
   const view: ViewMode = search.view === 'list' ? 'list' : 'grid'
@@ -44,6 +48,7 @@ export function LibraryPage({ scope }: { scope: string }) {
         params: { scope },
         search: (prev: LibrarySearch) => ({ ...prev, ...patch }),
         replace,
+        resetScroll: false,
       })
     },
     [navigate, scope],
@@ -85,6 +90,7 @@ export function LibraryPage({ scope }: { scope: string }) {
       params: { scope },
       search: { sort: search.sort, view: search.view, game: gameId },
       replace: false,
+      resetScroll: false,
     })
 
   const select = useCallback(

@@ -54,11 +54,8 @@ func matchProduct(ctx context.Context, q *sqlc.Queries, p sqlc.StoreProduct, now
 	source := SourceTitle
 	switch {
 	case err == nil:
-		// Backfill artwork the game lacks, never replace it.
-		if cover.Valid || hero.Valid {
-			if err := q.MatchFillGameArtwork(ctx, sqlc.MatchFillGameArtworkParams{ID: gameID, CoverUrl: cover, HeroUrl: hero}); err != nil {
-				return Result{}, fmt.Errorf("matching: fill artwork: %w", err)
-			}
+		if err := fillArtwork(ctx, q, gameID, cover, hero); err != nil {
+			return Result{}, err
 		}
 	case errors.Is(err, sql.ErrNoRows):
 		source = SourceNew

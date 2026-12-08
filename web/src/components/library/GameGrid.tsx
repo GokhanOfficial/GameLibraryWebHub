@@ -1,6 +1,8 @@
+import { useQueryClient } from '@tanstack/react-query'
 import { useWindowVirtualizer } from '@tanstack/react-virtual'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { gameQuery } from '@/api/queries'
 import type { GameCard as GameCardData, Member, User } from '@/api/types'
 import { GameDetail } from '@/components/detail/GameDetail'
 import { MOBILE_QUERY, useMediaQuery } from '@/hooks/use-media-query'
@@ -25,6 +27,8 @@ type Item =
   | { kind: 'panel'; anchored: boolean }
 
 const PANEL_ID = 'game-detail-panel'
+/** How long the pointer rests on a tile before its detail is prefetched. */
+const HOVER_INTENT_MS = 100
 
 /** Layout constants matching the Vitrin CSS (desktop / mobile). */
 function metrics(mobile: boolean) {
@@ -45,7 +49,8 @@ export function GameGrid({ games, members, group, view, scope, me, selectedId, o
   const [wallRef, width] = useElementWidth<HTMLDivElement>()
   const cursorRef = useRef<HTMLDivElement>(null)
   const [activeId, setActiveId] = useState<number | null>(null)
-  const pendingFocus = useRef<number | null>(null)
+  // A tile to focus once it is mounted; `scroll` says whether to bring it into view.
+  const pendingFocus = useRef<{ id: number; scroll: boolean } | null>(null)
   // The detail that is already open on load (deep link) or was animated before does not replay its entrance.
   const [animatedId, setAnimatedId] = useState<number | null>(selectedId)
 
@@ -76,7 +81,7 @@ export function GameGrid({ games, members, group, view, scope, me, selectedId, o
   const virtualizer = useWindowVirtualizer({
     count: items.length,
     estimateSize: (i) => (items[i]?.kind === 'panel' ? 560 : rowEstimate),
-    overscan: 4,
+    overscan: 2,
     scrollMargin,
     getItemKey: (i) => {
       const it = items[i]
@@ -133,11 +138,11 @@ export function GameGrid({ games, members, group, view, scope, me, selectedId, o
     target instanceof Element ? target.closest<HTMLElement>('[data-tile]') : null
 
   const focusTile = useCallback(
-    (id: number) => {
+    (id: number, scroll: boolean) => {
       const el = wallRef.current?.querySelector<HTMLElement>(`[data-gid="${id}"]`)
       if (!el) return false
       el.focus({ preventScroll: true })
-      el.scrollIntoView({ block: 'nearest' })
+      if (scroll) el.scrollIntoView({ block: 'nearest' })
       return true
     },
     [wallRef],
@@ -145,8 +150,8 @@ export function GameGrid({ games, members, group, view, scope, me, selectedId, o
 
   // After an arrow key moved to a tile that may not be mounted yet, focus it once it is.
   useLayoutEffect(() => {
-    const id = pendingFocus.current
-    if (id !== null && focusTile(id)) pendingFocus.current = null
+    const pending = pendingFocus.current
+    if (pending && focusTile(pending.id, pending.scroll)) pendingFocus.current = null
   }, [virtualItems, focusTile])
 
   const itemIndexOfGame = (gameIndex: number) => {
@@ -174,8 +179,8 @@ export function GameGrid({ games, members, group, view, scope, me, selectedId, o
     const next = games[Math.max(0, Math.min(games.length - 1, j))]
     if (!next) return
     setActiveId(next.id)
-    pendingFocus.current = next.id
-    if (!focusTile(next.id)) {
+    pendingFocus.current = { id: next.id, scroll: true }
+    if (!focusTile(next.id, true)) {
       virtualizer.scrollToIndex(itemIndexOfGame(games.indexOf(next)), { align: 'auto' })
     } else pendingFocus.current = null
   }
@@ -186,12 +191,35 @@ export function GameGrid({ games, members, group, view, scope, me, selectedId, o
     onSelect(null)
     if (id !== null) {
       setActiveId(id)
-      pendingFocus.current = id
+      const pending = { id, scroll: false }
+      pendingFocus.current = pending
       requestAnimationFrame(() => {
-        if (pendingFocus.current === id && focusTile(id)) pendingFocus.current = null
+        if (pendingFocus.current !== pending) return
+        // Dropped even when the tile is not mounted, so scrolling back later cannot steal focus.
+        pendingFocus.current = null
+        focusTile(id, false)
       })
     }
   }, [selectedId, onSelect, focusTile])
+
+  /* ---- detail prefetch ---- */
+  const queryClient = useQueryClient()
+  const hover = useRef<{ id: number; timer: number } | null>(null)
+  const prefetch = (id: number) => void queryClient.prefetchQuery(gameQuery(id, scope))
+  const cancelHover = useCallback(() => {
+    if (hover.current) window.clearTimeout(hover.current.timer)
+    hover.current = null
+  }, [])
+  useEffect(() => {
+    cancelHover()
+    return cancelHover
+  }, [cancelHover, scope])
+  const hoverTile = (target: EventTarget | null) => {
+    const id = Number(tileOf(target)?.dataset.gid)
+    if (id && hover.current?.id === id) return
+    cancelHover()
+    if (id) hover.current = { id, timer: window.setTimeout(() => prefetch(id), HOVER_INTENT_MS) }
+  }
 
   const onClick = (e: React.MouseEvent) => {
     const tile = tileOf(e.target)
@@ -257,8 +285,16 @@ export function GameGrid({ games, members, group, view, scope, me, selectedId, o
       }}
       onFocus={(e) => {
         const tile = tileOf(e.target)
-        if (tile) moveCursor(tile)
+        if (!tile) return
+        moveCursor(tile)
+        hoverTile(tile)
       }}
+      onPointerDown={(e) => {
+        const id = Number(tileOf(e.target)?.dataset.gid)
+        if (e.pointerType !== 'touch' && id && e.button === 0) prefetch(id)
+      }}
+      onPointerOver={(e) => hoverTile(e.target)}
+      onPointerLeave={cancelHover}
       onMouseLeave={() => {
         const focused = tileOf(document.activeElement)
         if (focused && wallRef.current?.contains(focused)) moveCursor(focused)

@@ -2,6 +2,7 @@ import { Link } from '@tanstack/react-router'
 import { LogOut, Settings, ShieldCheck, Users } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate } from '@tanstack/react-router'
+import { useGroupRequests } from '@/api/groups'
 import { useLogout } from '@/api/queries'
 import type { Locale, Theme, User } from '@/api/types'
 import { Avatar } from '@/components/member/Avatar'
@@ -28,11 +29,20 @@ export function UserMenu({ user, children, className }: Props) {
   const prefs = usePreferences()
   const logout = useLogout()
   const navigate = useNavigate()
+  const pendingRequests = useGroupRequests().data?.length ?? 0
 
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger className={className} aria-label={t('user.menu', { name: user.displayName })}>
+      <DropdownMenuTrigger
+        className={className}
+        aria-label={
+          pendingRequests > 0
+            ? t('user.menuRequests', { name: user.displayName, count: pendingRequests })
+            : t('user.menu', { name: user.displayName })
+        }
+      >
         {children}
+        {pendingRequests > 0 && <span className="badge" aria-hidden="true" />}
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" side="right" sideOffset={12} collisionPadding={12}>
         <div className="menu-head">
@@ -52,7 +62,15 @@ export function UserMenu({ user, children, className }: Props) {
         <DropdownMenuItem asChild>
           <Link to="/groups">
             <Users aria-hidden="true" />
-            {t('menu.groups')}
+            <span>{t('menu.groups')}</span>
+            {pendingRequests > 0 && (
+              <span
+                className="menu-badge"
+                aria-label={t('groups.requests.pendingCount', { count: pendingRequests })}
+              >
+                {pendingRequests}
+              </span>
+            )}
           </Link>
         </DropdownMenuItem>
         {user.role === 'admin' && (

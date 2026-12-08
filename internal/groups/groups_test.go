@@ -64,9 +64,27 @@ func (e *env) group(owner int64, name string) int64 {
 
 func (e *env) add(owner int64, groupID int64, username string) {
 	e.t.Helper()
-	if err := e.svc.AddMember(context.Background(), owner, groupID, username); err != nil {
+	ctx := context.Background()
+	if err := e.svc.SendJoinRequest(ctx, owner, groupID, username); err != nil {
 		e.t.Fatal(err)
 	}
+	u, err := e.q.GetUserByUsername(ctx, username)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	reqs, err := e.svc.ListJoinRequests(ctx, u.ID)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	for _, r := range reqs {
+		if r.GroupID == groupID {
+			if _, err := e.svc.AcceptJoinRequest(ctx, u.ID, r.ID); err != nil {
+				e.t.Fatal(err)
+			}
+			return
+		}
+	}
+	e.t.Fatalf("no pending join request found for %q in group %d", username, groupID)
 }
 
 func (e *env) defaultGroup(userID int64) *int64 {
@@ -193,30 +211,188 @@ func TestDeleteOwnerOnlyAndReassignsMemberDefaults(t *testing.T) {
 	}
 }
 
-func TestAddMemberRules(t *testing.T) {
+func TestJoinRequestSendAndAntiEnumeration(t *testing.T) {
 	e := newEnv(t)
 	ctx := context.Background()
 	alice, bob, eve := e.user("alice"), e.user("bob"), e.user("eve")
-	e.user("carol")
+	carol := e.user("carol")
 	dave := e.user("dave")
 	if err := e.q.SetUserDisabledAt(ctx, sqlc.SetUserDisabledAtParams{DisabledAt: sql.NullInt64{Int64: 5, Valid: true}, ID: dave}); err != nil {
 		t.Fatal(err)
 	}
 	gid := e.group(alice, "G")
 
-	wantCode(t, e.svc.AddMember(ctx, bob, gid, "carol"), "not_found") // non-member
+	// Unauthorized callers fail with standard group errors.
+	wantCode(t, e.svc.SendJoinRequest(ctx, bob, gid, "carol"), "not_found")
 	e.add(alice, gid, "bob")
-	wantCode(t, e.svc.AddMember(ctx, bob, gid, "carol"), "forbidden") // member, not owner
-	wantCode(t, e.svc.AddMember(ctx, eve, gid, "carol"), "not_found") // outsider
-	wantCode(t, e.svc.AddMember(ctx, alice, gid, "nobody"), "user_not_found")
-	wantCode(t, e.svc.AddMember(ctx, alice, gid, "dave"), "user_not_found") // disabled
-	wantCode(t, e.svc.AddMember(ctx, alice, gid, "BOB"), "already_member")  // case-insensitive
-	e.add(alice, gid, "Carol")
+	wantCode(t, e.svc.SendJoinRequest(ctx, bob, gid, "carol"), "forbidden")
+	wantCode(t, e.svc.SendJoinRequest(ctx, eve, gid, "carol"), "not_found")
+
+	// Malformed usernames are rejected with validation errors.
+	for _, bad := range []string{"", "   ", "ab", "bad user!"} {
+		if err := e.svc.SendJoinRequest(ctx, alice, gid, bad); err == nil {
+			t.Fatalf("username %q accepted", bad)
+		}
+	}
+
+	// Nonexistent, disabled, already-member (case-insensitive) and self all
+	// succeed silently as no-ops (no enumeration, no request rows).
+	for _, u := range []string{"nobody", "dave", "BOB", "alice"} {
+		if err := e.svc.SendJoinRequest(ctx, alice, gid, u); err != nil {
+			t.Fatalf("SendJoinRequest(%q) = %v, want nil", u, err)
+		}
+	}
+	var count int
+	if err := e.db.QueryRow(`SELECT COUNT(*) FROM group_join_requests`).Scan(&count); err != nil {
+		t.Fatal(err)
+	}
+	if count != 0 {
+		t.Fatalf("unexpected join requests created: %d", count)
+	}
+
+	// Sending to a valid user creates one pending request (idempotent on resend)
+	// and does NOT add them to group_members.
+	if err := e.svc.SendJoinRequest(ctx, alice, gid, "Carol"); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.svc.SendJoinRequest(ctx, alice, gid, "carol"); err != nil {
+		t.Fatal(err)
+	}
 	d, _ := e.svc.Get(ctx, alice, gid)
-	if len(d.Members) != 3 {
-		t.Fatalf("members = %+v", d.Members)
+	if len(d.Members) != 2 {
+		t.Fatalf("carol must not be a member before accepting: %+v", d.Members)
+	}
+	if _, err := e.svc.Get(ctx, carol, gid); !apierr.Is(err, "not_found") {
+		t.Fatalf("target must not see group before accepting: %v", err)
+	}
+	reqs, err := e.svc.ListJoinRequests(ctx, carol)
+	if err != nil || len(reqs) != 1 || reqs[0].GroupID != gid || reqs[0].GroupName != "G" || reqs[0].InvitedBy.UserID != alice {
+		t.Fatalf("carol requests = %+v %v", reqs, err)
 	}
 	wantDefault(t, e.defaultGroup(bob), gid) // first joined group becomes the default
+}
+
+func TestJoinRequestAcceptDeclineAndAuthorization(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	alice, bob, carol, eve := e.user("alice"), e.user("bob"), e.user("carol"), e.user("eve")
+	gid := e.group(alice, "Friday")
+	if err := e.svc.SendJoinRequest(ctx, alice, gid, "bob"); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.svc.SendJoinRequest(ctx, alice, gid, "carol"); err != nil {
+		t.Fatal(err)
+	}
+	bobReqs, _ := e.svc.ListJoinRequests(ctx, bob)
+	carolReqs, _ := e.svc.ListJoinRequests(ctx, carol)
+	if len(bobReqs) != 1 || len(carolReqs) != 1 {
+		t.Fatalf("reqs = %d, %d", len(bobReqs), len(carolReqs))
+	}
+
+	// Owner and third party cannot accept or decline on target's behalf.
+	for _, actor := range []int64{alice, eve, carol} {
+		_, err := e.svc.AcceptJoinRequest(ctx, actor, bobReqs[0].ID)
+		wantCode(t, err, "not_found")
+		wantCode(t, e.svc.DeclineJoinRequest(ctx, actor, bobReqs[0].ID), "not_found")
+	}
+
+	// Bob accepts: joins group, default group set, pending request deleted.
+	sum, err := e.svc.AcceptJoinRequest(ctx, bob, bobReqs[0].ID)
+	if err != nil || sum.ID != gid || sum.Name != "Friday" || sum.Role != RoleMember || sum.MemberCount != 2 {
+		t.Fatalf("accept = %+v %v", sum, err)
+	}
+	wantDefault(t, e.defaultGroup(bob), gid)
+	if after, _ := e.svc.ListJoinRequests(ctx, bob); len(after) != 0 {
+		t.Fatalf("bob requests after accept = %+v", after)
+	}
+	// Re-accepting the same request id fails.
+	_, err = e.svc.AcceptJoinRequest(ctx, bob, bobReqs[0].ID)
+	wantCode(t, err, "not_found")
+
+	// Carol declines: request deleted, not a member, default stays NULL.
+	if err := e.svc.DeclineJoinRequest(ctx, carol, carolReqs[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	if after, _ := e.svc.ListJoinRequests(ctx, carol); len(after) != 0 {
+		t.Fatalf("carol requests after decline = %+v", after)
+	}
+	if _, err := e.svc.Get(ctx, carol, gid); !apierr.Is(err, "not_found") {
+		t.Fatalf("carol joined after decline: %v", err)
+	}
+	if got := e.defaultGroup(carol); got != nil {
+		t.Fatalf("carol default = %d, want NULL", *got)
+	}
+	wantCode(t, e.svc.DeclineJoinRequest(ctx, carol, carolReqs[0].ID), "not_found")
+}
+
+func TestJoinRequestAuthorityRevocation(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	alice, bob, carol := e.user("alice"), e.user("bob"), e.user("carol")
+	gid := e.group(alice, "Crew")
+	other := e.group(alice, "Other")
+	e.add(alice, gid, "bob")
+
+	if err := e.svc.SendJoinRequest(ctx, alice, gid, "carol"); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.svc.SendJoinRequest(ctx, alice, other, "carol"); err != nil {
+		t.Fatal(err)
+	}
+	reqs, _ := e.svc.ListJoinRequests(ctx, carol)
+	if len(reqs) != 2 {
+		t.Fatalf("reqs = %+v", reqs)
+	}
+
+	// Ownership transfer deletes pending requests for that group only.
+	if err := e.svc.TransferOwnership(ctx, alice, gid, bob); err != nil {
+		t.Fatal(err)
+	}
+	reqs, _ = e.svc.ListJoinRequests(ctx, carol)
+	if len(reqs) != 1 || reqs[0].GroupID != other {
+		t.Fatalf("reqs after transfer = %+v", reqs)
+	}
+
+	// If inviter is disabled in the DB directly, request is neither listed nor acceptable,
+	// and accept cleans up the stale row.
+	otherReqID := reqs[0].ID
+	if err := e.q.SetUserDisabledAt(ctx, sqlc.SetUserDisabledAtParams{DisabledAt: sql.NullInt64{Int64: 99, Valid: true}, ID: alice}); err != nil {
+		t.Fatal(err)
+	}
+	if list, _ := e.svc.ListJoinRequests(ctx, carol); len(list) != 0 {
+		t.Fatalf("disabled inviter request still listed: %+v", list)
+	}
+	if _, err := e.svc.AcceptJoinRequest(ctx, carol, otherReqID); !apierr.Is(err, "not_found") {
+		t.Fatalf("accept with disabled inviter = %v, want not_found", err)
+	}
+	var remaining int
+	_ = e.db.QueryRow(`SELECT COUNT(*) FROM group_join_requests WHERE id = ?`, otherReqID).Scan(&remaining)
+	if remaining != 0 {
+		t.Fatalf("stale request not cleaned up on accept: %d", remaining)
+	}
+}
+
+func TestJoinCleansUpRedundantJoinRequest(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	alice, bob := e.user("alice"), e.user("bob")
+	gid := e.group(alice, "Crew")
+	if err := e.svc.SendJoinRequest(ctx, alice, gid, "bob"); err != nil {
+		t.Fatal(err)
+	}
+	tx, err := e.db.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := Join(ctx, e.q.WithTx(tx), gid, bob, RoleMember, time.Unix(1_800_000_200, 0)); err != nil {
+		t.Fatal(err)
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	if reqs, _ := e.svc.ListJoinRequests(ctx, bob); len(reqs) != 0 {
+		t.Fatalf("pending request survived Join: %+v", reqs)
+	}
 }
 
 func TestRemoveMemberAndLeave(t *testing.T) {

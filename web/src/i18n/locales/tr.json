@@ -50,6 +50,8 @@
   },
   "user": {
     "menu": "Profil: {{name}}",
+    "menuRequests_one": "Profil: {{name}} ({{count}} bekleyen grup daveti)",
+    "menuRequests_other": "Profil: {{name}} ({{count}} bekleyen grup daveti)",
     "logout": "Çıkış yap"
   },
   "library": {
@@ -569,7 +571,7 @@
     "create": {
       "open": "Yeni grup",
       "title": "Grup oluştur",
-      "lead": "Grubun sahibi sen olursun. Ardından arkadaşlarını kullanıcı adıyla ekleyebilir ya da davet bağlantısı paylaşabilirsin.",
+      "lead": "Grubun sahibi sen olursun. Ardından arkadaşlarını kullanıcı adıyla davet edebilir ya da davet bağlantısı paylaşabilirsin.",
       "name": "Grup adı",
       "nameHint": "En fazla 64 karakter.",
       "submit": "Grubu oluştur"
@@ -577,13 +579,24 @@
     "rename": {
       "title": "Grup adı"
     },
+    "requests": {
+      "title": "Gelen davetler",
+      "lead": "Sen kabul edene kadar kütüphanenden hiçbir şey grupla paylaşılmaz.",
+      "by": "{{name}} tarafından davet edildi · {{when}}",
+      "accept": "Kabul et",
+      "decline": "Reddet",
+      "accepted": "{{group}} grubuna katıldın.",
+      "declined": "{{group}} grubunun daveti reddedildi.",
+      "pendingCount_one": "{{count}} bekleyen davet",
+      "pendingCount_other": "{{count}} bekleyen davet"
+    },
     "members": {
       "title": "Üyeler",
       "lead": "Buradaki herkes ortak kütüphaneyi görür. Üyeleri yalnızca grup sahibi yönetebilir.",
-      "addLabel": "Kullanıcı adıyla üye ekle",
-      "addHint": "Ekleyeceğin kişinin bu sunucuda hesabı olmalı. Yeni kullanıcılar için aşağıdaki davet bağlantısını kullan.",
-      "add": "Üye ekle",
-      "added": "{{name}} gruba eklendi.",
+      "addLabel": "Kullanıcı adıyla davet gönder",
+      "addHint": "Bu sunucuda hesabı varsa katılım isteği gönderir; kabul edene kadar oyunları paylaşılmaz. Yeni kullanıcılar için aşağıdaki davet bağlantısını kullan.",
+      "add": "Davet gönder",
+      "invited": "Kullanıcı adı mevcutsa davet gönderildi.",
       "joined": "{{date}} tarihinde katıldı",
       "makeOwner": "Sahip yap",
       "remove": "Çıkar",
@@ -612,7 +625,7 @@
       "ownerBody": "Bu grubun sahibisin. Ayrılmak için önce başka bir üyeyi sahip yap.",
       "button": "Gruptan ayrıl",
       "confirmTitle": "{{group}} grubundan ayrılmak istiyor musun?",
-      "confirmBody": "Tekrar katılabilmek için grup sahibinin seni yeniden eklemesi ya da yeni bir davet göndermesi gerekir.",
+      "confirmBody": "Tekrar katılabilmek için grup sahibinin sana yeni bir davet ya da davet bağlantısı göndermesi gerekir.",
       "left": "{{group}} grubundan ayrıldın."
     },
     "delete": {

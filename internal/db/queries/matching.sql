@@ -6,10 +6,13 @@ WHERE game_id IS NULL AND match_locked = 0
 ORDER BY id
 LIMIT ?;
 
--- Oldest game wins so the result is stable; IGDB-backed games come first.
+-- Oldest game wins so the result is stable; IGDB-backed games come first, and
+-- among the others a game without locked products (a manual decision) wins.
 -- name: MatchFindGameByTitle :one
-SELECT id FROM games WHERE normalized_title = ?
-ORDER BY igdb_id IS NULL, id
+SELECT g.id FROM games g WHERE g.normalized_title = ?
+ORDER BY g.igdb_id IS NULL,
+         g.igdb_id IS NULL AND EXISTS (SELECT 1 FROM store_products p WHERE p.game_id = g.id AND p.match_locked = 1),
+         g.id
 LIMIT 1;
 
 -- name: MatchInsertGame :one
@@ -77,6 +80,46 @@ INSERT INTO games (title, sort_title, normalized_title, igdb_id, cover_url, hero
 VALUES (?, ?, ?, ?, ?, ?, ?)
 RETURNING id;
 
+-- Games without an IGDB id that automation may absorb into the IGDB game
+-- igdb_id: same title, no locked product, no product resolved elsewhere.
+-- name: MatchListUnclaimedByTitle :many
+SELECT g.id, g.cover_url, g.hero_url FROM games g
+WHERE g.igdb_id IS NULL AND g.normalized_title = sqlc.arg(normalized_title)
+  AND NOT EXISTS (SELECT 1 FROM store_products p
+                  WHERE p.game_id = g.id AND (p.match_locked = 1 OR p.igdb_id != sqlc.arg(igdb_id)))
+ORDER BY g.id;
+
+-- Games without an IGDB id, locked product or IGDB-resolved product: the
+-- candidates of duplicate reconciliation.
+-- name: MatchListUnclaimedGames :many
+SELECT g.id, g.normalized_title, g.cover_url, g.hero_url FROM games g
+WHERE g.igdb_id IS NULL
+  AND NOT EXISTS (SELECT 1 FROM store_products p
+                  WHERE p.game_id = g.id AND (p.match_locked = 1 OR p.igdb_id IS NOT NULL))
+ORDER BY g.id;
+
+-- name: MatchListIGDBGameTitles :many
+SELECT id, normalized_title, igdb_normalized_title FROM games
+WHERE igdb_id IS NOT NULL
+ORDER BY id;
+
+-- Other IGDB games known under a title: more than one makes a title ambiguous.
+-- name: MatchCountOtherIGDBByTitle :one
+SELECT COUNT(*) FROM games
+WHERE igdb_id IS NOT NULL AND id != sqlc.arg(id)
+  AND (normalized_title = sqlc.arg(title) OR igdb_normalized_title = sqlc.arg(title));
+
+-- name: MatchMoveUnlockedProducts :exec
+UPDATE store_products
+SET game_id      = sqlc.arg(target_id),
+    match_source = CASE WHEN igdb_id IS NULL THEN 'title' ELSE 'igdb' END,
+    matched_at   = sqlc.arg(matched_at)
+WHERE game_id = sqlc.arg(source_id) AND match_locked = 0;
+
+-- IGDB games whose metadata or normalized IGDB title was never fetched.
+-- name: MatchCountMetadataPending :one
+SELECT COUNT(*) FROM games WHERE igdb_id IS NOT NULL AND (metadata_updated_at IS NULL OR igdb_normalized_title IS NULL);
+
 -- name: MatchGameProductCount :one
 SELECT COUNT(*) FROM store_products WHERE game_id = ?;
 
@@ -88,10 +131,11 @@ SELECT h.user_id, sqlc.arg(target_id), h.created_at FROM hidden_games h WHERE h.
 -- name: MatchDeleteGame :exec
 DELETE FROM games WHERE id = ?;
 
--- IGDB-backed games whose metadata is missing or stale.
+-- IGDB-backed games whose metadata is missing or stale, or that lack the
+-- normalized IGDB name.
 -- name: MatchListGamesNeedingMetadata :many
 SELECT id, igdb_id FROM games
-WHERE igdb_id IS NOT NULL AND (metadata_updated_at IS NULL OR metadata_updated_at < ?)
+WHERE igdb_id IS NOT NULL AND (metadata_updated_at IS NULL OR metadata_updated_at < ? OR igdb_normalized_title IS NULL)
 ORDER BY metadata_updated_at, id
 LIMIT ?;
 
@@ -107,12 +151,13 @@ SET summary             = COALESCE(sqlc.narg(summary), summary),
     hero_url            = CASE WHEN hero_url IS NULL OR hero_url = '' THEN sqlc.narg(hero_url) ELSE hero_url END,
     hero_source         = CASE WHEN (hero_url IS NULL OR hero_url = '') AND sqlc.narg(hero_url) IS NOT NULL THEN 'igdb' ELSE hero_source END,
     metadata_source     = 'igdb',
-    metadata_updated_at = sqlc.arg(at)
+    metadata_updated_at = sqlc.arg(at),
+    igdb_normalized_title = COALESCE(sqlc.narg(igdb_normalized_title), igdb_normalized_title, '')
 WHERE id = sqlc.arg(id) AND igdb_id IS NOT NULL;
 
 -- A game IGDB no longer knows is retried later, not in a loop.
 -- name: MatchTouchGameMetadata :exec
-UPDATE games SET metadata_updated_at = ? WHERE id = ?;
+UPDATE games SET metadata_updated_at = ?, igdb_normalized_title = COALESCE(igdb_normalized_title, '') WHERE id = ?;
 
 -- SteamGridDB banner queue: games never checked or due for a periodic refresh.
 -- Includes the linked Steam product id (when any) so SteamGridDB can be queried

@@ -9,6 +9,8 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -33,6 +35,7 @@ const (
 type IGDB interface {
 	Configured() bool
 	LookupExternal(ctx context.Context, refs []igdb.ExternalRef) (map[igdb.ExternalRef]int64, error)
+	LookupByTitles(ctx context.Context, titles []string, normalize func(string) string, allowSearch bool) (map[string]int64, error)
 	Games(ctx context.Context, ids []int64) (map[int64]igdb.Game, error)
 }
 
@@ -58,7 +61,8 @@ type Options struct {
 }
 
 // Service matches store products onto canonical games and keeps IGDB
-// metadata fresh. It is safe for concurrent use; batches run one at a time.
+// metadata fresh. It is safe for concurrent use; database batches are applied
+// one at a time.
 type Service struct {
 	db     *sql.DB
 	q      *sqlc.Queries
@@ -71,7 +75,7 @@ type Service struct {
 
 	interval, backoff time.Duration
 
-	mu    sync.Mutex // one batch at a time
+	mu    sync.Mutex // one writing batch at a time
 	nudge chan struct{}
 }
 
@@ -143,8 +147,9 @@ func (s *Service) Run(ctx context.Context) {
 	}
 }
 
-// Pass runs one background pass: IGDB backfill and metadata refresh (when
-// configured), followed by SteamGridDB banner enrichment (when configured).
+// Pass runs one background pass: IGDB backfill, metadata refresh and duplicate
+// reconciliation (when configured), followed by SteamGridDB banner enrichment
+// (when configured).
 func (s *Service) Pass(ctx context.Context) error {
 	if s.IGDBEnabled() {
 		n, err := s.Backfill(ctx)
@@ -154,11 +159,17 @@ func (s *Service) Pass(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
+		if err := s.reconcileAndLog(ctx); err != nil {
+			return err
+		}
 		m, err := s.RefreshMetadata(ctx)
 		if m > 0 {
 			s.log.InfoContext(ctx, "matching: refreshed IGDB metadata", "games", m)
 		}
 		if err != nil {
+			return err
+		}
+		if err := s.reconcileAndLog(ctx); err != nil {
 			return err
 		}
 	}
@@ -190,10 +201,17 @@ func (s *Service) MatchUnmatched(ctx context.Context) (int, error) {
 			break
 		}
 	}
+	if err := s.reconcileAndLog(ctx); err != nil {
+		return total, err
+	}
 	if s.IGDBEnabled() {
-		// New products, and products whose external ids a sync just changed,
-		// wait for the job; wake it instead of waiting for the next interval.
+		// New products, products whose external ids a sync just changed and
+		// games still without metadata wait for the job; wake it instead of
+		// waiting for the next interval.
 		if pending, err := s.q.MatchCountIGDBPending(ctx); err == nil && pending > 0 {
+			s.Nudge()
+		}
+		if pending, err := s.q.MatchCountMetadataPending(ctx); err == nil && pending > 0 {
 			s.Nudge()
 		}
 	}
@@ -206,8 +224,6 @@ func (s *Service) MatchUnmatched(ctx context.Context) (int, error) {
 }
 
 func (s *Service) unmatchedBatch(ctx context.Context) (matched, listed int, err error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	products, err := s.q.MatchListUnmatched(ctx, int64(s.batch))
 	if err != nil {
 		return 0, 0, fmt.Errorf("matching: list unmatched: %w", err)
@@ -237,8 +253,6 @@ func (s *Service) Backfill(ctx context.Context) (int, error) {
 }
 
 func (s *Service) backfillBatch(ctx context.Context) (int, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	products, err := s.q.MatchListIGDBPending(ctx, int64(s.batch))
 	if err != nil {
 		return 0, fmt.Errorf("matching: list pending: %w", err)
@@ -265,37 +279,22 @@ func (s *Service) PendingLookups(ctx context.Context) (int64, error) {
 }
 
 // process matches a batch of products. With IGDB configured it first asks
-// IGDB for all of them at once (outside any transaction), then applies the
-// results in one transaction. strict makes a failed lookup an error and
-// leaves the products untouched; otherwise the batch continues with title
-// matching and the products stay unchecked. It returns how many products got
-// (or kept) a game.
+// IGDB for all of them at once (see lookup; outside the lock and any
+// transaction, so a slow background search never holds up a sync), then
+// applies the results in one transaction. strict makes a failed lookup an
+// error and leaves the products untouched; otherwise the batch continues with
+// title matching. It returns how many products got (or kept) a game.
 func (s *Service) process(ctx context.Context, products []sqlc.StoreProduct, strict bool) (int, error) {
 	if len(products) == 0 {
 		return 0, nil
 	}
-	found := map[igdb.ExternalRef]int64{}
-	looked := false
-	if s.IGDBEnabled() {
-		refs := make([]igdb.ExternalRef, 0, len(products))
-		for _, p := range products {
-			refs = append(refs, productRefs(p)...)
-		}
-		if len(refs) == 0 {
-			looked = true // nothing to ask, so nothing can be found
-		} else {
-			res, err := s.igdb.LookupExternal(ctx, refs)
-			switch {
-			case err == nil:
-				found, looked = res, true
-			case strict || ctx.Err() != nil:
-				return 0, err
-			default:
-				s.log.WarnContext(ctx, "matching: IGDB lookup failed, matching by title", "err", err)
-			}
-		}
+	found, err := s.lookup(ctx, products, strict)
+	if err != nil {
+		return 0, err
 	}
 
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	now := s.now()
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -303,7 +302,12 @@ func (s *Service) process(ctx context.Context, products []sqlc.StoreProduct, str
 	}
 	defer func() { _ = tx.Rollback() }()
 	q := sqlc.New(tx)
-	matched := 0
+
+	// Record every result before moving anything, so merge decisions see what
+	// the whole batch resolved to. Products with an IGDB hit are applied first:
+	// their games exist before the others look for a title.
+	type item struct{ product, igdbID int64 }
+	var hits, misses []item
 	for _, listed := range products {
 		p, err := q.MatchGetProduct(ctx, listed.ID)
 		if errors.Is(err, sql.ErrNoRows) {
@@ -315,20 +319,34 @@ func (s *Service) process(ctx context.Context, products []sqlc.StoreProduct, str
 		if p.MatchLocked != 0 {
 			continue
 		}
-		var id sql.NullInt64
-		if looked {
-			if v := resolve(found, p); v > 0 {
-				id = sql.NullInt64{Int64: v, Valid: true}
-			}
+		it := item{product: p.ID, igdbID: found.resolve(p)}
+		// A sync lookup skips the search fallback, so its misses stay
+		// unchecked for the background job.
+		if it.igdbID > 0 || strict {
 			if _, err := q.MatchMarkProductChecked(ctx, sqlc.MatchMarkProductCheckedParams{
-				IgdbID: id, CheckedAt: sql.NullInt64{Int64: now.Unix(), Valid: true}, ID: p.ID,
+				IgdbID:    sql.NullInt64{Int64: it.igdbID, Valid: it.igdbID > 0},
+				CheckedAt: sql.NullInt64{Int64: now.Unix(), Valid: true}, ID: p.ID,
 			}); err != nil {
 				return 0, fmt.Errorf("matching: mark checked: %w", err)
 			}
 		}
+		if it.igdbID > 0 {
+			hits = append(hits, it)
+		} else {
+			misses = append(misses, it)
+		}
+	}
+
+	matched := 0
+	for _, it := range append(hits, misses...) {
+		// Reload: an earlier item may have moved this product.
+		p, err := q.MatchGetProduct(ctx, it.product)
+		if err != nil {
+			return 0, fmt.Errorf("matching: load product: %w", err)
+		}
 		switch {
-		case id.Valid:
-			if err := attachIGDB(ctx, q, p, id.Int64, now); err != nil {
+		case it.igdbID > 0:
+			if err := attachIGDB(ctx, q, p, it.igdbID, now); err != nil {
 				return 0, err
 			}
 			matched++
@@ -348,6 +366,65 @@ func (s *Service) process(ctx context.Context, products []sqlc.StoreProduct, str
 	return matched, nil
 }
 
+// lookups is what IGDB answered for a batch.
+type lookups struct {
+	refs   map[igdb.ExternalRef]int64
+	titles map[string]int64
+}
+
+// resolve returns the IGDB game of a product: its external ids first, tried in
+// order of reliability, then its title; 0 when neither resolved.
+func (l lookups) resolve(p sqlc.StoreProduct) int64 {
+	if id := resolveRefs(l.refs, p); id > 0 {
+		return id
+	}
+	return l.titles[p.Title]
+}
+
+// lookup asks IGDB about a batch: external ids first (highest confidence),
+// then slugs and names for the products those did not resolve. strict also
+// allows the search fallback and returns lookup errors.
+func (s *Service) lookup(ctx context.Context, products []sqlc.StoreProduct, strict bool) (lookups, error) {
+	var out lookups
+	if !s.IGDBEnabled() {
+		return out, nil
+	}
+	var refs []igdb.ExternalRef
+	for _, p := range products {
+		if p.MatchLocked == 0 {
+			refs = append(refs, productRefs(p)...)
+		}
+	}
+	fail := func(err error) (lookups, error) {
+		if strict || ctx.Err() != nil {
+			return lookups{}, err
+		}
+		s.log.WarnContext(ctx, "matching: IGDB lookup failed, matching by title", "err", err)
+		return out, nil
+	}
+	if len(refs) > 0 {
+		res, err := s.igdb.LookupExternal(ctx, refs)
+		if err != nil {
+			return fail(err)
+		}
+		out.refs = res
+	}
+	var titles []string
+	for _, p := range products {
+		if p.MatchLocked == 0 && resolveRefs(out.refs, p) == 0 {
+			titles = append(titles, p.Title)
+		}
+	}
+	if len(titles) > 0 {
+		res, err := s.igdb.LookupByTitles(ctx, titles, Normalize, strict)
+		if err != nil {
+			return fail(err)
+		}
+		out.titles = res
+	}
+	return out, nil
+}
+
 // productRefs reads the connector's external ids stored on the product.
 func productRefs(p sqlc.StoreProduct) []igdb.ExternalRef {
 	if !p.ExternalIds.Valid || p.ExternalIds.String == "" {
@@ -360,9 +437,9 @@ func productRefs(p sqlc.StoreProduct) []igdb.ExternalRef {
 	return igdb.RefsFor(ids)
 }
 
-// resolve returns the IGDB game a product's references resolved to, trying
-// them in order of reliability; 0 when none resolved.
-func resolve(found map[igdb.ExternalRef]int64, p sqlc.StoreProduct) int64 {
+// resolveRefs returns the IGDB game a product's references resolved to; 0
+// when none did.
+func resolveRefs(found map[igdb.ExternalRef]int64, p sqlc.StoreProduct) int64 {
 	for _, ref := range productRefs(p) {
 		if id := found[ref]; id > 0 {
 			return id
@@ -376,16 +453,23 @@ func resolve(found map[igdb.ExternalRef]int64, p sqlc.StoreProduct) int64 {
 //  1. A game with that igdb_id exists: join it.
 //  2. Otherwise the product's current game adopts the id when it has none and
 //     none of its other products resolved to a different IGDB game.
-//  3. Otherwise the product moves to a new game that carries the id.
+//  3. Otherwise a game without an id that has the product's title, no locked
+//     product and no product resolved elsewhere adopts the id.
+//  4. Otherwise the product moves to a new game that carries the id.
 //
-// A game left without products is deleted, and its hidden-game rows follow
-// the product to its new game. Re-running with the same input changes
-// nothing.
+// Other such same-title games are absorbed into the result. A game left without
+// products is deleted, and its hidden-game rows follow the product to its new
+// game. Re-running with the same input changes nothing.
 func attachIGDB(ctx context.Context, q *sqlc.Queries, p sqlc.StoreProduct, igdbID int64, now time.Time) error {
-	target, err := q.MatchGameByIGDB(ctx, sql.NullInt64{Int64: igdbID, Valid: true})
+	key := titleKey(p.Title)
+	nid := sql.NullInt64{Int64: igdbID, Valid: true}
+	target, err := q.MatchGameByIGDB(ctx, nid)
 	switch {
 	case err == nil:
-		return moveProduct(ctx, q, p, target.ID, now)
+		if err := moveProduct(ctx, q, p, target.ID, now); err != nil {
+			return err
+		}
+		return absorbTwins(ctx, q, target.ID, nid, now, key, target.NormalizedTitle)
 	case !errors.Is(err, sql.ErrNoRows):
 		return fmt.Errorf("matching: find igdb game: %w", err)
 	}
@@ -397,18 +481,29 @@ func attachIGDB(ctx context.Context, q *sqlc.Queries, p sqlc.StoreProduct, igdbI
 		}
 		if !cur.IgdbID.Valid {
 			conflicts, err := q.MatchSiblingConflicts(ctx, sqlc.MatchSiblingConflictsParams{
-				GameID: p.GameID, ID: p.ID, IgdbID: sql.NullInt64{Int64: igdbID, Valid: true},
+				GameID: p.GameID, ID: p.ID, IgdbID: nid,
 			})
 			if err != nil {
 				return fmt.Errorf("matching: sibling check: %w", err)
 			}
 			if conflicts == 0 {
-				if _, err := q.MatchSetGameIGDB(ctx, sqlc.MatchSetGameIGDBParams{IgdbID: sql.NullInt64{Int64: igdbID, Valid: true}, ID: cur.ID}); err != nil {
-					return fmt.Errorf("matching: set igdb id: %w", err)
+				if err := adoptGame(ctx, q, p, cur.ID, nid, now); err != nil {
+					return err
 				}
-				return markProduct(ctx, q, p, cur.ID, now)
+				return absorbTwins(ctx, q, cur.ID, nid, now, key, cur.NormalizedTitle)
 			}
 		}
+	}
+
+	twins, err := unclaimedByTitle(ctx, q, key, nid)
+	if err != nil {
+		return err
+	}
+	if len(twins) > 0 {
+		if err := adoptGame(ctx, q, p, twins[0].ID, nid, now); err != nil {
+			return err
+		}
+		return absorbTwins(ctx, q, twins[0].ID, nid, now, key)
 	}
 
 	title := p.Title
@@ -417,7 +512,7 @@ func attachIGDB(ctx context.Context, q *sqlc.Queries, p sqlc.StoreProduct, igdbI
 	}
 	gameID, err := q.MatchInsertIGDBGame(ctx, sqlc.MatchInsertIGDBGameParams{
 		Title: title, SortTitle: SortTitle(title), NormalizedTitle: titleKey(title),
-		IgdbID:    sql.NullInt64{Int64: igdbID, Valid: true},
+		IgdbID:    nid,
 		CoverUrl:  nullable(p.CoverUrl),
 		HeroUrl:   nullable(p.HeroUrl),
 		CreatedAt: now.Unix(),
@@ -426,6 +521,80 @@ func attachIGDB(ctx context.Context, q *sqlc.Queries, p sqlc.StoreProduct, igdbI
 		return fmt.Errorf("matching: create igdb game: %w", err)
 	}
 	return moveProduct(ctx, q, p, gameID, now)
+}
+
+// adoptGame gives gameID the IGDB id and attaches p to it.
+func adoptGame(ctx context.Context, q *sqlc.Queries, p sqlc.StoreProduct, gameID int64, igdbID sql.NullInt64, now time.Time) error {
+	if _, err := q.MatchSetGameIGDB(ctx, sqlc.MatchSetGameIGDBParams{IgdbID: igdbID, ID: gameID}); err != nil {
+		return fmt.Errorf("matching: set igdb id: %w", err)
+	}
+	return moveProduct(ctx, q, p, gameID, now)
+}
+
+// unclaimedByTitle lists the games without an IGDB id that may stand for IGDB
+// game igdbID under title key. Symbol-only titles are never compared.
+func unclaimedByTitle(ctx context.Context, q *sqlc.Queries, key string, igdbID sql.NullInt64) ([]sqlc.MatchListUnclaimedByTitleRow, error) {
+	if strings.HasPrefix(key, "~") {
+		return nil, nil
+	}
+	rows, err := q.MatchListUnclaimedByTitle(ctx, sqlc.MatchListUnclaimedByTitleParams{NormalizedTitle: key, IgdbID: igdbID})
+	if err != nil {
+		return nil, fmt.Errorf("matching: find unclaimed games: %w", err)
+	}
+	return rows, nil
+}
+
+// absorbTwins merges unclaimed duplicates with one of the title keys into the
+// IGDB game target. A title another IGDB game also carries is ambiguous and
+// absorbs nothing.
+func absorbTwins(ctx context.Context, q *sqlc.Queries, target int64, igdbID sql.NullInt64, now time.Time, keys ...string) error {
+	for _, key := range slices.Compact(keys) {
+		others, err := q.MatchCountOtherIGDBByTitle(ctx, sqlc.MatchCountOtherIGDBByTitleParams{ID: target, Title: key})
+		if err != nil {
+			return fmt.Errorf("matching: count same-title games: %w", err)
+		}
+		if others > 0 {
+			continue
+		}
+		twins, err := unclaimedByTitle(ctx, q, key, igdbID)
+		if err != nil {
+			return err
+		}
+		for _, t := range twins {
+			if err := absorbGame(ctx, q, t.ID, target, t.CoverUrl, t.HeroUrl, now); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// absorbGame moves the unlocked products of source into target, fills artwork
+// target lacks and deletes source once it is empty.
+func absorbGame(ctx context.Context, q *sqlc.Queries, source, target int64, cover, hero sql.NullString, now time.Time) error {
+	if err := q.MatchMoveUnlockedProducts(ctx, sqlc.MatchMoveUnlockedProductsParams{
+		TargetID:  sql.NullInt64{Int64: target, Valid: true},
+		MatchedAt: sql.NullInt64{Int64: now.Unix(), Valid: true},
+		SourceID:  sql.NullInt64{Int64: source, Valid: true},
+	}); err != nil {
+		return fmt.Errorf("matching: move products: %w", err)
+	}
+	if err := fillArtwork(ctx, q, target, cover, hero); err != nil {
+		return err
+	}
+	return dropIfEmpty(ctx, q, source, target)
+}
+
+// fillArtwork backfills artwork a game lacks, never replacing any (D28).
+func fillArtwork(ctx context.Context, q *sqlc.Queries, gameID int64, cover, hero sql.NullString) error {
+	cover, hero = nullable(cover), nullable(hero)
+	if !cover.Valid && !hero.Valid {
+		return nil
+	}
+	if err := q.MatchFillGameArtwork(ctx, sqlc.MatchFillGameArtworkParams{ID: gameID, CoverUrl: cover, HeroUrl: hero}); err != nil {
+		return fmt.Errorf("matching: fill artwork: %w", err)
+	}
+	return nil
 }
 
 // markProduct records match_source igdb for a product already in gameID.
@@ -444,10 +613,13 @@ func markProduct(ctx context.Context, q *sqlc.Queries, p sqlc.StoreProduct, game
 	return nil
 }
 
-// moveProduct attaches p to gameID and deletes the game it left when that
-// game is now empty.
+// moveProduct attaches p to gameID, fills artwork that game lacks and deletes
+// the game p left when it is now empty.
 func moveProduct(ctx context.Context, q *sqlc.Queries, p sqlc.StoreProduct, gameID int64, now time.Time) error {
 	if err := markProduct(ctx, q, p, gameID, now); err != nil {
+		return err
+	}
+	if err := fillArtwork(ctx, q, gameID, p.CoverUrl, p.HeroUrl); err != nil {
 		return err
 	}
 	if p.GameID.Valid && p.GameID.Int64 != gameID {

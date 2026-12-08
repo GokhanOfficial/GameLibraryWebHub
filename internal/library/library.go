@@ -102,6 +102,8 @@ type Card struct {
 	LastPlayedAt    *time.Time  `json:"lastPlayedAt"`
 	Genres          []string    `json:"genres"`
 	ReleaseYear     *int64      `json:"releaseYear"`
+	Summary         *string     `json:"summary"`
+	ReleaseDate     *string     `json:"releaseDate"`
 }
 
 type Snapshot struct {
@@ -285,6 +287,7 @@ func (s *Service) card(g sqlc.Game, a *agg, order map[int64]int) Card {
 		CoverURL: s.img(g.CoverUrl), HeroURL: s.img(g.HeroUrl),
 		Mine: len(a.mine) > 0, MyStores: storeList(a.mine),
 		Genres: parseGenres(g.Genres), ReleaseYear: releaseYear(g.ReleaseDate),
+		Summary: optString(g.Summary), ReleaseDate: optString(g.ReleaseDate),
 	}
 	uids := make([]int64, 0, len(a.owners))
 	for u := range a.owners {
@@ -317,6 +320,14 @@ func (s *Service) img(n sql.NullString) *string {
 		return nil
 	}
 	return s.signer.OptionalURL(n.String)
+}
+
+// optString maps a NULL or empty column to JSON null.
+func optString(n sql.NullString) *string {
+	if !n.Valid || n.String == "" {
+		return nil
+	}
+	return &n.String
 }
 
 func parseGenres(raw string) []string {
@@ -603,15 +614,9 @@ func (s *Service) Game(ctx context.Context, userID int64, sc Scope, gameID int64
 		ID: card.ID, Title: card.Title, SortTitle: card.SortTitle, CoverURL: card.CoverURL, HeroURL: card.HeroURL,
 		Mine: card.Mine, MyStores: card.MyStores, PlaytimeMinutes: card.PlaytimeMinutes, LastPlayedAt: card.LastPlayedAt,
 		Genres: card.Genres, ReleaseYear: card.ReleaseYear,
+		Summary: card.Summary, ReleaseDate: card.ReleaseDate,
 		StoreLinks: []StoreLink{}, Owners: []DetailOwner{},
 	}
-	if g.Summary.Valid {
-		det.Summary = &g.Summary.String
-	}
-	if g.ReleaseDate.Valid {
-		det.ReleaseDate = &g.ReleaseDate.String
-	}
-
 	info := map[int64]sqlc.LibGroupMembersRow{}
 	for _, m := range d.members {
 		info[m.ID] = m

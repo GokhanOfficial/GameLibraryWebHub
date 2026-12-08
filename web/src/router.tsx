@@ -31,8 +31,11 @@ const appRoute = createRoute({
   getParentRoute: () => rootRoute,
   id: 'app',
   beforeLoad: async ({ context: { queryClient } }) => {
-    const status = await queryClient.ensureQueryData(setupStatusQuery)
-    if (status.needsSetup) throw redirect({ to: '/setup' })
+    // A cached session proves setup is done, so only probe it when there is none.
+    if (!queryClient.getQueryData(meQuery.queryKey)) {
+      const status = await queryClient.ensureQueryData(setupStatusQuery)
+      if (status.needsSetup) throw redirect({ to: '/setup' })
+    }
     const me = await queryClient.ensureQueryData(meQuery)
     if (!me) throw redirect({ to: '/login' })
   },
@@ -143,6 +146,8 @@ export function createAppRouter(queryClient: QueryClient) {
     parseSearch,
     stringifySearch,
     defaultPreload: 'intent',
+    // Back/Forward return to where the page was; new routes still start at the top.
+    scrollRestoration: true,
   })
 }
 

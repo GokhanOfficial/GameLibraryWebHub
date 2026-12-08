@@ -99,12 +99,44 @@ func Quote(s string) string {
 	return b.String()
 }
 
+// versionParent is a game's version_parent, which IGDB sends as a plain id or,
+// when expanded, as {id, version_parent}. ID is the root of what was sent, so
+// an edition of an edition resolves to the base game (two hops).
+type versionParent struct{ ID int64 }
+
+// UnmarshalJSON accepts both shapes.
+func (v *versionParent) UnmarshalJSON(b []byte) error {
+	if len(b) == 0 || b[0] != '{' {
+		return json.Unmarshal(b, &v.ID)
+	}
+	var o struct {
+		ID     int64          `json:"id"`
+		Parent *versionParent `json:"version_parent"`
+	}
+	if err := json.Unmarshal(b, &o); err != nil {
+		return err
+	}
+	v.ID = o.ID
+	if o.Parent != nil && o.Parent.ID > 0 {
+		v.ID = o.Parent.ID
+	}
+	return nil
+}
+
+// canonicalID is the version parent when there is one, else the game itself.
+func canonicalID(id int64, parent *versionParent) int64 {
+	if parent != nil && parent.ID > 0 {
+		return parent.ID
+	}
+	return id
+}
+
 type externalGameRow struct {
 	UID    string `json:"uid"`
 	Source int    `json:"external_game_source"`
 	Game   *struct {
-		ID            int64 `json:"id"`
-		VersionParent int64 `json:"version_parent"`
+		ID            int64          `json:"id"`
+		VersionParent *versionParent `json:"version_parent"`
 	} `json:"game"`
 }
 
@@ -141,7 +173,7 @@ func (c *Client) LookupExternal(ctx context.Context, refs []ExternalRef) (map[Ex
 			for i, u := range chunk {
 				quoted[i] = Quote(u)
 			}
-			body := fmt.Sprintf("fields uid,external_game_source,game.id,game.version_parent; where external_game_source = %d & uid = (%s) & game != null; limit %d;",
+			body := fmt.Sprintf("fields uid,external_game_source,game.id,game.version_parent.id,game.version_parent.version_parent; where external_game_source = %d & uid = (%s) & game != null; limit %d;",
 				src, strings.Join(quoted, ","), pageLimit)
 			data, err := c.query(ctx, "external_games", body)
 			if err != nil {
@@ -159,10 +191,7 @@ func (c *Client) LookupExternal(ctx context.Context, refs []ExternalRef) (map[Ex
 				if !seen[ref] {
 					continue // not asked for
 				}
-				id := row.Game.ID
-				if row.Game.VersionParent > 0 {
-					id = row.Game.VersionParent
-				}
+				id := canonicalID(row.Game.ID, row.Game.VersionParent)
 				if cur, ok := out[ref]; !ok || id < cur {
 					out[ref] = id
 				}

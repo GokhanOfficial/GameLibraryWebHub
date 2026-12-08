@@ -321,9 +321,7 @@ func TestOwnershipTransferKillsOldInvites(t *testing.T) {
 	w := newWorld(t)
 	alice, bob := w.newUser("alice"), w.newUser("bobby")
 	gid := w.newGroup(alice, "Crew")
-	if st, _, _ := alice.call("POST", "/api/v1/groups/"+gid+"/members", map[string]string{"username": "bobby"}); st != 201 {
-		t.Fatal("add member failed")
-	}
+	w.addMember(alice, bob, gid, "bobby")
 	_, gb, _ := alice.call("POST", "/api/v1/groups/"+gid+"/invites", map[string]int{"maxUses": 2, "expiresInHours": 5})
 	tok := inviteToken(t, gb)
 	anon := newClient(t, w.srv)

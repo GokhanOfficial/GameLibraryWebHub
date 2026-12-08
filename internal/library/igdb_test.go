@@ -19,6 +19,9 @@ func (stubIGDB) Configured() bool { return true }
 func (stubIGDB) LookupExternal(context.Context, []igdb.ExternalRef) (map[igdb.ExternalRef]int64, error) {
 	return nil, nil
 }
+func (stubIGDB) LookupByTitles(context.Context, []string, func(string) string, bool) (map[string]int64, error) {
+	return nil, nil
+}
 func (s stubIGDB) Games(_ context.Context, ids []int64) (map[int64]igdb.Game, error) {
 	out := map[int64]igdb.Game{}
 	for _, id := range ids {

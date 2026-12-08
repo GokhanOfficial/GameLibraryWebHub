@@ -60,12 +60,95 @@ func (q *Queries) CreateGroup(ctx context.Context, arg CreateGroupParams) (int64
 	return id, err
 }
 
+const createGroupJoinRequest = `-- name: CreateGroupJoinRequest :exec
+INSERT OR IGNORE INTO group_join_requests (group_id, target_user_id, invited_by, created_at)
+VALUES (?, ?, ?, ?)
+`
+
+type CreateGroupJoinRequestParams struct {
+	GroupID      int64
+	TargetUserID int64
+	InvitedBy    int64
+	CreatedAt    int64
+}
+
+func (q *Queries) CreateGroupJoinRequest(ctx context.Context, arg CreateGroupJoinRequestParams) error {
+	_, err := q.db.ExecContext(ctx, createGroupJoinRequest,
+		arg.GroupID,
+		arg.TargetUserID,
+		arg.InvitedBy,
+		arg.CreatedAt,
+	)
+	return err
+}
+
 const deleteGroup = `-- name: DeleteGroup :exec
 DELETE FROM groups WHERE id = ?
 `
 
 func (q *Queries) DeleteGroup(ctx context.Context, id int64) error {
 	_, err := q.db.ExecContext(ctx, deleteGroup, id)
+	return err
+}
+
+const deleteGroupJoinRequestByGroupAndTarget = `-- name: DeleteGroupJoinRequestByGroupAndTarget :exec
+DELETE FROM group_join_requests WHERE group_id = ? AND target_user_id = ?
+`
+
+type DeleteGroupJoinRequestByGroupAndTargetParams struct {
+	GroupID      int64
+	TargetUserID int64
+}
+
+func (q *Queries) DeleteGroupJoinRequestByGroupAndTarget(ctx context.Context, arg DeleteGroupJoinRequestByGroupAndTargetParams) error {
+	_, err := q.db.ExecContext(ctx, deleteGroupJoinRequestByGroupAndTarget, arg.GroupID, arg.TargetUserID)
+	return err
+}
+
+const deleteGroupJoinRequestByID = `-- name: DeleteGroupJoinRequestByID :execrows
+DELETE FROM group_join_requests WHERE id = ?
+`
+
+func (q *Queries) DeleteGroupJoinRequestByID(ctx context.Context, id int64) (int64, error) {
+	result, err := q.db.ExecContext(ctx, deleteGroupJoinRequestByID, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const deleteGroupJoinRequestForTarget = `-- name: DeleteGroupJoinRequestForTarget :execrows
+DELETE FROM group_join_requests WHERE id = ? AND target_user_id = ?
+`
+
+type DeleteGroupJoinRequestForTargetParams struct {
+	ID           int64
+	TargetUserID int64
+}
+
+func (q *Queries) DeleteGroupJoinRequestForTarget(ctx context.Context, arg DeleteGroupJoinRequestForTargetParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, deleteGroupJoinRequestForTarget, arg.ID, arg.TargetUserID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const deleteGroupJoinRequestsByGroup = `-- name: DeleteGroupJoinRequestsByGroup :exec
+DELETE FROM group_join_requests WHERE group_id = ?
+`
+
+func (q *Queries) DeleteGroupJoinRequestsByGroup(ctx context.Context, groupID int64) error {
+	_, err := q.db.ExecContext(ctx, deleteGroupJoinRequestsByGroup, groupID)
+	return err
+}
+
+const deleteGroupJoinRequestsByUser = `-- name: DeleteGroupJoinRequestsByUser :exec
+DELETE FROM group_join_requests WHERE invited_by = ?1 OR target_user_id = ?1
+`
+
+func (q *Queries) DeleteGroupJoinRequestsByUser(ctx context.Context, userID int64) error {
+	_, err := q.db.ExecContext(ctx, deleteGroupJoinRequestsByUser, userID)
 	return err
 }
 
@@ -81,6 +164,53 @@ func (q *Queries) GetGroup(ctx context.Context, id int64) (Group, error) {
 		&i.Name,
 		&i.CreatedBy,
 		&i.CreatedAt,
+	)
+	return i, err
+}
+
+const getGroupJoinRequest = `-- name: GetGroupJoinRequest :one
+SELECT r.id, r.group_id, r.target_user_id, r.invited_by, r.created_at,
+       g.name AS group_name, g.created_at AS group_created_at,
+       tu.disabled_at AS target_disabled_at,
+       iu.disabled_at AS inviter_disabled_at,
+       gm.role AS inviter_group_role
+FROM group_join_requests r
+JOIN groups g ON g.id = r.group_id
+JOIN users tu ON tu.id = r.target_user_id
+LEFT JOIN users iu ON iu.id = r.invited_by
+LEFT JOIN group_members gm ON gm.group_id = r.group_id AND gm.user_id = r.invited_by
+WHERE r.id = ?
+`
+
+type GetGroupJoinRequestRow struct {
+	ID                int64
+	GroupID           int64
+	TargetUserID      int64
+	InvitedBy         int64
+	CreatedAt         int64
+	GroupName         string
+	GroupCreatedAt    int64
+	TargetDisabledAt  sql.NullInt64
+	InviterDisabledAt sql.NullInt64
+	InviterGroupRole  sql.NullString
+}
+
+// Loads one join request with current group, target and inviter authority so
+// accept-time checks run against the same transaction snapshot.
+func (q *Queries) GetGroupJoinRequest(ctx context.Context, id int64) (GetGroupJoinRequestRow, error) {
+	row := q.db.QueryRowContext(ctx, getGroupJoinRequest, id)
+	var i GetGroupJoinRequestRow
+	err := row.Scan(
+		&i.ID,
+		&i.GroupID,
+		&i.TargetUserID,
+		&i.InvitedBy,
+		&i.CreatedAt,
+		&i.GroupName,
+		&i.GroupCreatedAt,
+		&i.TargetDisabledAt,
+		&i.InviterDisabledAt,
+		&i.InviterGroupRole,
 	)
 	return i, err
 }
@@ -138,6 +268,63 @@ func (q *Queries) ListGroupMembers(ctx context.Context, groupID int64) ([]ListGr
 			&i.JoinedAt,
 			&i.DisplayName,
 			&i.AvatarHue,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listIncomingGroupJoinRequests = `-- name: ListIncomingGroupJoinRequests :many
+SELECT r.id, r.group_id, g.name AS group_name,
+       r.invited_by, u.display_name AS inviter_display_name, u.avatar_hue AS inviter_avatar_hue,
+       r.created_at
+FROM group_join_requests r
+JOIN groups g ON g.id = r.group_id
+JOIN users u ON u.id = r.invited_by
+JOIN group_members gm ON gm.group_id = r.group_id AND gm.user_id = r.invited_by
+WHERE r.target_user_id = ?
+  AND u.disabled_at IS NULL
+  AND gm.role = 'owner'
+ORDER BY r.created_at DESC, r.id DESC
+`
+
+type ListIncomingGroupJoinRequestsRow struct {
+	ID                 int64
+	GroupID            int64
+	GroupName          string
+	InvitedBy          int64
+	InviterDisplayName string
+	InviterAvatarHue   int64
+	CreatedAt          int64
+}
+
+// Incoming join requests for a target user whose inviter is still an enabled
+// owner of the group.
+func (q *Queries) ListIncomingGroupJoinRequests(ctx context.Context, targetUserID int64) ([]ListIncomingGroupJoinRequestsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listIncomingGroupJoinRequests, targetUserID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListIncomingGroupJoinRequestsRow
+	for rows.Next() {
+		var i ListIncomingGroupJoinRequestsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.GroupID,
+			&i.GroupName,
+			&i.InvitedBy,
+			&i.InviterDisplayName,
+			&i.InviterAvatarHue,
+			&i.CreatedAt,
 		); err != nil {
 			return nil, err
 		}

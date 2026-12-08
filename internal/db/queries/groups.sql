@@ -84,3 +84,52 @@ WHERE default_group_id = sqlc.arg(group_id);
 
 -- name: SetUserDefaultGroup :exec
 UPDATE users SET default_group_id = ? WHERE id = ?;
+
+-- name: CreateGroupJoinRequest :exec
+INSERT OR IGNORE INTO group_join_requests (group_id, target_user_id, invited_by, created_at)
+VALUES (?, ?, ?, ?);
+
+-- Incoming join requests for a target user whose inviter is still an enabled
+-- owner of the group.
+-- name: ListIncomingGroupJoinRequests :many
+SELECT r.id, r.group_id, g.name AS group_name,
+       r.invited_by, u.display_name AS inviter_display_name, u.avatar_hue AS inviter_avatar_hue,
+       r.created_at
+FROM group_join_requests r
+JOIN groups g ON g.id = r.group_id
+JOIN users u ON u.id = r.invited_by
+JOIN group_members gm ON gm.group_id = r.group_id AND gm.user_id = r.invited_by
+WHERE r.target_user_id = ?
+  AND u.disabled_at IS NULL
+  AND gm.role = 'owner'
+ORDER BY r.created_at DESC, r.id DESC;
+
+-- Loads one join request with current group, target and inviter authority so
+-- accept-time checks run against the same transaction snapshot.
+-- name: GetGroupJoinRequest :one
+SELECT r.id, r.group_id, r.target_user_id, r.invited_by, r.created_at,
+       g.name AS group_name, g.created_at AS group_created_at,
+       tu.disabled_at AS target_disabled_at,
+       iu.disabled_at AS inviter_disabled_at,
+       gm.role AS inviter_group_role
+FROM group_join_requests r
+JOIN groups g ON g.id = r.group_id
+JOIN users tu ON tu.id = r.target_user_id
+LEFT JOIN users iu ON iu.id = r.invited_by
+LEFT JOIN group_members gm ON gm.group_id = r.group_id AND gm.user_id = r.invited_by
+WHERE r.id = ?;
+
+-- name: DeleteGroupJoinRequestByID :execrows
+DELETE FROM group_join_requests WHERE id = ?;
+
+-- name: DeleteGroupJoinRequestForTarget :execrows
+DELETE FROM group_join_requests WHERE id = ? AND target_user_id = ?;
+
+-- name: DeleteGroupJoinRequestByGroupAndTarget :exec
+DELETE FROM group_join_requests WHERE group_id = ? AND target_user_id = ?;
+
+-- name: DeleteGroupJoinRequestsByGroup :exec
+DELETE FROM group_join_requests WHERE group_id = ?;
+
+-- name: DeleteGroupJoinRequestsByUser :exec
+DELETE FROM group_join_requests WHERE invited_by = sqlc.arg(user_id) OR target_user_id = sqlc.arg(user_id);

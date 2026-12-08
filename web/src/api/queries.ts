@@ -37,6 +37,7 @@ export const keys = {
   groups: ['groups'] as const,
   group: (id: number) => ['group', id] as const,
   groupInvites: (id: number) => ['group', id, 'invites'] as const,
+  groupRequests: ['group-requests'] as const,
   sessions: ['sessions'] as const,
   adminUsers: ['admin', 'users'] as const,
   adminInvites: ['admin', 'invites'] as const,
@@ -67,7 +68,9 @@ export const meQuery = queryOptions({
 export const setupStatusQuery = queryOptions({
   queryKey: keys.setup,
   queryFn: () => get<SetupStatus>('/setup/status'),
-  staleTime: 60_000,
+  staleTime: 5 * 60_000,
+  // Nothing observes this inside the app; never collect it, or the route guard would block on a refetch.
+  gcTime: Infinity,
 })
 
 export const oidcPendingQuery = queryOptions({
@@ -102,7 +105,8 @@ export const gameQuery = (id: number, scope: string) =>
     queryKey: keys.game(id, scope),
     queryFn: ({ signal }) =>
       get<GameDetail>(`/games/${id}?scope=${encodeURIComponent(scope)}`, signal),
-    staleTime: 30_000,
+    staleTime: 5 * 60_000,
+    retry: false,
   })
 
 export const accountsQuery = queryOptions({

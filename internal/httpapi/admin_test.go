@@ -115,9 +115,7 @@ func TestDeletingOwnerTransfersGroups(t *testing.T) {
 	w := newWorld(t)
 	alice, bob := w.newUser("alice"), w.newUser("bob")
 	gid := w.newGroup(alice, "Crew")
-	if st, _, _ := alice.call("POST", "/api/v1/groups/"+gid+"/members", map[string]string{"username": "bob"}); st != 201 {
-		t.Fatal("add bob")
-	}
+	w.addMember(alice, bob, gid, "bob")
 	solo := w.newGroup(alice, "Solo")
 	if st, _, _ := w.admin.call("DELETE", "/api/v1/admin/users/"+userID(t, alice), nil); st != 204 {
 		t.Fatal("delete alice")

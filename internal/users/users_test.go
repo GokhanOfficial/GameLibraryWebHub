@@ -216,6 +216,27 @@ func TestDeleteGuards(t *testing.T) {
 	}
 }
 
+func (e *env) addMember(owner, target, groupID int64, username string) {
+	e.t.Helper()
+	ctx := context.Background()
+	if err := e.groups.SendJoinRequest(ctx, owner, groupID, username); err != nil {
+		e.t.Fatal(err)
+	}
+	reqs, err := e.groups.ListJoinRequests(ctx, target)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	for _, r := range reqs {
+		if r.GroupID == groupID {
+			if _, err := e.groups.AcceptJoinRequest(ctx, target, r.ID); err != nil {
+				e.t.Fatal(err)
+			}
+			return
+		}
+	}
+	e.t.Fatalf("missing join request for %q in group %d", username, groupID)
+}
+
 func TestDeleteRemovesUserDataAndSettlesOwnedGroups(t *testing.T) {
 	e := newEnv(t)
 	ctx := context.Background()
@@ -224,12 +245,8 @@ func TestDeleteRemovesUserDataAndSettlesOwnedGroups(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := e.groups.AddMember(ctx, owner, shared.ID, "carol"); err != nil {
-		t.Fatal(err)
-	}
-	if err := e.groups.AddMember(ctx, owner, shared.ID, "dave"); err != nil {
-		t.Fatal(err)
-	}
+	e.addMember(owner, carol, shared.ID, "carol")
+	e.addMember(owner, dave, shared.ID, "dave")
 	solo, err := e.groups.Create(ctx, owner, "Solo")
 	if err != nil {
 		t.Fatal(err)
@@ -295,6 +312,12 @@ func TestDisableRevokesTheUsersOutstandingInvites(t *testing.T) {
 	e.invite(bob, "group", g.ID, "bob-group")
 	e.invite(bob, "instance", nil, "bob-instance")
 	e.invite(carol, "group", cg.ID, "carol-group")
+	if err := e.groups.SendJoinRequest(ctx, bob, g.ID, "carol"); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.groups.SendJoinRequest(ctx, carol, cg.ID, "bob"); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := e.svc.Patch(ctx, admin, bob, PatchInput{Disabled: ptr(true)}); err != nil {
 		t.Fatal(err)
 	}
@@ -304,17 +327,31 @@ func TestDisableRevokesTheUsersOutstandingInvites(t *testing.T) {
 	if e.revoked("carol-group") {
 		t.Fatal("other users' invites must be untouched")
 	}
+	if reqs, _ := e.groups.ListJoinRequests(ctx, carol); len(reqs) != 0 {
+		t.Fatalf("disabling inviter must delete their pending join requests: %+v", reqs)
+	}
+	if _, err := e.svc.Patch(ctx, admin, bob, PatchInput{Disabled: ptr(false)}); err != nil {
+		t.Fatal(err)
+	}
+	if reqs, _ := e.groups.ListJoinRequests(ctx, carol); len(reqs) != 0 {
+		t.Fatalf("re-enabling inviter must not restore old join requests: %+v", reqs)
+	}
+	if reqs, _ := e.groups.ListJoinRequests(ctx, bob); len(reqs) != 0 {
+		t.Fatalf("disabling target must delete their pending join requests: %+v", reqs)
+	}
 }
 
 func TestDeleteRevokesTheUsersInvitesAndGroupInvitesOfTransferredGroups(t *testing.T) {
 	e := newEnv(t)
 	ctx := context.Background()
 	admin, bob, carol := e.user("admin", "admin"), e.user("bob", "user"), e.user("carol", "user")
+	dave := e.user("dave", "user")
 	g, err := e.groups.Create(ctx, bob, "Crew")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := e.groups.AddMember(ctx, bob, g.ID, "carol"); err != nil {
+	e.addMember(bob, carol, g.ID, "carol")
+	if err := e.groups.SendJoinRequest(ctx, bob, g.ID, "dave"); err != nil {
 		t.Fatal(err)
 	}
 	e.invite(bob, "group", g.ID, "bob-group")
@@ -327,6 +364,9 @@ func TestDeleteRevokesTheUsersInvitesAndGroupInvitesOfTransferredGroups(t *testi
 		if !e.revoked(tok) {
 			t.Fatalf("invite %q survived the deletion", tok)
 		}
+	}
+	if reqs, _ := e.groups.ListJoinRequests(ctx, dave); len(reqs) != 0 {
+		t.Fatalf("join request survived owner deletion: %+v", reqs)
 	}
 	_ = carol
 }

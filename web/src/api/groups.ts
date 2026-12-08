@@ -2,7 +2,7 @@
 import { queryOptions, useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { del, get, patch, post } from './client'
 import { keys, meQuery } from './queries'
-import type { Group, Invite, InviteCreateBody, InviteCreated } from './types'
+import type { Group, GroupJoinRequest, Invite, InviteCreateBody, InviteCreated } from './types'
 
 export const groupsQuery = queryOptions({
   queryKey: keys.groups,
@@ -18,8 +18,15 @@ export const groupQuery = (id: number) =>
     retry: false,
   })
 
+export const groupRequestsQuery = queryOptions({
+  queryKey: keys.groupRequests,
+  queryFn: async () => (await get<{ requests: GroupJoinRequest[] }>('/group-requests')).requests,
+  staleTime: 30_000,
+})
+
 export const useGroups = () => useQuery(groupsQuery)
 export const useGroup = (id: number) => useQuery(groupQuery(id))
+export const useGroupRequests = (enabled = true) => useQuery({ ...groupRequestsQuery, enabled })
 
 /** Membership changes reach the rail, the pooled library and the default group. */
 function refreshAfterMembership(qc: QueryClient, groupId?: number) {
@@ -60,12 +67,30 @@ export function useRenameGroup(id: number) {
 }
 
 export function useAddMember(id: number) {
+  return useMutation({
+    mutationFn: (username: string) => post<{ status: string }>(`/groups/${id}/members`, { username }),
+  })
+}
+
+export function useAcceptGroupRequest() {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: (username: string) => post<{ group: Group }>(`/groups/${id}/members`, { username }),
-    onSuccess: ({ group }) => {
-      qc.setQueryData(keys.group(id), group)
-      refreshAfterMembership(qc, id)
+    mutationFn: (requestId: number) =>
+      post<{ group: Group }>(`/group-requests/${requestId}/accept`),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: keys.groupRequests })
+      refreshAfterMembership(qc)
+      refreshMe(qc)
+    },
+  })
+}
+
+export function useDeclineGroupRequest() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (requestId: number) => post<void>(`/group-requests/${requestId}/decline`),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: keys.groupRequests })
     },
   })
 }

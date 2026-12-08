@@ -20,7 +20,9 @@ import (
 	"github.com/GokhanOfficial/GeekGameLibrary/internal/auth"
 	"github.com/GokhanOfficial/GeekGameLibrary/internal/db"
 	"github.com/GokhanOfficial/GeekGameLibrary/internal/groups"
+	"github.com/GokhanOfficial/GeekGameLibrary/internal/imgproxy"
 	"github.com/GokhanOfficial/GeekGameLibrary/internal/invites"
+	"github.com/GokhanOfficial/GeekGameLibrary/internal/library"
 	"github.com/GokhanOfficial/GeekGameLibrary/internal/settings"
 	"github.com/GokhanOfficial/GeekGameLibrary/internal/users"
 )
@@ -39,10 +41,11 @@ func newTestServerWith(t *testing.T, dist fs.FS, baseURL string) (*httptest.Serv
 
 // testOpts are the knobs tests turn on top of the default wiring.
 type testOpts struct {
-	setupToken string
-	unlinker   users.AccountUnlinker
-	trusted    []netip.Prefix
-	trustCF    bool
+	setupToken  string
+	unlinker    users.AccountUnlinker
+	trusted     []netip.Prefix
+	trustCF     bool
+	withLibrary bool
 }
 
 func newTestServerOpts(t *testing.T, dist fs.FS, baseURL string, o testOpts) (*httptest.Server, *sql.DB) {
@@ -73,6 +76,10 @@ func newTestServerOpts(t *testing.T, dist fs.FS, baseURL string, o testOpts) (*h
 	if err != nil {
 		t.Fatal(err)
 	}
+	var store StoreDeps
+	if o.withLibrary {
+		store.Library = library.New(conn, imgproxy.NewSigner(bytes.Repeat([]byte{5}, 32)), nil)
+	}
 	srv := httptest.NewServer(NewHandler(Deps{
 		DB: conn, Log: log, Dist: dist, BaseURL: baseURL,
 		Auth:     authSvc,
@@ -82,6 +89,7 @@ func newTestServerOpts(t *testing.T, dist fs.FS, baseURL string, o testOpts) (*h
 		Invites:  invites.New(invites.Deps{DB: conn, Auth: authSvc, Limiter: inviteLimiter, BaseURL: baseURL}),
 		Users:    newUsersService(conn, o),
 		Settings: settingsSvc,
+		Store:    store,
 	}))
 	t.Cleanup(srv.Close)
 	return srv, conn

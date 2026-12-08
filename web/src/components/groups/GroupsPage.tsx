@@ -1,21 +1,31 @@
 import { Link } from '@tanstack/react-router'
-import { Plus, Settings2, Users } from 'lucide-react'
+import { Check, Plus, Settings2, Users, X } from 'lucide-react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useGroups } from '@/api/groups'
+import {
+  useAcceptGroupRequest,
+  useDeclineGroupRequest,
+  useGroupRequests,
+  useGroups,
+} from '@/api/groups'
 import { useMe } from '@/api/queries'
-import { Notice, Page } from '@/components/page/Page'
+import type { GroupJoinRequest } from '@/api/types'
+import { Avatar } from '@/components/member/Avatar'
+import { Notice, Page, Section } from '@/components/page/Page'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { formatDate } from '@/lib/format'
+import { useToast } from '@/components/ui/toast'
+import { errorText } from '@/lib/errors'
+import { formatAgo, formatDate, formatDateTime } from '@/lib/format'
 import { railInitials } from '@/lib/members'
 import { CreateGroupDialog } from './CreateGroupDialog'
 
-/** `/groups`: the groups I belong to, with a way to create one. */
+/** `/groups`: incoming join invitations and the groups I belong to, with a way to create one. */
 export function GroupsPage() {
   const { t, i18n } = useTranslation()
   const locale = i18n.resolvedLanguage ?? 'en'
   const groups = useGroups()
+  const requests = useGroupRequests()
   const me = useMe().data?.user
   const [creating, setCreating] = useState(false)
 
@@ -30,6 +40,9 @@ export function GroupsPage() {
         </Button>
       }
     >
+      {requests.data && requests.data.length > 0 && (
+        <IncomingRequestsSection requests={requests.data} onRefresh={() => void requests.refetch()} />
+      )}
       {groups.isPending ? (
         <Notice role="status">{t('common.loading')}</Notice>
       ) : groups.isError ? (
@@ -88,5 +101,82 @@ export function GroupsPage() {
       )}
       <CreateGroupDialog open={creating} onOpenChange={setCreating} />
     </Page>
+  )
+}
+
+function IncomingRequestsSection({
+  requests,
+  onRefresh,
+}: {
+  requests: GroupJoinRequest[]
+  onRefresh: () => void
+}) {
+  const { t, i18n } = useTranslation()
+  const locale = i18n.resolvedLanguage ?? 'en'
+  const toast = useToast()
+  const accept = useAcceptGroupRequest()
+  const decline = useDeclineGroupRequest()
+  const [busyId, setBusyId] = useState<number | null>(null)
+
+  const handleAccept = (req: GroupJoinRequest) => {
+    setBusyId(req.id)
+    accept.mutate(req.id, {
+      onSuccess: () => toast(t('groups.requests.accepted', { group: req.groupName })),
+      onError: (err) => {
+        toast(errorText(t, err), 'error')
+        onRefresh()
+      },
+      onSettled: () => setBusyId(null),
+    })
+  }
+
+  const handleDecline = (req: GroupJoinRequest) => {
+    setBusyId(req.id)
+    decline.mutate(req.id, {
+      onSuccess: () => toast(t('groups.requests.declined', { group: req.groupName })),
+      onError: (err) => {
+        toast(errorText(t, err), 'error')
+        onRefresh()
+      },
+      onSettled: () => setBusyId(null),
+    })
+  }
+
+  return (
+    <Section title={t('groups.requests.title')} lead={t('groups.requests.lead')}>
+      <ul className="rows" aria-label={t('groups.requests.title')}>
+        {requests.map((req) => {
+          const busy = busyId === req.id
+          return (
+            <li key={req.id} className="row-item">
+              <Avatar name={req.invitedBy.displayName} hue={req.invitedBy.avatarHue} size={40} decorative />
+              <div className="row-main">
+                <div className="row-title">
+                  <b>{req.groupName}</b>
+                </div>
+                <p className="row-sub" title={formatDateTime(req.createdAt, locale)}>
+                  {t('groups.requests.by', {
+                    name: req.invitedBy.displayName,
+                    when: formatAgo(req.createdAt, t, locale),
+                  })}
+                </p>
+              </div>
+              <div className="row-acts">
+                <Button size="sm" disabled={busy} onClick={() => handleAccept(req)}>
+                  <Check size={14} strokeWidth={2.4} aria-hidden="true" />
+                  {t('groups.requests.accept')}
+                  <span className="sr-only-v"> {req.groupName}</span>
+                </Button>
+                <Button size="sm" variant="outline" disabled={busy} onClick={() => handleDecline(req)}>
+                  <X size={14} strokeWidth={2.4} aria-hidden="true" />
+                  {t('groups.requests.decline')}
+                  <span className="sr-only-v"> {req.groupName}</span>
+                </Button>
+              </div>
+            </li>
+          )
+        })}
+      </ul>
+    </Section>
   )
 }

@@ -67,6 +67,8 @@ type GameCard = {
   lastPlayedAt: string | null;      // latest over owners in scope
   genres: string[];
   releaseYear: number | null;
+  summary: string | null;           // game description
+  releaseDate: string | null;       // YYYY-MM-DD
 };
 
 type LibrarySnapshot = {
@@ -89,8 +91,6 @@ type OwnerEntry = {
 };
 
 type GameDetail = GameCard & {
-  summary: string | null;
-  releaseDate: string | null;
   owners: { userId: number; displayName: string; avatarHue: number; entries: OwnerEntry[] }[];
   storeLinks: { store: Store; url: string }[];
   hiddenByMe: boolean;
@@ -147,9 +147,12 @@ Responses are objects with a named envelope (`{"groups": [...]}`, `{"group": {..
 | GET | `/groups/{id}` | `{group}` with `members`; members only |
 | PATCH | `/groups/{id}` | owner: `{name}`; returns `{group}` |
 | DELETE | `/groups/{id}` | owner only; 204 |
-| POST | `/groups/{id}/members` | owner: `{username}` adds an existing, enabled user; 201 `{group}`; `user_not_found` 404, `already_member` 409 |
+| POST | `/groups/{id}/members` | owner: `{username}` sends a consent-based join request; always returns `202 {"status": "sent"}` for valid, nonexistent, disabled, already-pending or already-member usernames (no username enumeration); `400 username_length` / `username_chars` for malformed input |
 | DELETE | `/groups/{id}/members/{userId}` | owner removes, or any member leaves (own id); the owner gets `owner_must_transfer` 409 unless alone, in which case the group is deleted; 204 |
 | POST | `/groups/{id}/owner` | owner: `{userId}` transfers ownership to a member; the old owner stays a member; returns `{group}`; `member_not_found` 404, `already_owner` 409 |
+| GET | `/group-requests` | `{requests: GroupJoinRequest[]}`: pending incoming join requests for the signed-in user whose inviter is still an enabled owner of the group, newest first |
+| POST | `/group-requests/{id}/accept` | target user only: joins the group inside a transaction (verifying group, target and inviter authority), sets `defaultGroupId` if null (D4), deletes the request; returns `200 {group}` (summary); `404 not_found` otherwise |
+| POST | `/group-requests/{id}/decline` | target user only: deletes the pending request without joining; `204`; `404 not_found` otherwise |
 | GET | `/groups/{id}/invites` | owner: `{invites: Invite[]}` (never tokens) |
 | POST | `/groups/{id}/invites` | owner: `{maxUses (1-50), expiresInHours (1-720)}`; 201 `{url, invite}`; the URL is shown once |
 | DELETE | `/groups/{id}/invites/{inviteId}` | owner; idempotent; 204 |
@@ -164,6 +167,13 @@ type Group = {
   members?: { userId: number; displayName: string; avatarHue: number;
               role: "owner" | "member"; joinedAt: string }[];  // GET/POST/PATCH single group
 };
+type GroupJoinRequest = {
+  id: number;
+  groupId: number;
+  groupName: string;
+  invitedBy: { userId: number; displayName: string; avatarHue: number };
+  createdAt: string;
+};
 type Invite = {
   id: number; status: "active" | "expired" | "revoked" | "used";
   maxUses: number; useCount: number; expiresAt: string;
@@ -174,7 +184,7 @@ type Invite = {
 };
 ```
 
-Invite URLs are `GGL_BASE_URL` + `/invite/<token>` (the path alone when no base URL is configured). A dead link (unknown, expired, revoked, used up) is `404 invite_invalid` on accept and signup. Failed attempts count against a per-IP budget of their own (`429 rate_limited`), separate from login's, so spraying invite links cannot lock logins out. An invite is only usable while its creator still holds the authority it was minted with: a group invite needs a creator who still exists, is enabled and still owns the group; an instance invite needs an enabled admin. Otherwise it behaves like a dead link (`404 invite_invalid`, preview `valid: false`). Disabling or deleting a user revokes their invites; transferring a group's ownership (or deleting its owner) revokes that group's invites, so the new owner creates fresh ones.
+Invite URLs are `GGL_BASE_URL` + `/invite/<token>` (the path alone when no base URL is configured). A dead link (unknown, expired, revoked, used up) is `404 invite_invalid` on accept and signup. Failed attempts count against a per-IP budget of their own (`429 rate_limited`), separate from login's, so spraying invite links cannot lock logins out. An invite is only usable while its creator still holds the authority it was minted with: a group invite needs a creator who still exists, is enabled and still owns the group; an instance invite needs an enabled admin. Otherwise it behaves like a dead link (`404 invite_invalid`, preview `valid: false`). Disabling or deleting a user revokes their invites; transferring a group's ownership (or deleting its owner) revokes that group's invites, so the new owner creates fresh ones. Pending username join requests follow the same authority rules: none of the target's library is exposed until they accept, there is no owner-side pending list (to prevent username enumeration), ownership transfer or disabling/deleting the inviter or target removes affected requests, and joining via a group invite link cleans up any redundant pending request for that group.
 
 Default group (D4): a user's first joined group becomes `defaultGroupId` when it is null. When they leave, are removed from, or lose (group deleted) their default group, it moves to their earliest-joined remaining group, or null. `PATCH /me` accepts `defaultGroupId` (a group I belong to, or null); anything else is `400 default_group_invalid`.
 
@@ -302,11 +312,10 @@ A store rate limit during a background sync changes nothing but the next attempt
 | 400 | `group_name_length`, `group_name_chars` | group name is not 1 to 64 characters without control characters |
 | 400 | `invite_max_uses_invalid`, `invite_expiry_invalid` | max uses not 1 to 50, expiry not 1 to 720 hours |
 | 403 | `forbidden` | member who is not the owner calls an owner action |
-| 404 | `not_found` | no such group, or the caller is not a member (indistinguishable on purpose) |
-| 404 | `user_not_found` | `POST /groups/{id}/members` with no such enabled username |
+| 404 | `not_found` | no such group or join request, or the caller is not authorized to see it (indistinguishable on purpose) |
 | 404 | `member_not_found` | the target is not in the group |
 | 404 | `invite_invalid` | dead link: unknown, malformed, expired, revoked, used up, or its creator lost the authority it was minted with |
-| 409 | `already_member` | that person is already in the group |
+| 409 | `already_member` | that person is already in the group (group invite accept) |
 | 409 | `already_owner` | that person already owns the group |
 | 409 | `owner_must_transfer` | the owner tried to leave a group that still has other members |
 | 409 | `instance_invite` | `accept` on an instance invite (it creates accounts instead) |

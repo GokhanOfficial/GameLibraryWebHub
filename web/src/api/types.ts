@@ -61,6 +61,8 @@ export type GameCard = {
   lastPlayedAt: string | null
   genres: string[]
   releaseYear: number | null
+  summary: string | null
+  releaseDate: string | null
 }
 
 export type LibrarySnapshot = {
@@ -94,8 +96,6 @@ export type DetailOwner = {
 
 export type GameDetail = Omit<GameCard, 'owners'> & {
   owners: DetailOwner[]
-  summary: string | null
-  releaseDate: string | null
   storeLinks: { store: Store; url: string }[]
   hiddenByMe: boolean
 }
@@ -169,6 +169,20 @@ export type Group = {
   joinedAt: string
   /** Present on single-group responses only. */
   members?: GroupMember[]
+}
+
+export type GroupJoinRequestInviter = {
+  userId: number
+  displayName: string
+  avatarHue: number
+}
+
+export type GroupJoinRequest = {
+  id: number
+  groupId: number
+  groupName: string
+  invitedBy: GroupJoinRequestInviter
+  createdAt: string
 }
 
 export type InviteStatus = 'active' | 'expired' | 'revoked' | 'used'

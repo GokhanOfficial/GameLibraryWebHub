@@ -69,6 +69,22 @@ type Detail struct {
 	Members []Member
 }
 
+// Inviter is the group owner who sent a join request.
+type Inviter struct {
+	UserID      int64
+	DisplayName string
+	AvatarHue   int64
+}
+
+// JoinRequest is a pending incoming group join request for a target user.
+type JoinRequest struct {
+	ID        int64
+	GroupID   int64
+	GroupName string
+	InvitedBy Inviter
+	CreatedAt time.Time
+}
+
 // ValidateName trims name and checks it is 1 to 64 characters without control
 // characters.
 func ValidateName(name string) (string, error) {
@@ -131,9 +147,10 @@ func (s *Service) Create(ctx context.Context, userID int64, name string) (Summar
 	return Summary{ID: id, Name: name, Role: RoleOwner, MemberCount: 1, CreatedAt: now.UTC().Truncate(time.Second), JoinedAt: now.UTC().Truncate(time.Second)}, nil
 }
 
-// Join adds userID to the group with the role and makes it their default group
-// when they have none. Use it inside the caller's transaction. A user already
-// in the group gives apierr code "already_member".
+// Join adds userID to the group with the role, makes it their default group
+// when they have none, and clears any pending join request for that pair.
+// Use it inside the caller's transaction. A user already in the group gives
+// apierr code "already_member".
 func Join(ctx context.Context, q *sqlc.Queries, groupID, userID int64, role string, now time.Time) error {
 	err := q.AddGroupMember(ctx, sqlc.AddGroupMemberParams{GroupID: groupID, UserID: userID, Role: role, JoinedAt: now.Unix()})
 	if err != nil {
@@ -146,6 +163,11 @@ func Join(ctx context.Context, q *sqlc.Queries, groupID, userID int64, role stri
 		GroupID: sql.NullInt64{Int64: groupID, Valid: true}, UserID: userID,
 	}); err != nil {
 		return fmt.Errorf("groups: set default group: %w", err)
+	}
+	if err := q.DeleteGroupJoinRequestByGroupAndTarget(ctx, sqlc.DeleteGroupJoinRequestByGroupAndTargetParams{
+		GroupID: groupID, TargetUserID: userID,
+	}); err != nil {
+		return fmt.Errorf("groups: clear join request: %w", err)
 	}
 	return nil
 }
@@ -234,21 +256,157 @@ func deleteGroup(ctx context.Context, q *sqlc.Queries, groupID int64) error {
 	return nil
 }
 
-// AddMember adds an existing, enabled user by username (owner only).
-func (s *Service) AddMember(ctx context.Context, userID, groupID int64, username string) error {
+// SendJoinRequest creates a consent-based join request for an existing,
+// enabled user by username (owner only). To avoid username enumeration,
+// nonexistent, disabled, already-member and already-invited usernames all
+// succeed as a no-op; only malformed usernames or unauthorized callers fail.
+func (s *Service) SendJoinRequest(ctx context.Context, userID, groupID int64, username string) error {
+	username = strings.TrimSpace(username)
 	return s.inTx(ctx, func(q *sqlc.Queries) error {
 		if err := requireOwner(ctx, q, userID, groupID); err != nil {
 			return err
 		}
+		if err := auth.ValidateUsername(username); err != nil {
+			return err
+		}
 		u, err := q.GetUserByUsername(ctx, username)
 		if errors.Is(err, sql.ErrNoRows) || (err == nil && u.DisabledAt.Valid) {
-			return apierr.NotFound("user_not_found", "No user with that username.")
+			return nil
 		}
 		if err != nil {
 			return fmt.Errorf("groups: find user: %w", err)
 		}
-		return Join(ctx, q, groupID, u.ID, RoleMember, s.now())
+		if _, err := q.GetMembership(ctx, sqlc.GetMembershipParams{GroupID: groupID, UserID: u.ID}); err == nil {
+			return nil
+		} else if !errors.Is(err, sql.ErrNoRows) {
+			return fmt.Errorf("groups: check membership: %w", err)
+		}
+		if err := q.CreateGroupJoinRequest(ctx, sqlc.CreateGroupJoinRequestParams{
+			GroupID:      groupID,
+			TargetUserID: u.ID,
+			InvitedBy:    userID,
+			CreatedAt:    s.now().Unix(),
+		}); err != nil {
+			return fmt.Errorf("groups: create join request: %w", err)
+		}
+		return nil
 	})
+}
+
+// ListJoinRequests returns pending incoming join requests for userID whose
+// inviter is still an enabled owner of the group, newest first.
+func (s *Service) ListJoinRequests(ctx context.Context, userID int64) ([]JoinRequest, error) {
+	rows, err := s.q.ListIncomingGroupJoinRequests(ctx, userID)
+	if err != nil {
+		return nil, fmt.Errorf("groups: list join requests: %w", err)
+	}
+	out := make([]JoinRequest, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, JoinRequest{
+			ID:        r.ID,
+			GroupID:   r.GroupID,
+			GroupName: r.GroupName,
+			InvitedBy: Inviter{
+				UserID:      r.InvitedBy,
+				DisplayName: r.InviterDisplayName,
+				AvatarHue:   r.InviterAvatarHue,
+			},
+			CreatedAt: time.Unix(r.CreatedAt, 0).UTC(),
+		})
+	}
+	return out, nil
+}
+
+// AcceptJoinRequest joins actorID to the request's group inside one
+// transaction, checking that the request belongs to actorID, actorID is
+// enabled, the group still exists, and the inviter is still an enabled owner.
+func (s *Service) AcceptJoinRequest(ctx context.Context, actorID, requestID int64) (Summary, error) {
+	now := s.now()
+	var (
+		out   Summary
+		stale bool
+	)
+	err := s.inTx(ctx, func(q *sqlc.Queries) error {
+		r, err := q.GetGroupJoinRequest(ctx, requestID)
+		if errors.Is(err, sql.ErrNoRows) || (err == nil && r.TargetUserID != actorID) {
+			return apierr.ErrNotFound()
+		}
+		if err != nil {
+			return fmt.Errorf("groups: get join request: %w", err)
+		}
+		if r.TargetDisabledAt.Valid {
+			return apierr.ErrNotFound()
+		}
+		if r.InviterDisabledAt.Valid || !r.InviterGroupRole.Valid || r.InviterGroupRole.String != RoleOwner {
+			if _, err := q.DeleteGroupJoinRequestByID(ctx, requestID); err != nil {
+				return fmt.Errorf("groups: delete stale join request: %w", err)
+			}
+			stale = true
+			return nil
+		}
+		n, err := q.DeleteGroupJoinRequestByID(ctx, requestID)
+		if err != nil {
+			return fmt.Errorf("groups: consume join request: %w", err)
+		}
+		if n == 0 {
+			return apierr.ErrNotFound()
+		}
+		if existing, err := q.GetMembership(ctx, sqlc.GetMembershipParams{GroupID: r.GroupID, UserID: actorID}); err == nil {
+			count, err := q.CountGroupMembers(ctx, r.GroupID)
+			if err != nil {
+				return fmt.Errorf("groups: count members: %w", err)
+			}
+			out = Summary{
+				ID:          r.GroupID,
+				Name:        r.GroupName,
+				Role:        existing.Role,
+				MemberCount: count,
+				CreatedAt:   time.Unix(r.GroupCreatedAt, 0).UTC(),
+				JoinedAt:    time.Unix(existing.JoinedAt, 0).UTC(),
+			}
+			return nil
+		} else if !errors.Is(err, sql.ErrNoRows) {
+			return fmt.Errorf("groups: check membership: %w", err)
+		}
+		if err := Join(ctx, q, r.GroupID, actorID, RoleMember, now); err != nil {
+			return err
+		}
+		count, err := q.CountGroupMembers(ctx, r.GroupID)
+		if err != nil {
+			return fmt.Errorf("groups: count members: %w", err)
+		}
+		out = Summary{
+			ID:          r.GroupID,
+			Name:        r.GroupName,
+			Role:        RoleMember,
+			MemberCount: count,
+			CreatedAt:   time.Unix(r.GroupCreatedAt, 0).UTC(),
+			JoinedAt:    time.Unix(now.Unix(), 0).UTC(),
+		}
+		return nil
+	})
+	if err != nil {
+		return Summary{}, err
+	}
+	if stale {
+		return Summary{}, apierr.ErrNotFound()
+	}
+	return out, nil
+}
+
+// DeclineJoinRequest deletes a pending join request belonging to actorID.
+func (s *Service) DeclineJoinRequest(ctx context.Context, actorID, requestID int64) error {
+	n, err := s.q.DeleteGroupJoinRequestForTarget(ctx, sqlc.DeleteGroupJoinRequestForTargetParams{
+		ID:           requestID,
+		TargetUserID: actorID,
+	})
+	if err != nil {
+		return fmt.Errorf("groups: decline join request: %w", err)
+	}
+	if n == 0 {
+		return apierr.ErrNotFound()
+	}
+	return nil
 }
 
 // RemoveMember removes targetID from the group. The owner may remove anyone
@@ -340,6 +498,9 @@ func setOwner(ctx context.Context, q *sqlc.Queries, groupID, oldOwnerID, newOwne
 		RevokedAt: sql.NullInt64{Int64: now.Unix(), Valid: true}, GroupID: sql.NullInt64{Int64: groupID, Valid: true},
 	}); err != nil {
 		return fmt.Errorf("groups: revoke invites: %w", err)
+	}
+	if err := q.DeleteGroupJoinRequestsByGroup(ctx, groupID); err != nil {
+		return fmt.Errorf("groups: revoke join requests: %w", err)
 	}
 	return nil
 }

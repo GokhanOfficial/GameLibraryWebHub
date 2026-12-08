@@ -226,6 +226,8 @@ export function installMockApi(): void {
       lastPlayedAt: new Date(now - (lastIn ? game.lastHours : game.lastHours + 720) * HOUR).toISOString(),
       genres: game.genres,
       releaseYear: game.year,
+      summary: game.summary,
+      releaseDate: `${game.year}-06-15`,
     }
   }
 
@@ -396,8 +398,6 @@ export function installMockApi(): void {
         const detail: GameDetail = {
           ...card,
           owners,
-          summary: game.summary,
-          releaseDate: `${game.year}-06-15`,
           storeLinks: STORES.filter((s) => game.own.some(([, st]) => st === s)).map((store) => ({
             store,
             url: storeUrl(store, game),

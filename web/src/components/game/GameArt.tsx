@@ -8,21 +8,23 @@ type Props = {
   /** Candidate sources in order of preference; null entries are skipped. */
   sources: (string | null)[]
   className?: string
+  /** Load right away at high priority (the open detail's banner); tiles stay lazy. */
+  priority?: boolean
 }
 
 /**
  * Game artwork with a fallback chain (sources in order, then a typographic
  * placeholder on the game's colour), like the Vitrin prototype.
  */
-export function GameArt({ gameId, title, kind, sources, className }: Props) {
+export function GameArt({ gameId, title, kind, sources, className, priority }: Props) {
   const list = sources.filter((s): s is string => Boolean(s))
   // Remount (and so reset the failure counter) when the candidate list changes.
-  return <ArtInner key={list.join('|')} {...{ gameId, title, kind, list, className }} />
+  return <ArtInner key={list.join('|')} {...{ gameId, title, kind, list, className, priority }} />
 }
 
-type InnerProps = Pick<Props, 'gameId' | 'title' | 'kind' | 'className'> & { list: string[] }
+type InnerProps = Pick<Props, 'gameId' | 'title' | 'kind' | 'className' | 'priority'> & { list: string[] }
 
-function ArtInner({ gameId, title, kind, list, className }: InnerProps) {
+function ArtInner({ gameId, title, kind, list, className, priority }: InnerProps) {
   const [failed, setFailed] = useState(0)
   const src = list[failed]
   const classes = ['art', kind === 'hero' ? 'art-hero' : 'art-cover', src ? '' : 'noimg', className]
@@ -35,7 +37,8 @@ function ArtInner({ gameId, title, kind, list, className }: InnerProps) {
           key={src}
           src={src}
           alt=""
-          loading="lazy"
+          loading={priority ? 'eager' : 'lazy'}
+          fetchPriority={priority ? 'high' : undefined}
           decoding="async"
           onError={() => setFailed((n) => n + 1)}
         />

@@ -530,6 +530,43 @@ func TestETagTracksContent(t *testing.T) {
 	}
 }
 
+func TestSnapshotCardsCarrySummaryAndReleaseDate(t *testing.T) {
+	w := newWorld(t)
+	w.exec(`UPDATE games SET summary = 'A portal puzzle.' WHERE id = ?`, w.portal)
+	w.exec(`UPDATE games SET summary = '', release_date = '' WHERE id = ?`, w.witcher)
+	w.exec(`UPDATE games SET summary = NULL, release_date = NULL WHERE id = ?`, w.hades)
+	scope := fmt.Sprintf("group-%d", w.grp)
+	a := w.snapshot(w.alice, scope)
+
+	c := a.card("Portal")
+	if c.Summary == nil || *c.Summary != "A portal puzzle." || c.ReleaseDate == nil || *c.ReleaseDate != "2015-05-19" {
+		t.Errorf("populated card: summary %v, releaseDate %v", c.Summary, c.ReleaseDate)
+	}
+	for _, title := range []string{"Witcher 3", "Hades"} { // empty and NULL columns
+		if c := a.card(title); c.Summary != nil || c.ReleaseDate != nil {
+			t.Errorf("%s: summary %v and releaseDate %v must be null", title, c.Summary, c.ReleaseDate)
+		}
+	}
+	det, err := w.svc.Game(w.ctx, w.alice, Scope{Group: true, GroupID: w.grp}, w.witcher)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if det.Summary != nil || det.ReleaseDate != nil {
+		t.Errorf("detail must agree with the card: summary %v, releaseDate %v", det.Summary, det.ReleaseDate)
+	}
+
+	w.exec(`UPDATE games SET summary = 'Rewritten.' WHERE id = ?`, w.portal)
+	b := w.snapshot(w.alice, scope)
+	if b.ETag == a.ETag {
+		t.Error("etag must change with the summary")
+	}
+	// Same year, so releaseYear alone would not reveal the change.
+	w.exec(`UPDATE games SET release_date = '2015-06-01' WHERE id = ?`, w.portal)
+	if c := w.snapshot(w.alice, scope); c.ETag == b.ETag {
+		t.Error("etag must change with the release date")
+	}
+}
+
 func TestRecent(t *testing.T) {
 	w := newWorld(t)
 	scope := Scope{Group: true, GroupID: w.grp}

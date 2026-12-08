@@ -66,6 +66,31 @@ func (w *world) newGroup(c *client, name string) string {
 	return id(body["group"].(map[string]any))
 }
 
+// addMember sends a consent-based join request and accepts it as target.
+func (w *world) addMember(owner, target *client, groupID, username string) {
+	w.t.Helper()
+	st, body, _ := owner.call("POST", "/api/v1/groups/"+groupID+"/members", map[string]string{"username": username})
+	if st != 202 || body["status"] != "sent" {
+		w.t.Fatalf("send join request %s = %d %v", username, st, body)
+	}
+	st, body, _ = target.call("GET", "/api/v1/group-requests", nil)
+	if st != 200 {
+		w.t.Fatalf("list group requests = %d %v", st, body)
+	}
+	for _, raw := range body["requests"].([]any) {
+		m := raw.(map[string]any)
+		if id2(m["groupId"]) == groupID {
+			rid := id(m)
+			st, resp, _ := target.call("POST", "/api/v1/group-requests/"+rid+"/accept", nil)
+			if st != 200 {
+				w.t.Fatalf("accept request %s = %d %v", rid, st, resp)
+			}
+			return
+		}
+	}
+	w.t.Fatalf("no pending join request found for %s in group %s", username, groupID)
+}
+
 func userID(t *testing.T, c *client) string {
 	t.Helper()
 	_, body, _ := c.call("GET", "/api/v1/auth/me", nil)
@@ -84,6 +109,7 @@ func TestEndpointsRequireAuthentication(t *testing.T) {
 	for _, r := range [][2]string{
 		{"GET", "/api/v1/groups"}, {"POST", "/api/v1/groups"}, {"GET", "/api/v1/groups/1"},
 		{"GET", "/api/v1/groups/1/invites"}, {"POST", "/api/v1/invites/x/accept"},
+		{"GET", "/api/v1/group-requests"}, {"POST", "/api/v1/group-requests/1/accept"}, {"POST", "/api/v1/group-requests/1/decline"},
 		{"GET", "/api/v1/admin/users"}, {"GET", "/api/v1/admin/settings"}, {"GET", "/api/v1/admin/invites"},
 	} {
 		st, body, _ := anon.call(r[0], r[1], nil)
@@ -149,16 +175,31 @@ func TestGroupLifecycleOverHTTP(t *testing.T) {
 		}
 	}
 
+	// Sending by username returns a uniform 202 without adding directly.
 	st, body, _ = alice.call("POST", "/api/v1/groups/"+gid+"/members", map[string]string{"username": "nobody"})
-	if st != 404 || errCode(body) != "user_not_found" {
+	if st != 202 || body["status"] != "sent" {
 		t.Fatalf("unknown user = %d %v", st, body)
 	}
 	st, body, _ = alice.call("POST", "/api/v1/groups/"+gid+"/members", map[string]string{"username": "bob"})
-	if st != 201 || len(body["group"].(map[string]any)["members"].([]any)) != 2 {
-		t.Fatalf("add bob = %d %v", st, body)
+	if st != 202 || body["status"] != "sent" {
+		t.Fatalf("request bob = %d %v", st, body)
 	}
-	if st, body, _ = alice.call("POST", "/api/v1/groups/"+gid+"/members", map[string]string{"username": "bob"}); st != 409 || errCode(body) != "already_member" {
-		t.Fatalf("add twice = %d %v", st, body)
+	// Bob is NOT a member until he explicitly accepts.
+	if st, _, _ = bob.call("GET", "/api/v1/groups/"+gid, nil); st != 404 {
+		t.Fatalf("bob saw group before accepting: %d", st)
+	}
+	st, body, _ = bob.call("GET", "/api/v1/group-requests", nil)
+	if st != 200 || len(body["requests"].([]any)) != 1 {
+		t.Fatalf("bob requests = %d %v", st, body)
+	}
+	reqID := id(body["requests"].([]any)[0].(map[string]any))
+	st, body, _ = bob.call("POST", "/api/v1/group-requests/"+reqID+"/accept", nil)
+	if st != 200 || body["group"].(map[string]any)["role"] != "member" {
+		t.Fatalf("accept = %d %v", st, body)
+	}
+	// Requesting an already-member returns the same 202 no-op.
+	if st, body, _ = alice.call("POST", "/api/v1/groups/"+gid+"/members", map[string]string{"username": "bob"}); st != 202 || body["status"] != "sent" {
+		t.Fatalf("request existing member = %d %v", st, body)
 	}
 	if defaultGroup(t, bob) == nil {
 		t.Fatal("joining must set bob's default group")
@@ -250,9 +291,7 @@ func TestGroupInviteFlow(t *testing.T) {
 	w := newWorld(t)
 	alice, bob, carol := w.newUser("alice"), w.newUser("bob"), w.newUser("carol")
 	gid := w.newGroup(alice, "Crew")
-	if st, _, _ := alice.call("POST", "/api/v1/groups/"+gid+"/members", map[string]string{"username": "carol"}); st != 201 {
-		t.Fatal("add carol")
-	}
+	w.addMember(alice, carol, gid, "carol")
 
 	// Limits and permissions.
 	st, body, _ := alice.call("POST", "/api/v1/groups/"+gid+"/invites", map[string]int{"maxUses": 51, "expiresInHours": 1})

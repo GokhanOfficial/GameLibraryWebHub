@@ -24,7 +24,7 @@ const (
 	DefaultMaxBytes       = 15 << 20
 	DefaultTimeout        = 30 * time.Second
 	DefaultMaxRedirects   = 3
-	DefaultMaxConcurrent  = 16
+	DefaultMaxConcurrent  = 32
 	DefaultAcquireTimeout = 5 * time.Second
 
 	cacheControl = "public, max-age=2592000, immutable"
@@ -134,9 +134,14 @@ func safeTransport(timeout time.Duration) *http.Transport {
 		DialContext:           d.DialContext,
 		TLSHandshakeTimeout:   10 * time.Second,
 		ResponseHeaderTimeout: timeout,
-		MaxIdleConnsPerHost:   4,
-		IdleConnTimeout:       60 * time.Second,
-		DisableCompression:    true, // pass bytes through; sizes are counted as sent
+		// A library grid requests many images from a few CDNs at once, so
+		// keep connections for reuse. HTTP/2 must be requested explicitly
+		// because of the custom DialContext.
+		ForceAttemptHTTP2:   true,
+		MaxIdleConns:        64,
+		MaxIdleConnsPerHost: 16,
+		IdleConnTimeout:     60 * time.Second,
+		DisableCompression:  true, // pass bytes through; sizes are counted as sent
 	}
 }
 

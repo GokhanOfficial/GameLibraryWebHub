@@ -40,6 +40,7 @@ export function GameDetail({ panelId, gameId, card, scope, me, members, still, a
   const heroUrl = detail?.heroUrl ?? card?.heroUrl ?? null
   const coverUrl = detail?.coverUrl ?? card?.coverUrl ?? null
   const mine = detail?.mine ?? card?.mine ?? false
+  const summary = detail?.summary ?? card?.summary ?? null
 
   const classes = ['panel', stillOnMount ? 'still' : '', arrowX === null ? 'no-arrow' : '']
     .filter(Boolean)
@@ -72,9 +73,8 @@ export function GameDetail({ panelId, gameId, card, scope, me, members, still, a
         ) : (
           <>
             <Actions detail={detail} mine={mine} me={me} locale={locale} />
-            {detail ? (
-              detail.summary && <p className="p-desc">{detail.summary}</p>
-            ) : (
+            {summary && <p className="p-desc">{summary}</p>}
+            {!detail && !card && (
               <div className="grid gap-2" aria-hidden="true">
                 <div className="sk-line w-full" />
                 <div className="sk-line w-4/5" />
@@ -111,7 +111,7 @@ export function GameDetail({ panelId, gameId, card, scope, me, members, still, a
         )}
       </div>
       <div className="p-art">
-        <GameArt gameId={gameId} title={title} kind="hero" sources={[heroUrl, coverUrl]} />
+        <GameArt gameId={gameId} title={title} kind="hero" sources={[heroUrl, coverUrl]} priority />
         <Button variant="outline" size="icon" className="p-close" aria-label={t('detail.close')} onClick={onClose}>
           <X size={18} aria-hidden="true" />
         </Button>

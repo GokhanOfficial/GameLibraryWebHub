@@ -27,10 +27,22 @@ type fakeIGDB struct {
 	gameReqs [][]int64
 	// failLookup, when non-nil, is returned by the nth next lookup(s).
 	failLookup func(call int) error
+	// titles answers LookupByTitles; searchTitles only when search is allowed.
+	titles       map[string]int64
+	searchTitles map[string]int64
+	titleReqs    []titleReq
+	failTitles   error
+	// onTitles, when set, runs inside LookupByTitles.
+	onTitles func(allowSearch bool)
+}
+
+type titleReq struct {
+	titles []string
+	search bool
 }
 
 func newFake() *fakeIGDB {
-	return &fakeIGDB{ids: map[igdb.ExternalRef]int64{}, games: map[int64]igdb.Game{}}
+	return &fakeIGDB{ids: map[igdb.ExternalRef]int64{}, games: map[int64]igdb.Game{}, titles: map[string]int64{}, searchTitles: map[string]int64{}}
 }
 
 func (f *fakeIGDB) Configured() bool { return f != nil && !f.disabled }
@@ -48,6 +60,27 @@ func (f *fakeIGDB) LookupExternal(_ context.Context, refs []igdb.ExternalRef) (m
 	for _, r := range refs {
 		if id, ok := f.ids[r]; ok {
 			out[r] = id
+		}
+	}
+	return out, nil
+}
+
+func (f *fakeIGDB) LookupByTitles(_ context.Context, titles []string, _ func(string) string, allowSearch bool) (map[string]int64, error) {
+	if f.onTitles != nil {
+		f.onTitles(allowSearch)
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.titleReqs = append(f.titleReqs, titleReq{titles, allowSearch})
+	if f.failTitles != nil {
+		return nil, f.failTitles
+	}
+	out := map[string]int64{}
+	for _, t := range titles {
+		if id, ok := f.titles[t]; ok {
+			out[t] = id
+		} else if id, ok := f.searchTitles[t]; ok && allowSearch {
+			out[t] = id
 		}
 	}
 	return out, nil
@@ -268,8 +301,12 @@ func TestTitleFallbackWhenIGDBHasNoMatch(t *testing.T) {
 	if og == sg || osrc != "new" || h.games() != 2 {
 		t.Fatalf("unrelated epic game=%d source=%q games=%d", og, osrc, h.games())
 	}
+	if h.checkedAt(epic).Valid {
+		t.Fatal("a sync lookup that found nothing waits for the search fallback")
+	}
+	h.backfill()
 	if !h.checkedAt(epic).Valid {
-		t.Fatal("a lookup that found nothing still counts as checked")
+		t.Fatal("a background lookup that found nothing counts as checked")
 	}
 	if _, _, ig := h.gameOf(epic); ig.Valid {
 		t.Fatal("no igdb id may be recorded for a miss")

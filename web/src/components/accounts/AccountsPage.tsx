@@ -41,7 +41,7 @@ export function AccountsPage() {
   )
   useEffect(() => {
     if (search.linked || search.error) {
-      void navigate({ to: '/accounts', search: { link: search.link, fix: search.fix }, replace: true })
+      void navigate({ to: '/accounts', search: { link: search.link, fix: search.fix }, replace: true, resetScroll: false })
     }
   }, [search.linked, search.error, search.link, search.fix, navigate])
 
@@ -49,8 +49,8 @@ export function AccountsPage() {
   const now = useNow(accounts.map((a) => a.manualSyncAvailableAt))
 
   const setParams = (next: Pick<AccountsSearch, 'link' | 'fix'>) =>
-    void navigate({ to: '/accounts', search: next, replace: false })
-  const closeDialogs = () => void navigate({ to: '/accounts', search: {}, replace: true })
+    void navigate({ to: '/accounts', search: next, replace: false, resetScroll: false })
+  const closeDialogs = () => void navigate({ to: '/accounts', search: {}, replace: true, resetScroll: false })
 
   const fixAccount = search.fix ? accounts.find((a) => a.id === search.fix && a.store === 'steam') : undefined
 

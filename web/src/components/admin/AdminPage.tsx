@@ -25,6 +25,7 @@ export function AdminPage() {
             to: '/admin',
             search: next === 'users' ? {} : { tab: next as Exclude<AdminTab, 'users'> },
             replace: true,
+            resetScroll: false,
           })
         }
       >

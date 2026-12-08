@@ -36,13 +36,15 @@ func (s *Service) RefreshMetadata(ctx context.Context) (int, error) {
 }
 
 func (s *Service) metadataBatch(ctx context.Context) (updated, listed int, err error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	now := s.now()
-	rows, err := s.q.MatchListGamesNeedingMetadata(ctx, sqlc.MatchListGamesNeedingMetadataParams{
-		MetadataUpdatedAt: sql.NullInt64{Int64: now.Add(-MetadataMaxAge).Unix(), Valid: true},
-		Limit:             int64(s.batch),
-	})
+	rows, err := func() ([]sqlc.MatchListGamesNeedingMetadataRow, error) {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		return s.q.MatchListGamesNeedingMetadata(ctx, sqlc.MatchListGamesNeedingMetadataParams{
+			MetadataUpdatedAt: sql.NullInt64{Int64: now.Add(-MetadataMaxAge).Unix(), Valid: true},
+			Limit:             int64(s.batch),
+		})
+	}()
 	if err != nil {
 		return 0, 0, fmt.Errorf("matching: list metadata queue: %w", err)
 	}
@@ -54,11 +56,15 @@ func (s *Service) metadataBatch(ctx context.Context) (updated, listed int, err e
 		ids = append(ids, r.IgdbID.Int64)
 	}
 	slices.Sort(ids)
+	// Network lookup runs outside s.mu so background metadata refreshes never
+	// stall a concurrent store sync.
 	games, err := s.igdb.Games(ctx, ids)
 	if err != nil {
 		return 0, 0, err
 	}
 
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return 0, 0, fmt.Errorf("matching: begin: %w", err)
@@ -102,6 +108,8 @@ func metadataParams(gameID int64, g igdb.Game, at int64) sqlc.MatchApplyIGDBMeta
 		HeroUrl:     textOrNull(g.HeroURL()),
 		At:          sql.NullInt64{Int64: at, Valid: true},
 		ID:          gameID,
+
+		IgdbNormalizedTitle: textOrNull(Normalize(g.Name)),
 	}
 }
 

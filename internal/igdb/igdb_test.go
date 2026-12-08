@@ -128,6 +128,9 @@ func TestNotConfigured(t *testing.T) {
 	if _, err := c.Games(context.Background(), []int64{1}); !errors.Is(err, ErrNotConfigured) {
 		t.Fatalf("Games err = %v, want ErrNotConfigured", err)
 	}
+	if _, err := c.LookupByTitles(context.Background(), []string{"x"}, strings.ToLower, true); !errors.Is(err, ErrNotConfigured) {
+		t.Fatalf("LookupByTitles err = %v, want ErrNotConfigured", err)
+	}
 	var nilClient *Client
 	if nilClient.Configured() {
 		t.Fatal("nil client must not be configured")

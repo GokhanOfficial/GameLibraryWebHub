@@ -12,7 +12,7 @@ import (
 )
 
 const libGamesByIDs = `-- name: LibGamesByIDs :many
-SELECT id, title, sort_title, normalized_title, igdb_id, summary, genres, release_date, cover_url, hero_url, logo_url, metadata_source, metadata_updated_at, created_at, hero_source, sgdb_checked_at FROM games WHERE id IN (/*SLICE:ids*/?)
+SELECT id, title, sort_title, normalized_title, igdb_id, summary, genres, release_date, cover_url, hero_url, logo_url, metadata_source, metadata_updated_at, created_at, hero_source, sgdb_checked_at, igdb_normalized_title FROM games WHERE id IN (/*SLICE:ids*/?)
 `
 
 func (q *Queries) LibGamesByIDs(ctx context.Context, ids []int64) ([]Game, error) {
@@ -51,6 +51,7 @@ func (q *Queries) LibGamesByIDs(ctx context.Context, ids []int64) ([]Game, error
 			&i.CreatedAt,
 			&i.HeroSource,
 			&i.SgdbCheckedAt,
+			&i.IgdbNormalizedTitle,
 		); err != nil {
 			return nil, err
 		}
@@ -66,7 +67,7 @@ func (q *Queries) LibGamesByIDs(ctx context.Context, ids []int64) ([]Game, error
 }
 
 const libGetGame = `-- name: LibGetGame :one
-SELECT id, title, sort_title, normalized_title, igdb_id, summary, genres, release_date, cover_url, hero_url, logo_url, metadata_source, metadata_updated_at, created_at, hero_source, sgdb_checked_at FROM games WHERE id = ?
+SELECT id, title, sort_title, normalized_title, igdb_id, summary, genres, release_date, cover_url, hero_url, logo_url, metadata_source, metadata_updated_at, created_at, hero_source, sgdb_checked_at, igdb_normalized_title FROM games WHERE id = ?
 `
 
 func (q *Queries) LibGetGame(ctx context.Context, id int64) (Game, error) {
@@ -89,6 +90,7 @@ func (q *Queries) LibGetGame(ctx context.Context, id int64) (Game, error) {
 		&i.CreatedAt,
 		&i.HeroSource,
 		&i.SgdbCheckedAt,
+		&i.IgdbNormalizedTitle,
 	)
 	return i, err
 }
@@ -198,7 +200,7 @@ func (q *Queries) LibGroupGameCounts(ctx context.Context, userID int64) ([]LibGr
 }
 
 const libGroupGames = `-- name: LibGroupGames :many
-SELECT g.id, g.title, g.sort_title, g.normalized_title, g.igdb_id, g.summary, g.genres, g.release_date, g.cover_url, g.hero_url, g.logo_url, g.metadata_source, g.metadata_updated_at, g.created_at, g.hero_source, g.sgdb_checked_at FROM games g
+SELECT g.id, g.title, g.sort_title, g.normalized_title, g.igdb_id, g.summary, g.genres, g.release_date, g.cover_url, g.hero_url, g.logo_url, g.metadata_source, g.metadata_updated_at, g.created_at, g.hero_source, g.sgdb_checked_at, g.igdb_normalized_title FROM games g
 WHERE g.id IN (
     SELECT p.game_id
     FROM group_members gm
@@ -236,6 +238,7 @@ func (q *Queries) LibGroupGames(ctx context.Context, groupID int64) ([]Game, err
 			&i.CreatedAt,
 			&i.HeroSource,
 			&i.SgdbCheckedAt,
+			&i.IgdbNormalizedTitle,
 		); err != nil {
 			return nil, err
 		}
@@ -612,7 +615,7 @@ func (q *Queries) LibPersonalGameCount(ctx context.Context, userID int64) (int64
 }
 
 const libPersonalGames = `-- name: LibPersonalGames :many
-SELECT g.id, g.title, g.sort_title, g.normalized_title, g.igdb_id, g.summary, g.genres, g.release_date, g.cover_url, g.hero_url, g.logo_url, g.metadata_source, g.metadata_updated_at, g.created_at, g.hero_source, g.sgdb_checked_at FROM games g
+SELECT g.id, g.title, g.sort_title, g.normalized_title, g.igdb_id, g.summary, g.genres, g.release_date, g.cover_url, g.hero_url, g.logo_url, g.metadata_source, g.metadata_updated_at, g.created_at, g.hero_source, g.sgdb_checked_at, g.igdb_normalized_title FROM games g
 WHERE g.id IN (
     SELECT p.game_id
     FROM store_accounts a
@@ -648,6 +651,7 @@ func (q *Queries) LibPersonalGames(ctx context.Context, userID int64) ([]Game, e
 			&i.CreatedAt,
 			&i.HeroSource,
 			&i.SgdbCheckedAt,
+			&i.IgdbNormalizedTitle,
 		); err != nil {
 			return nil, err
 		}

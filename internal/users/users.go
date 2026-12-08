@@ -151,10 +151,14 @@ func (s *Service) Patch(ctx context.Context, actorID, targetID int64, in PatchIn
 			if err := q.DeleteUserSessions(ctx, targetID); err != nil {
 				return fmt.Errorf("users: revoke sessions: %w", err)
 			}
-			// Invite links carry their creator's authority, which a disabled
-			// user no longer has. Re-enabling does not bring them back.
+			// Invite links and pending join requests carry their creator's
+			// authority, which a disabled user no longer has. Re-enabling does
+			// not bring them back.
 			if err := s.revokeInvites(ctx, q, targetID); err != nil {
 				return err
+			}
+			if err := q.DeleteGroupJoinRequestsByUser(ctx, targetID); err != nil {
+				return fmt.Errorf("users: revoke join requests: %w", err)
 			}
 		}
 		return nil

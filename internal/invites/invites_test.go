@@ -168,7 +168,12 @@ func TestGroupInviteManagementIsOwnerOnly(t *testing.T) {
 	ctx := context.Background()
 	alice, bob, eve := e.user("alice", "user"), e.user("bob", "user"), e.user("eve", "user")
 	gid := e.group(alice)
-	if err := e.groups.AddMember(ctx, alice, gid, "bob"); err != nil {
+	if err := e.groups.SendJoinRequest(ctx, alice, gid, "bob"); err != nil {
+		t.Fatal(err)
+	}
+	if reqs, err := e.groups.ListJoinRequests(ctx, bob); err != nil || len(reqs) != 1 {
+		t.Fatalf("bob reqs = %+v %v", reqs, err)
+	} else if _, err := e.groups.AcceptJoinRequest(ctx, bob, reqs[0].ID); err != nil {
 		t.Fatal(err)
 	}
 	in := CreateInput{MaxUses: 1, ExpiresInHours: 1}
@@ -704,5 +709,27 @@ func TestAdminListsAndRevokesEveryInviteKind(t *testing.T) {
 	}
 	if p, _ := e.svc.Preview(ctx, itok); p.Valid {
 		t.Fatal("revoked instance invite still valid")
+	}
+}
+
+func TestGroupInviteAcceptCleansUpPendingJoinRequest(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	alice, bob := e.user("alice", "user"), e.user("bob", "user")
+	gid := e.group(alice)
+
+	if err := e.groups.SendJoinRequest(ctx, alice, gid, "bob"); err != nil {
+		t.Fatal(err)
+	}
+	if reqs, err := e.groups.ListJoinRequests(ctx, bob); err != nil || len(reqs) != 1 {
+		t.Fatalf("pending reqs before link accept = %+v %v", reqs, err)
+	}
+
+	_, tok := e.groupInvite(alice, gid, 2, 1)
+	if _, err := e.svc.Accept(ctx, "127.0.0.1", bob, tok); err != nil {
+		t.Fatal(err)
+	}
+	if reqs, err := e.groups.ListJoinRequests(ctx, bob); err != nil || len(reqs) != 0 {
+		t.Fatalf("pending reqs survived group invite accept: %+v %v", reqs, err)
 	}
 }

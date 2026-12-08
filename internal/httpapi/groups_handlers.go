@@ -27,12 +27,15 @@ func (g *groupsAPI) register(mux *http.ServeMux) {
 	mux.Handle("GET /api/v1/groups/{id}", user(g.get))
 	mux.Handle("PATCH /api/v1/groups/{id}", user(g.rename))
 	mux.Handle("DELETE /api/v1/groups/{id}", user(g.delete))
-	mux.Handle("POST /api/v1/groups/{id}/members", user(g.addMember))
+	mux.Handle("POST /api/v1/groups/{id}/members", user(g.requestMember))
 	mux.Handle("DELETE /api/v1/groups/{id}/members/{userId}", user(g.removeMember))
 	mux.Handle("POST /api/v1/groups/{id}/owner", user(g.transfer))
 	mux.Handle("GET /api/v1/groups/{id}/invites", user(g.listInvites))
 	mux.Handle("POST /api/v1/groups/{id}/invites", user(g.createInvite))
 	mux.Handle("DELETE /api/v1/groups/{id}/invites/{inviteId}", user(g.revokeInvite))
+	mux.Handle("GET /api/v1/group-requests", user(g.listRequests))
+	mux.Handle("POST /api/v1/group-requests/{id}/accept", user(g.acceptRequest))
+	mux.Handle("POST /api/v1/group-requests/{id}/decline", user(g.declineRequest))
 }
 
 type memberJSON struct {
@@ -152,7 +155,7 @@ func (g *groupsAPI) delete(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-func (g *groupsAPI) addMember(w http.ResponseWriter, r *http.Request) {
+func (g *groupsAPI) requestMember(w http.ResponseWriter, r *http.Request) {
 	gid, ok := pathID(w, r, "id")
 	if !ok {
 		return
@@ -164,11 +167,76 @@ func (g *groupsAPI) addMember(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	p, _ := auth.PrincipalFrom(r.Context())
-	if err := g.groups.AddMember(r.Context(), p.UserID, gid, in.Username); err != nil {
+	if err := g.groups.SendJoinRequest(r.Context(), p.UserID, gid, in.Username); err != nil {
 		g.fail(w, r, err)
 		return
 	}
-	g.writeGroup(w, r, http.StatusCreated, p.UserID, gid)
+	WriteJSON(w, http.StatusAccepted, map[string]string{"status": "sent"})
+}
+
+type joinRequestInviterJSON struct {
+	UserID      int64  `json:"userId"`
+	DisplayName string `json:"displayName"`
+	AvatarHue   int64  `json:"avatarHue"`
+}
+
+type joinRequestJSON struct {
+	ID        int64                  `json:"id"`
+	GroupID   int64                  `json:"groupId"`
+	GroupName string                 `json:"groupName"`
+	InvitedBy joinRequestInviterJSON `json:"invitedBy"`
+	CreatedAt time.Time              `json:"createdAt"`
+}
+
+func (g *groupsAPI) listRequests(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.PrincipalFrom(r.Context())
+	list, err := g.groups.ListJoinRequests(r.Context(), p.UserID)
+	if err != nil {
+		g.fail(w, r, err)
+		return
+	}
+	out := make([]joinRequestJSON, 0, len(list))
+	for _, req := range list {
+		out = append(out, joinRequestJSON{
+			ID:        req.ID,
+			GroupID:   req.GroupID,
+			GroupName: req.GroupName,
+			InvitedBy: joinRequestInviterJSON{
+				UserID:      req.InvitedBy.UserID,
+				DisplayName: req.InvitedBy.DisplayName,
+				AvatarHue:   req.InvitedBy.AvatarHue,
+			},
+			CreatedAt: req.CreatedAt,
+		})
+	}
+	WriteJSON(w, http.StatusOK, map[string]any{"requests": out})
+}
+
+func (g *groupsAPI) acceptRequest(w http.ResponseWriter, r *http.Request) {
+	rid, ok := pathID(w, r, "id")
+	if !ok {
+		return
+	}
+	p, _ := auth.PrincipalFrom(r.Context())
+	s, err := g.groups.AcceptJoinRequest(r.Context(), p.UserID, rid)
+	if err != nil {
+		g.fail(w, r, err)
+		return
+	}
+	WriteJSON(w, http.StatusOK, map[string]any{"group": toGroupJSON(s)})
+}
+
+func (g *groupsAPI) declineRequest(w http.ResponseWriter, r *http.Request) {
+	rid, ok := pathID(w, r, "id")
+	if !ok {
+		return
+	}
+	p, _ := auth.PrincipalFrom(r.Context())
+	if err := g.groups.DeclineJoinRequest(r.Context(), p.UserID, rid); err != nil {
+		g.fail(w, r, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func (g *groupsAPI) removeMember(w http.ResponseWriter, r *http.Request) {

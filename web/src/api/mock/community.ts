@@ -12,6 +12,7 @@ import type {
   AdminSyncAccount,
   AdminUser,
   Group,
+  GroupJoinRequest,
   GroupMember,
   Invite,
   InviteKind,
@@ -128,6 +129,31 @@ export function communityRoutes(deps: Deps): Route[] {
     { id: 4, token: randomToken(), maxUses: 3, useCount: 0, expiresAt: iso(now0 - 3 * DAY), revokedAt: null, createdAt: iso(now0 - 10 * DAY), createdBy: 'deniz', kind: 'instance', groupId: null, groupName: null },
   ]
   let nextGroupId = 3
+  const pendingRequests: GroupJoinRequest[] = []
+  if (flag !== 'empty') {
+    const invitedGroupId = nextGroupId++
+    const invitedGroup: MockGroup = {
+      id: invitedGroupId,
+      name: 'Hafta Sonu Co-op',
+      ownerId: 2,
+      memberIds: [2, 3],
+      createdAt: iso(now0 - 12 * DAY),
+      joinedAt: { 2: iso(now0 - 12 * DAY), 3: iso(now0 - 10 * DAY) },
+    }
+    groups.push(invitedGroup)
+    const inviter = userOf(2)
+    pendingRequests.push({
+      id: 1,
+      groupId: invitedGroup.id,
+      groupName: invitedGroup.name,
+      invitedBy: {
+        userId: 2,
+        displayName: inviter?.displayName ?? 'Ali',
+        avatarHue: inviter?.hue ?? 255,
+      },
+      createdAt: iso(now0 - 3 * HOUR),
+    })
+  }
 
   const myGroups = () => groups.filter((g) => g.memberIds.includes(ME_ID))
   const groupById = (raw: string | undefined) => groups.find((g) => g.id === Number(raw))
@@ -257,15 +283,45 @@ export function communityRoutes(deps: Deps): Route[] {
       'POST',
       /^\/groups\/(\d+)\/members$/,
       ({ params, body }) =>
-        withGroup(params[0], true, (g) => {
-          const username = String(body.username ?? '').trim().toLowerCase()
-          const user = MOCK_MEMBERS.find((m) => m.username === username)
-          if (!user || user.id === 6) return fail(404, 'user_not_found', 'No active user has that username.')
-          if (g.memberIds.includes(user.id)) return fail(409, 'already_member', 'That user is already a member.')
-          g.memberIds.push(user.id)
-          g.joinedAt[user.id] = iso(Date.now())
-          return { status: 201, json: { group: toGroup(g, true) } }
+        withGroup(params[0], true, () => {
+          const username = String(body.username ?? '').trim()
+          if (username.length < 3 || username.length > 32) {
+            return fail(400, 'username_length', 'Username must be 3 to 32 characters.')
+          }
+          if (!/^[A-Za-z0-9_.-]+$/.test(username)) {
+            return fail(400, 'username_chars', 'Username contains invalid characters.')
+          }
+          // Consent-based + anti-enumeration: uniform 202 without adding directly.
+          return { status: 202, json: { status: 'sent' } }
         }),
+    ],
+    ['GET', /^\/group-requests$/, () => ({ json: { requests: [...pendingRequests] } })],
+    [
+      'POST',
+      /^\/group-requests\/(\d+)\/accept$/,
+      ({ params }) => {
+        const idx = pendingRequests.findIndex((r) => r.id === Number(params[0]))
+        if (idx < 0) return notFound()
+        const [req] = pendingRequests.splice(idx, 1)
+        const g = groups.find((x) => x.id === req?.groupId)
+        if (!g) return notFound()
+        if (!g.memberIds.includes(ME_ID)) {
+          g.memberIds.push(ME_ID)
+          g.joinedAt[ME_ID] = iso(Date.now())
+        }
+        if (me.defaultGroupId === null) me.defaultGroupId = g.id
+        return { json: { group: toGroup(g, false) } }
+      },
+    ],
+    [
+      'POST',
+      /^\/group-requests\/(\d+)\/decline$/,
+      ({ params }) => {
+        const idx = pendingRequests.findIndex((r) => r.id === Number(params[0]))
+        if (idx < 0) return notFound()
+        pendingRequests.splice(idx, 1)
+        return noContent()
+      },
     ],
     [
       'DELETE',
