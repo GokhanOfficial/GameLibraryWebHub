@@ -69,6 +69,19 @@ export const isOwned = (g: Giveaway) => g.games.length > 0 && g.games.every((x) 
 
 export const isActive = (g: Giveaway, now: number) => g.expiresAt === null || g.expiresAt * 1000 > now
 
+/**
+ * Display order: giveaways with something left to claim first, then fully owned ones; each
+ * group by time left (soonest first, open-ended last), then newest, then id.
+ */
+export function byClaimOrder(a: Giveaway, b: Giveaway): number {
+  return (
+    Number(isOwned(a)) - Number(isOwned(b)) ||
+    (a.expiresAt ?? Infinity) - (b.expiresAt ?? Infinity) ||
+    b.publishedAt - a.publishedAt ||
+    a.id - b.id
+  )
+}
+
 export function deadlinesOf(list: Giveaway[]): (string | null)[] {
   return list.map((g) => (g.expiresAt === null ? null : new Date(g.expiresAt * 1000).toISOString()))
 }
