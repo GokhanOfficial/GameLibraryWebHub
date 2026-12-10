@@ -29,6 +29,7 @@ import {
   isActive,
   isMissing,
   isOwned,
+  byClaimOrder,
   PRIME_KEY,
   storeOptions,
   type StoreOption,
@@ -89,12 +90,14 @@ export function FreePage() {
   const store = search.store ?? null
   const q = search.q ?? ''
   const needle = foldTitle(q)
-  const visible = active.filter(
-    (g) =>
-      MATCHES[filter](g) &&
-      (!store || storeOptions(t, g).some((o) => o.key === store)) &&
-      (!needle || [displayTitle(g), g.title, ...g.games.map((x) => x.title)].some((s) => foldTitle(s).includes(needle))),
-  )
+  const visible = active
+    .filter(
+      (g) =>
+        MATCHES[filter](g) &&
+        (!store || storeOptions(t, g).some((o) => o.key === store)) &&
+        (!needle || [displayTitle(g), g.title, ...g.games.map((x) => x.title)].some((s) => foldTitle(s).includes(needle))),
+    )
+    .sort(byClaimOrder)
 
   const update = useCallback(
     (patch: Partial<FreeSearch>) =>
