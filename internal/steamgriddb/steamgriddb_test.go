@@ -78,6 +78,47 @@ func TestBannersBySteamIDsSingleAndBatch(t *testing.T) {
 	}
 }
 
+func TestBannersBySteamIDsMultiStatus(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/grids/steam/292030,999999":
+			w.WriteHeader(http.StatusMultiStatus)
+			_, _ = w.Write([]byte(`{"success":true,"data":[{"success":true,"status":200,"data":[{"url":"https://cdn2.steamgriddb.com/grid/w3.png","width":920,"height":430}]},{"success":false,"status":404,"errors":["Game not found"]}]}`))
+		case "/grids/steam/100,200":
+			w.WriteHeader(http.StatusMultiStatus)
+		case "/grids/steam/400":
+			w.WriteHeader(http.StatusMultiStatus)
+			_, _ = w.Write([]byte(`{"success":true,"data":[]}`))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer srv.Close()
+
+	c := New(Options{APIKey: "test-key", APIBase: srv.URL, HTTPClient: srv.Client(), Interval: time.Millisecond})
+
+	got, err := c.BannersBySteamIDs(context.Background(), []string{"292030", "999999"})
+	if err != nil {
+		t.Fatalf("unexpected error on 207 batch response: %v", err)
+	}
+	if got["292030"] != "https://cdn2.steamgriddb.com/grid/w3.png" {
+		t.Fatalf("292030 got %q, want grid URL", got["292030"])
+	}
+	if _, ok := got["999999"]; ok {
+		t.Fatalf("expected failed id 999999 to be absent, got %q", got["999999"])
+	}
+
+	// Empty 207 batch body is rejected as ErrUpstream.
+	if _, err := c.BannersBySteamIDs(context.Background(), []string{"100", "200"}); !errors.Is(err, ErrUpstream) {
+		t.Fatalf("empty 207 got %v, want ErrUpstream", err)
+	}
+
+	// Single-ID endpoints still reject 207 as ErrUpstream.
+	if _, err := c.BannersBySteamIDs(context.Background(), []string{"400"}); !errors.Is(err, ErrUpstream) {
+		t.Fatalf("single-id 207 got %v, want ErrUpstream", err)
+	}
+}
+
 func TestBannerByTitle(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {

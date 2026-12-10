@@ -120,9 +120,9 @@ type gridSingleResp struct {
 }
 
 type gridBatchEntry struct {
-	Success bool       `json:"success"`
-	Status  int        `json:"status"`
-	Data    []gridItem `json:"data"`
+	Success bool            `json:"success"`
+	Status  int             `json:"status"`
+	Data    json.RawMessage `json:"data"`
 }
 
 type gridBatchResp struct {
@@ -169,7 +169,7 @@ func (c *Client) BannersBySteamIDs(ctx context.Context, appIDs []string) (map[st
 
 func (c *Client) fetchSteamChunk(ctx context.Context, chunk []string, out map[string]string) error {
 	endpoint := c.apiBase + "/grids/steam/" + strings.Join(chunk, ",") + "?" + gridQuery
-	body, status, err := c.get(ctx, endpoint)
+	body, status, err := c.get(ctx, endpoint, len(chunk) > 1)
 	if err != nil {
 		return err
 	}
@@ -191,10 +191,14 @@ func (c *Client) fetchSteamChunk(ctx context.Context, chunk []string, out map[st
 		return fmt.Errorf("steamgriddb: grids/steam batch: malformed response: %w", ErrUpstream)
 	}
 	for i, entry := range resp.Data {
-		if i >= len(chunk) || !entry.Success {
+		if i >= len(chunk) || !entry.Success || len(entry.Data) == 0 {
 			continue
 		}
-		if u := pickGrid(entry.Data); u != "" {
+		var items []gridItem
+		if err := json.Unmarshal(entry.Data, &items); err != nil {
+			return fmt.Errorf("steamgriddb: grids/steam batch: malformed response: %w", ErrUpstream)
+		}
+		if u := pickGrid(items); u != "" {
 			out[chunk[i]] = u
 		}
 	}
@@ -213,7 +217,7 @@ func (c *Client) BannerByTitle(ctx context.Context, title string) (string, error
 		return "", nil
 	}
 	endpoint := c.apiBase + "/search/autocomplete/" + url.PathEscape(strings.TrimSpace(title))
-	body, status, err := c.get(ctx, endpoint)
+	body, status, err := c.get(ctx, endpoint, false)
 	if err != nil {
 		return "", err
 	}
@@ -241,7 +245,7 @@ func (c *Client) BannerByTitle(ctx context.Context, title string) (string, error
 		return "", nil
 	}
 	gEndpoint := c.apiBase + "/grids/game/" + strconv.FormatInt(gameID, 10) + "?" + gridQuery
-	gBody, gStatus, err := c.get(ctx, gEndpoint)
+	gBody, gStatus, err := c.get(ctx, gEndpoint, false)
 	if err != nil {
 		return "", err
 	}
@@ -320,7 +324,7 @@ func (c *Client) waitSlot(ctx context.Context) error {
 	}
 }
 
-func (c *Client) get(ctx context.Context, endpoint string) ([]byte, int, error) {
+func (c *Client) get(ctx context.Context, endpoint string, allowMultiStatus bool) ([]byte, int, error) {
 	for attempt := range 2 {
 		if err := c.waitSlot(ctx); err != nil {
 			return nil, 0, err
@@ -350,6 +354,14 @@ func (c *Client) get(ctx context.Context, endpoint string) ([]byte, int, error) 
 		}
 		switch resp.StatusCode {
 		case http.StatusOK:
+			if len(body) == 0 {
+				return nil, resp.StatusCode, fmt.Errorf("steamgriddb: empty response body: %w", ErrUpstream)
+			}
+			return body, resp.StatusCode, nil
+		case http.StatusMultiStatus:
+			if !allowMultiStatus {
+				return nil, resp.StatusCode, fmt.Errorf("steamgriddb: status %d: %w", resp.StatusCode, ErrUpstream)
+			}
 			if len(body) == 0 {
 				return nil, resp.StatusCode, fmt.Errorf("steamgriddb: empty response body: %w", ErrUpstream)
 			}

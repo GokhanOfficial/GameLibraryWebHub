@@ -19,6 +19,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Fixed
 
 - Epic Games Store giveaways now include revealed holiday mystery-game offers reported with a zero original price and skip `holidaysale-mysterygame*` placeholder slugs when building claim URLs.
+- SteamGridDB batch banner requests now accept `207 Multi-Status` responses so partial misses do not fail the entire batch.
 
 ## [0.1.0] - 2026-12-07
 
