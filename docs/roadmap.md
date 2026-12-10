@@ -20,6 +20,7 @@ Done after the MVP:
 
 - Consent for group membership (D29): adding a user by username sends a pending request the target must accept before joining, nothing of their library is visible until then, and the response does not reveal whether the username exists.
 - OIDC sign-in (D27).
+- Epic Games Store, Amazon Luna, and optional IsThereAnyDeal giveaways with personal and group ownership (D32).
 
 Later:
 

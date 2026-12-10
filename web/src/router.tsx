@@ -16,6 +16,7 @@ import {
   stringifySearch,
   validateAccountsSearch,
   validateAdminSearch,
+  validateFreeSearch,
   validateLibrarySearch,
 } from '@/lib/search'
 
@@ -66,6 +67,13 @@ const libraryRoute = createRoute({
   path: '/l/$scope',
   validateSearch: validateLibrarySearch,
   component: lazyRouteComponent(() => import('./routes/library'), 'LibraryRoute'),
+})
+
+const freeRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: '/free',
+  validateSearch: validateFreeSearch,
+  component: lazyRouteComponent(() => import('./routes/free'), 'FreeRoute'),
 })
 
 const accountsRoute = createRoute({
@@ -133,7 +141,7 @@ const inviteRoute = createRoute({
 })
 
 const routeTree = rootRoute.addChildren([
-  appRoute.addChildren([indexRoute, libraryRoute, accountsRoute, groupsRoute, groupRoute, settingsRoute, adminRoute]),
+  appRoute.addChildren([indexRoute, libraryRoute, freeRoute, accountsRoute, groupsRoute, groupRoute, settingsRoute, adminRoute]),
   setupRoute,
   loginRoute,
   inviteRoute,

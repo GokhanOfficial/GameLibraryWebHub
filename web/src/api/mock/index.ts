@@ -6,7 +6,9 @@
 // "demo-setup-token"), `anon` (signed out), `large` (3000 games), `empty` (no
 // groups, no games), `user` (signed in as a regular user, no admin), `steamfail`
 // (Steam link returns an error), `envsync` (sync.interval locked by the
-// environment). Groups, invites, admin and linking routes live in community.ts.
+// environment), `itadoff` (no ITAD key; Epic and Luna giveaways only), `freeoff`
+// (every giveaway source disabled), `nofree` (no active giveaways).
+// Groups, invites, admin and linking routes live in community.ts.
 import type {
   AccountStatus,
   DetailOwner,
@@ -24,6 +26,7 @@ import type {
 } from '../types'
 import { STORES } from '../types'
 import { communityRoutes, STEAM_PENDING_KEY } from './community'
+import { giveawayRoutes } from './giveaways'
 import { err, notFound, type Body, type Result, type Route } from './http'
 import { libraryPage } from './library'
 import { matchingRoutes } from './matching'
@@ -534,6 +537,7 @@ export function installMockApi(): void {
     }),
   )
   routes.push(...matchingRoutes())
+  routes.push(...giveawayRoutes(flag, scopeMembers))
 
   const PUBLIC =/^\/(setup|auth\/login|auth\/me|invites\/)/
   const realFetch = window.fetch.bind(window)

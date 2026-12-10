@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next'
 import { ApiError } from '@/api/client'
 import { libraryGamesSearch, useLibraryGames, useMe, useRecent } from '@/api/queries'
 import type { GameCard, LibraryGamesParams, Store } from '@/api/types'
+import { FreeTeaser } from '@/components/free/FreeTeaser'
 import { Button } from '@/components/ui/button'
 import { TopBar } from '@/components/shell/TopBar'
 import type { LibrarySearch, OwnFilter, SortKey, ViewMode } from '@/lib/search'
@@ -37,7 +38,8 @@ export function LibraryPage({ scope }: { scope: string }) {
       void navigate({
         to: '/l/$scope',
         params: { scope },
-        search: (prev: LibrarySearch) => ({ ...prev, ...patch }),
+        // `/free` reuses the name `owners` for a scope, so the shared search type needs narrowing.
+        search: (prev) => ({ ...(prev as LibrarySearch), ...patch }),
         replace,
         resetScroll: false,
       })
@@ -117,6 +119,7 @@ export function LibraryPage({ scope }: { scope: string }) {
         <LibrarySkeleton />
       ) : (
         <>
+          <FreeTeaser userId={me.id} />
           <RecentStrip
             additions={recent.data ?? []}
             members={memberMap}

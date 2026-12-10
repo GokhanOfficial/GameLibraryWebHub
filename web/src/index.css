@@ -13,6 +13,7 @@
 @import "./styles/detail.css" layer(components);
 @import "./styles/auth.css" layer(components);
 @import "./styles/pages.css" layer(components);
+@import "./styles/free.css" layer(components);
 @import "./styles/dialog.css" layer(components);
 
 @custom-variant dark (&:is(.dark *));

@@ -3,12 +3,16 @@ import { createContext, useCallback, useContext, useMemo, useRef, useState, type
 import { useTranslation } from 'react-i18next'
 
 type Kind = 'success' | 'error' | 'info'
-type ToastItem = { id: number; kind: Kind; message: string }
-type Push = (message: string, kind?: Kind) => void
+type ToastAction = { label: string; run: () => void }
+type ToastItem = { id: number; kind: Kind; message: string; action?: ToastAction }
+type Push = (message: string, kind?: Kind, action?: ToastAction) => void
 
 const ToastContext = createContext<Push>(() => undefined)
 
-/** Brief status messages. Errors use role="alert"; the rest are polite status updates. */
+/**
+ * Brief status messages. Errors use role="alert"; the rest are polite status updates.
+ * A toast with an action stays until it is used or dismissed.
+ */
 export function ToastProvider({ children }: { children: ReactNode }) {
   const { t } = useTranslation()
   const [items, setItems] = useState<ToastItem[]>([])
@@ -16,10 +20,14 @@ export function ToastProvider({ children }: { children: ReactNode }) {
 
   const dismiss = useCallback((id: number) => setItems((prev) => prev.filter((x) => x.id !== id)), [])
   const push = useCallback<Push>(
-    (message, kind = 'success') => {
+    (message, kind = 'success', action) => {
       const id = nextId.current++
-      setItems((prev) => [...prev.slice(-3), { id, kind, message }])
-      window.setTimeout(() => dismiss(id), kind === 'error' ? 9000 : 5500)
+      // Repeating an actionable toast replaces it instead of stacking.
+      setItems((prev) => [
+        ...prev.filter((x) => !action || x.message !== message).slice(-3),
+        { id, kind, message, action },
+      ])
+      if (!action) window.setTimeout(() => dismiss(id), kind === 'error' ? 9000 : 5500)
     },
     [dismiss],
   )
@@ -35,6 +43,18 @@ export function ToastProvider({ children }: { children: ReactNode }) {
               {item.kind === 'error' ? <AlertTriangle size={16} strokeWidth={2.2} /> : <Check size={16} strokeWidth={2.6} />}
             </span>
             <span className="tm">{item.message}</span>
+            {item.action && (
+              <button
+                type="button"
+                className="ta"
+                onClick={() => {
+                  dismiss(item.id)
+                  item.action?.run()
+                }}
+              >
+                {item.action.label}
+              </button>
+            )}
             <button type="button" className="tx" aria-label={t('common.dismiss')} onClick={() => dismiss(item.id)}>
               <X size={14} strokeWidth={2.4} aria-hidden="true" />
             </button>

@@ -10,6 +10,7 @@ browser ──► /api/v1/*   JSON API (session cookie + CSRF)
 Go binary ─┬─ httpapi ── auth, users, invites, groups, library, accounts, admin
            ├─ sync ───── scheduler ─► stores/{steam,epic,gog,amazon}
            ├─ matching ─ IGDB client + title normalizer
+           ├─ giveaways ─ hourly snapshots and library ownership ─► ITAD, Epic, Amazon Luna
            ├─ imgproxy
            └─ db (SQLite, WAL) ── /data/ggl.db
 ```
@@ -32,6 +33,8 @@ internal/
     steam/ epic/ gog/ amazon/
   sync/                  scheduler, per-account runner, sync-safety rules
   matching/              IGDB client, normalization, match/merge/split
+  itad/                  IsThereAnyDeal API client and rate limiting
+  giveaways/             source adapters, giveaway snapshots, deduplication and ownership lookups
   imgproxy/              URL signing, allowlist, streaming fetch
   httpapi/               router, middleware, handlers, error mapping
   httpjson/              shared JSON response/decoding helpers and the error shape
@@ -61,6 +64,10 @@ All ids are integers unless noted. Timestamps are UTC Unix seconds.
 | `store_products` | A product in one store's catalog | unique (`store`, `store_product_id`), `title`, `game_id`, `match_source` (`igdb`/`title`/`new`/`manual`), `match_locked`, store artwork URLs, `launch_ref`, `store_url`, `raw` (JSON), `external_ids` (JSON, connector ids for IGDB), `igdb_id` (what IGDB resolved them to), `igdb_checked_at` |
 | `ownerships` | Account owns product | PK (`account_id`, `product_id`), `playtime_minutes`, `last_played_at`, `first_seen_at`, `missing_since` |
 | `hidden_games` | User hides a game from group views | PK (`user_id`, `game_id`) |
+| `giveaways` | Source snapshots of free-to-keep offers (D32) | Integer primary key, unique `(source, external_id)`, shop and redemption store, claim and details URLs, active window, `last_seen_at`, `missing_since` |
+| `giveaway_games` | Games included in each giveaway | PK (`giveaway_id`, `position`), nullable ITAD UUID, store product IDs, artwork URLs, nullable canonical `game_id` |
+| `itad_games` | Cached shop ID lookup results, including misses | ITAD UUID `itad_id`, `shop_ids` (JSON), `checked_at` |
+| `giveaway_sync` | Giveaway refresh health | Primary key `source`, last successful `updated_at`, nullable `last_error` code |
 | `user_oidc_identities` | Linked OIDC identities | PK (`issuer`, `subject`), `user_id`, `email`, `created_at` |
 | `oidc_flows` | Short-lived encrypted OIDC auth and first-run setup state | PK `token_hash`, `kind` (`auth`/`setup`), `ciphertext`, `expires_at` |
 | `settings` | Admin-panel runtime settings | `key`, `value` (JSON) |
@@ -129,6 +136,14 @@ Library and detail responses read the game row, which holds IGDB art when IGDB h
 
 Admin merge and split (`POST /admin/games/merge`, `POST /admin/products/{id}/split`) move products, set `match_source = 'manual'` and `match_locked`, so automation never undoes them. A merge also moves the sources' `hidden_games` rows to the target (duplicates ignored), deletes the emptied sources and, when the target has no `igdb_id`, adopts the first source's. A split of a product that is alone in its game only locks it.
 
+## Giveaway sync
+
+Each enabled source supplies a normalized snapshot at startup and hourly. Admins can queue a manual refresh with a five-minute cooldown between accepted manual requests. A non-empty snapshot is applied transactionally per source. A failed or empty fetch records a status code and preserves that source's rows. Expiration is enforced on reads, and rows that expired or went missing at least seven days ago are purged after the source's next successful non-empty refresh.
+
+ITAD reads up to ten pages of 50 giveaways. A full final page signals an incomplete snapshot. Its Steam, GOG and Epic identifiers are looked up in batches and cached for 72 hours. The client sends its API key in the `ITAD-API-Key` header and shares the cooldown from `Retry-After` across requests. Epic reads current zero-price promotions from the public US storefront JSON. Luna uses an in-memory anonymous cookie jar and bootstraps a CSRF token from the regional claims page before one GraphQL request. Authentication or CSRF rejection allows one fresh bootstrap and retry. Both anonymous clients use bounded responses and honor `Retry-After` on HTTP 429.
+
+Ownership resolves Epic games by their `namespace:catalogItemID`. Luna resolves a unique normalized title within the redemption store inferred from the claim slug. ITAD uses exact shop IDs followed by a unique normalized title. Reads use the established library visibility rules and suppress cross-source duplicates before computing the count. Claim links are HTTPS, and artwork uses existing signed image proxy hosts.
+
 ## HTTP API
 
 - JSON under `/api/v1`. Errors use one shape: `{"error": {"code": "...", "message": "..."}}`. Internal error text never reaches clients.
@@ -161,13 +176,15 @@ Order of precedence: environment > config file > admin-panel setting > default. 
 | OIDC SSO | `GGL_OIDC_ISSUER`, `GGL_OIDC_CLIENT_ID`, `GGL_OIDC_CLIENT_SECRET`, `GGL_OIDC_PROVIDER_NAME`, `GGL_OIDC_SCOPES`, `GGL_OIDC_AUTO_REGISTER`, `GGL_OIDC_DISABLE_LOCAL_LOGIN` | Optional. All three of issuer, client ID and client secret (env only) plus `GGL_BASE_URL` enable OIDC (`<GGL_BASE_URL>/api/v1/auth/oidc/callback`). Off by default. |
 | Steam Web API key | `GGL_STEAM_API_KEY` | Instance-wide key. |
 | IGDB credentials | `GGL_IGDB_CLIENT_ID`, `GGL_IGDB_CLIENT_SECRET` | Twitch application (environment only). Optional: without both, products are matched by title only. With them, a background job matches every product through IGDB and fills metadata. |
+| Giveaway sources | `GGL_GIVEAWAY_SOURCES` / `giveaway_sources` | Comma-separated source IDs. Defaults to `itad,epic,amazon_luna`. |
+| IsThereAnyDeal API key | `GGL_ITAD_API_KEY` | Optional, environment only. Required for ITAD. The settings API reports only whether the key is set. |
 | Sync interval | `GGL_SYNC_INTERVAL`, file key `sync_interval` | Default `12h`, between 15m and 720h. The admin-panel setting `sync.interval` (same range) applies only when neither the environment nor the file sets it; `internal/settings` is the single runtime source and the sync engine reads the value at every scheduling decision. |
 
 ## Frontend
 
 React, Vite, TypeScript, Tailwind CSS, shadcn/ui. TanStack Router for type-safe routes and TanStack Query for server state. i18next for EN and TR. Light and dark themes come from CSS variables and follow the system theme unless the user picks one. The app is built in CI and embedded into the binary.
 
-UI notes: Vitrin tokens live in `web/src/index.css` (light, and `.dark` on `<html>`); component CSS ported from the prototype is in `web/src/styles/`. Library filter state lives in URL search params (`web/src/lib/search.ts`) and is sent to the server, which searches, filters, sorts and pages (`internal/library/page.go`, D31); the app appends pages of 60 with a TanStack infinite query. The cover wall is virtualized (`@tanstack/react-virtual`), with the detail panel as a virtual row below the selected tile, or at the top when that tile is not loaded. `npm run dev:mock` (vite mode `mock`) replaces `fetch` with an in-browser fake API from `web/src/api/mock/`; the import is compiled out of every other build. Mock flags via `?mock=`: `large` (3000 games), `anon`, `setup`, `empty`.
+UI notes: Vitrin tokens live in `web/src/index.css` (light, and `.dark` on `<html>`); component CSS ported from the prototype is in `web/src/styles/`. Library filter state lives in URL search params (`web/src/lib/search.ts`) and is sent to the server, which searches, filters, sorts and pages (`internal/library/page.go`, D31); the app appends pages of 60 with a TanStack infinite query. The cover wall is virtualized (`@tanstack/react-virtual`), with the detail panel as a virtual row below the selected tile, or at the top when that tile is not loaded. `npm run dev:mock` (vite mode `mock`) replaces `fetch` with an in-browser fake API from `web/src/api/mock/`; the import is compiled out of every other build. Mock flags via `?mock=`: `large` (3000 games), `anon`, `setup`, `empty`, `itadoff` (no ITAD key: Epic and Amazon Luna giveaways only), `freeoff` (every giveaway source disabled), `nofree` (no active giveaways).
 
 ## Deployment
 

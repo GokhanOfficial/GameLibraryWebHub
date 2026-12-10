@@ -11,6 +11,7 @@ GeekGameLibrary is designed to run as a single self-hosted Docker container behi
   - A [Steam Web API key](#steam-web-api-key) (`GGL_STEAM_API_KEY`) to sync public Steam profiles automatically.
   - [IGDB / Twitch credentials](#igdb-credentials) (`GGL_IGDB_CLIENT_ID`, `GGL_IGDB_CLIENT_SECRET`), for cross-store matching and game metadata.
   - A [SteamGridDB API key](#steamgriddb-api-key) (`GGL_STEAMGRIDDB_API_KEY`), for high-quality horizontal banners (`920×430` / `460×215`).
+  - An [IsThereAnyDeal API key](#isthereanydeal-api-key) (`GGL_ITAD_API_KEY`) to add IsThereAnyDeal to the free-to-keep catalog.
 
 ## Docker Compose deployment
 
@@ -90,6 +91,8 @@ Configuration follows strict precedence: **environment variable > YAML config fi
 | `GGL_IGDB_CLIENT_ID` | *(empty)* | No | *(env only)* | Twitch application client ID for IGDB. Enables IGDB matching and metadata; without it, matching uses titles only. |
 | `GGL_IGDB_CLIENT_SECRET` | *(empty)* | No | *(env only)* | Twitch application client secret for IGDB (shown only as Set/Not set in **Admin → Settings**). |
 | `GGL_STEAMGRIDDB_API_KEY` | *(empty)* | No | *(env only)* | Optional SteamGridDB v2 API key for static horizontal game banners (`920×430` / `460×215`). Shown only as Set/Not set in **Admin → Settings**. |
+| `GGL_GIVEAWAY_SOURCES` | `itad,epic,amazon_luna` | No | `giveaway_sources` | Comma-separated giveaway sources. Unknown IDs prevent startup. |
+| `GGL_ITAD_API_KEY` | *(empty)* | No | *(env only)* | Optional IsThereAnyDeal API key for giveaways. The admin settings API reports only whether it is set. |
 
 ## Secrets handling
 
@@ -333,6 +336,17 @@ With `GGL_STEAMGRIDDB_API_KEY` set, the background matcher fetches community-ran
 
 1. Sign in at [https://www.steamgriddb.com/profile/preferences/api](https://www.steamgriddb.com/profile/preferences/api) and generate a free API key.
 2. Set `GGL_STEAMGRIDDB_API_KEY` in the server environment and restart. Existing games are backfilled automatically, or you can click **Refresh banners** in **Admin → Settings**.
+
+## IsThereAnyDeal API key
+
+Epic and Amazon Luna giveaway feeds are enabled by default. ITAD is included when `GGL_ITAD_API_KEY` is set and `itad` is present in `GGL_GIVEAWAY_SOURCES`. The server refreshes at startup and hourly. An admin can queue a refresh with `POST /api/v1/admin/giveaways/refresh` subject to a five-minute manual cooldown.
+
+Set `GGL_GIVEAWAY_SOURCES=epic` to use only Epic, or `GGL_GIVEAWAY_SOURCES=itad` with no ITAD key to disable giveaways. The YAML file accepts the same list as `giveaway_sources`. Changes take effect after restart. Luna uses the server's regional catalog and requires Prime to claim games. Epic uses the US storefront.
+
+1. Sign in to [IsThereAnyDeal](https://isthereanydeal.com/apps/my/) and register an application for your instance to obtain its API key.
+2. Set `GGL_ITAD_API_KEY` in the server environment and restart.
+
+Each operator is responsible for following the terms for personal use and requesting approval for other private use. [IsThereAnyDeal API terms](https://github.com/IsThereAnyDeal/API/blob/master/dist/openapi.json).
 
 ## Resource usage notes
 

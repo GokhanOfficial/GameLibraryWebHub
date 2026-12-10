@@ -35,6 +35,7 @@ function refreshAfterMembership(qc: QueryClient, groupId?: number) {
   void qc.invalidateQueries({ queryKey: keys.libraries })
   void qc.invalidateQueries({ queryKey: ['library'] })
   void qc.invalidateQueries({ queryKey: ['recent'] })
+  void qc.invalidateQueries({ queryKey: keys.giveaways })
 }
 
 /** The default group can move when I leave or lose a group, so the profile is refetched. */

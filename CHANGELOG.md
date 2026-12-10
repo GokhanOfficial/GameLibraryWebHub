@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- Free-to-keep giveaways from Epic Games Store, Amazon Luna (Prime), and optional IsThereAnyDeal, with hourly refreshes and personal or group ownership. Choose sources with `GGL_GIVEAWAY_SOURCES`.
+
 ### Changed
 
 - The library loads in pages of 60 games as you scroll; searching, filtering and sorting happen on the server (`GET /api/v1/libraries/{scope}/games`). `GET /api/v1/libraries/{scope}/recent` accepts `?hideObscure=true`. Search now also matches genres.

@@ -60,6 +60,21 @@ export function validateAccountsSearch(raw: Record<string, unknown>): AccountsSe
   return out
 }
 
+export type FreeFilter = 'all' | 'missing' | 'mine'
+
+/** `/free` filters. `f` defaults to `missing`; `owners` is the scope whose owners are shown. */
+export type FreeSearch = { f?: Exclude<FreeFilter, 'missing'>; store?: string; owners?: string; q?: string }
+
+export function validateFreeSearch(raw: Record<string, unknown>): FreeSearch {
+  const out: FreeSearch = {}
+  if (raw.f === 'all' || raw.f === 'mine') out.f = raw.f
+  if (typeof raw.store === 'string' && /^[a-z0-9-]{1,40}$/.test(raw.store)) out.store = raw.store
+  if (typeof raw.owners === 'string' && /^(me|group-\d{1,15})$/.test(raw.owners)) out.owners = raw.owners
+  const q = typeof raw.q === 'string' || typeof raw.q === 'number' ? String(raw.q).trim() : ''
+  if (q) out.q = q
+  return out
+}
+
 export type AdminTab = 'users' | 'invites' | 'settings' | 'sync' | 'matching'
 export const ADMIN_TABS: readonly AdminTab[] = ['users', 'invites', 'settings', 'sync', 'matching']
 export type AdminSearch = { tab?: Exclude<AdminTab, 'users'> }

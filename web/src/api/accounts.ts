@@ -10,6 +10,7 @@ export function invalidateLibraries(qc: QueryClient) {
   void qc.invalidateQueries({ queryKey: ['library'] })
   void qc.invalidateQueries({ queryKey: ['recent'] })
   void qc.invalidateQueries({ queryKey: ['game'] })
+  void qc.invalidateQueries({ queryKey: keys.giveaways })
 }
 
 /** Begins a link flow. Nothing is stored client-side; the flow id comes back to `useCompleteLink`. */

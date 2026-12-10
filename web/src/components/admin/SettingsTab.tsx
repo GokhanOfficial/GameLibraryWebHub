@@ -2,6 +2,7 @@ import { Lock, RefreshCw } from 'lucide-react'
 import { useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useAdminSettings, useRefreshAdminBanners, useUpdateAdminSettings } from '@/api/admin'
+import { useRefreshAdminGiveaways } from '@/api/giveaways'
 import type { SettingEntry } from '@/api/types'
 import { Notice, Section } from '@/components/page/Page'
 import { Badge } from '@/components/ui/badge'
@@ -10,7 +11,7 @@ import { Field } from '@/components/ui/fields'
 import { useToast } from '@/components/ui/toast'
 import { errorText } from '@/lib/errors'
 
-const ORDER = ['sync.interval', 'igdb.client_id', 'igdb.client_secret', 'steam.api_key', 'steamgriddb.api_key']
+const ORDER = ['sync.interval', 'igdb.client_id', 'igdb.client_secret', 'steam.api_key', 'steamgriddb.api_key', 'itad.api_key']
 /** Duration such as 12h, 90m or 1h30m; the server enforces the 15m to 720h range. */
 const DURATION = /^(\d+(\.\d+)?(h|m|s))+$/
 
@@ -51,6 +52,7 @@ function SettingRow({ settingKey, entry }: { settingKey: string; entry: SettingE
   const toast = useToast()
   const update = useUpdateAdminSettings()
   const refreshBanners = useRefreshAdminBanners()
+  const refreshGiveaways = useRefreshAdminGiveaways()
   const secret = isSecret(entry)
   const editable = !entry.locked && !secret
   const stored = typeof entry.value === 'string' || typeof entry.value === 'number' ? String(entry.value) : ''
@@ -126,6 +128,27 @@ function SettingRow({ settingKey, entry }: { settingKey: string; entry: SettingE
             >
               <RefreshCw size={14} aria-hidden="true" />
               {refreshBanners.isPending ? t('admin.settings.refreshingBanners') : t('admin.settings.refreshBanners')}
+            </Button>
+          </div>
+        )}
+
+        {settingKey === 'itad.api_key' && (
+          <div className="setting-acts">
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={refreshGiveaways.isPending}
+              onClick={() =>
+                refreshGiveaways.mutate(undefined, {
+                  onSuccess: (res) =>
+                    toast(t(res.queued ? 'admin.settings.giveawaysQueued' : 'admin.settings.giveawaysNotQueued'), 'info'),
+                  onError: (err) => toast(errorText(t, err), 'error'),
+                })
+              }
+            >
+              <RefreshCw size={14} aria-hidden="true" />
+              {t('admin.settings.refreshGiveaways')}
             </Button>
           </div>
         )}

@@ -36,6 +36,45 @@ type GamesFt struct {
 	Title string
 }
 
+type Giveaway struct {
+	ID           int64
+	Source       string
+	ExternalID   string
+	Title        string
+	ShopID       sql.NullInt64
+	ShopName     string
+	ShopStore    sql.NullString
+	RedeemStore  sql.NullString
+	Requires     sql.NullString
+	Url          string
+	DetailsUrl   string
+	IsMature     int64
+	PublishedAt  int64
+	ExpiresAt    sql.NullInt64
+	Note         sql.NullString
+	LastSeenAt   int64
+	MissingSince sql.NullInt64
+}
+
+type GiveawayGame struct {
+	GiveawayID int64
+	Position   int64
+	ItadGameID sql.NullString
+	StoreIds   string
+	Title      string
+	GameType   sql.NullString
+	DrmFree    int64
+	BoxartUrl  string
+	BannerUrl  string
+	GameID     sql.NullInt64
+}
+
+type GiveawaySync struct {
+	Source    string
+	UpdatedAt sql.NullInt64
+	LastError sql.NullString
+}
+
 type Group struct {
 	ID        int64
 	Name      string
@@ -75,6 +114,12 @@ type Invite struct {
 	ExpiresAt int64
 	RevokedAt sql.NullInt64
 	CreatedAt int64
+}
+
+type ItadGame struct {
+	ItadID    string
+	ShopIds   string
+	CheckedAt int64
 }
 
 type OidcFlow struct {

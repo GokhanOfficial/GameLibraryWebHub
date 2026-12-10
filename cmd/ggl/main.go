@@ -14,6 +14,7 @@ import (
 	"net/url"
 	"os"
 	"os/signal"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -103,12 +104,14 @@ func serve(getenv func(string) string, stderr io.Writer) int {
 	return 0
 }
 
-// fixedSettings maps the values the configuration loader took from the
-// environment or the config file to their admin-panel keys (D20). The panel
-// shows these as locked, and the panel value applies only when neither set
-// them.
+// fixedSettings exposes process configuration as locked admin-panel values (D20).
 func fixedSettings(cfg config.Config) map[string]settings.Fixed {
-	fixed := make(map[string]settings.Fixed, 1)
+	fixed := map[string]settings.Fixed{
+		settings.KeyGiveawaySources: {
+			Value:  strings.Join(cfg.EnabledGiveawaySources(), ","),
+			Source: string(cfg.Source(config.SettingGiveawaySources)),
+		},
+	}
 	if raw, src, ok := cfg.SyncIntervalOverride(); ok {
 		fixed[settings.KeySyncInterval] = settings.Fixed{Value: raw, Source: string(src)}
 	}

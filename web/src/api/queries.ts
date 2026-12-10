@@ -37,6 +37,7 @@ export const keys = {
   recent: (scope: string, hideObscure: boolean) => ['recent', scope, hideObscure] as const,
   game: (id: number, scope: string) => ['game', id, scope] as const,
   accounts: ['accounts'] as const,
+  giveaways: ['giveaways'] as const,
   invite: (token: string) => ['invite', token] as const,
   groups: ['groups'] as const,
   group: (id: number) => ['group', id] as const,
@@ -286,19 +287,23 @@ export function useSetHidden(gameId: number, scope: string) {
   })
 }
 
+/** Whether a manual sync can start now: idle, connected and off cooldown. */
+export function canSync(a: StoreAccount, now = Date.now()): boolean {
+  return (
+    !a.syncing &&
+    a.status !== 'needs_reauth' &&
+    (!a.manualSyncAvailableAt || Date.parse(a.manualSyncAvailableAt) <= now)
+  )
+}
+
 /** Starts a manual sync for every account that is not on cooldown. */
 export function useSyncAccounts() {
   const qc = useQueryClient()
   return useMutation({
     mutationFn: async (accounts: StoreAccount[]) => {
       const now = Date.now()
-      const due = accounts.filter(
-        (a) =>
-          !a.syncing &&
-          a.status !== 'needs_reauth' &&
-          (!a.manualSyncAvailableAt || Date.parse(a.manualSyncAvailableAt) <= now),
-      )
-      await Promise.allSettled(due.map((a) => post<void>(`/accounts/${a.id}/sync`)))
+      const due = accounts.filter((a) => canSync(a, now))
+      return Promise.allSettled(due.map((a) => post<void>(`/accounts/${a.id}/sync`)))
     },
     onSettled: () => qc.invalidateQueries({ queryKey: keys.accounts }),
   })

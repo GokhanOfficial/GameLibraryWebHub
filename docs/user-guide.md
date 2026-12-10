@@ -183,6 +183,19 @@ Click a game (or press `Enter`) to open its detail panel:
 
 ---
 
+## Free games
+
+**Free** in the left rail (the gift icon) lists the current free-to-keep giveaways. Its badge counts the ones you don't own yet, and the library shows a dismissible card for them that returns when a new giveaway appears. Epic Games Store and Amazon Luna are enabled by default. The operator can also enable IsThereAnyDeal with an API key.
+
+- Filter by **Not owned**, **Owned** or **All**, by store, or search by title.
+- **Owners** picks whose ownership the cards show: your own library or one of your groups.
+- **Claim on …** opens the offer in a new tab. Claim it before the time shown runs out.
+- Claiming happens on the store's own site, so sync that account afterwards (the reminder offers **Sync now**). The card then changes to **You own it**.
+
+Amazon Luna offers require an active Prime membership (the card says **Prime required**), and a card also names the store when the game is redeemed somewhere other than where you claim it, which is the account to sync and the store the filter lists it under. Giveaways from [IsThereAnyDeal](https://isthereanydeal.com) are attributed on the Free page.
+
+---
+
 ## Hiding a game from groups
 
 If you own a game that you do not want to show up in your groups:

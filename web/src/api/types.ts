@@ -187,6 +187,73 @@ export type LinkStart = {
 
 export type LinkCompleteBody = { flowId: string; input: string }
 
+// ---- Free games (giveaways) ----
+
+export type GiveawaySource = 'itad' | 'epic' | 'amazon_luna'
+
+export type GiveawaySourceStatus = {
+  id: GiveawaySource
+  enabled: boolean
+  /** Unix seconds of the last successful non-empty refresh. */
+  updatedAt: number | null
+  ok: boolean
+}
+
+export type GiveawayShop = {
+  /** Only IsThereAnyDeal shops have one. */
+  id: number | null
+  name: string
+  /** A `Store` when the app knows the shop; other values and null are possible. */
+  store: string | null
+}
+
+export type GiveawayOwner = { userId: number; displayName: string; avatarHue: number }
+
+export type GiveawayGame = {
+  /** Only IsThereAnyDeal supplies one. */
+  itadId: string | null
+  title: string
+  type: string | null
+  drmFree: boolean
+  /** Signed image-proxy URLs. */
+  boxart: string | null
+  banner: string | null
+  gameId: number | null
+  ownedByMe: boolean
+  /** Members of the requested scope who own it. */
+  owners: GiveawayOwner[]
+}
+
+export type Giveaway = {
+  id: number
+  source: GiveawaySource
+  /** Where the game is activated, which can differ from the shop giving it away. */
+  redeemStore: Store | null
+  requires: 'prime' | null
+  title: string
+  shop: GiveawayShop | null
+  url: string
+  detailsUrl: string
+  mature: boolean
+  /** Unix seconds. */
+  publishedAt: number
+  expiresAt: number | null
+  note: string | null
+  games: GiveawayGame[]
+}
+
+/** `GET /giveaways?scope=`; soonest expiry first. */
+export type GiveawaysData = {
+  /** At least one source is enabled. */
+  configured: boolean
+  updatedAt: number | null
+  /** Active giveaways with at least one game the caller does not own. */
+  unownedCount: number
+  /** Always every known source, enabled or not. */
+  sources: GiveawaySourceStatus[]
+  giveaways: Giveaway[]
+}
+
 // ---- Groups and invites ----
 
 export type GroupRole = 'owner' | 'member'

@@ -155,7 +155,7 @@ func TestMigration00008UpDown(t *testing.T) {
 	if err != nil {
 		t.Fatalf("new provider: %v", err)
 	}
-	if _, err := provider.Up(ctx); err != nil {
+	if _, err := provider.UpTo(ctx, 8); err != nil {
 		t.Fatalf("up: %v", err)
 	}
 
@@ -192,7 +192,7 @@ func TestMigration00008UpDown(t *testing.T) {
 	if _, err := conn.ExecContext(ctx, `SELECT igdb_rating_count FROM games`); err == nil {
 		t.Fatal("igdb_rating_count should be dropped after Down")
 	}
-	if _, err := provider.Up(ctx); err != nil {
+	if _, err := provider.UpTo(ctx, 8); err != nil {
 		t.Fatalf("re-up 00008: %v", err)
 	}
 }
