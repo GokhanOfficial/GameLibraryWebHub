@@ -26,7 +26,7 @@ func TestEpicPromotions(t *testing.T) {
 		offer("Example Game", "BASE_GAME", active, 1000, 0),
 		offer("Up Next", "BASE_GAME", strings.Replace(active, "promotionalOffers", "upcomingPromotionalOffers", 1), 1000, 0),
 		offer("Future", "BASE_GAME", strings.Replace(active, "2026-01-01T00:00:00Z", "2026-01-02T12:00:00Z", 1), 1000, 0),
-		offer("Always Free", "BASE_GAME", active, 0, 0),
+		offer("Always Free", "BASE_GAME", "", 0, 0),
 		offer("Paid", "BASE_GAME", active, 1000, 1),
 		offer("Partial Promo", "BASE_GAME", strings.Replace(active, `"discountPercentage":0`, `"discountPercentage":25`, 1), 1000, 0),
 		offer("Example Demo", "DEMO", active, 1000, 0),
@@ -41,6 +41,128 @@ func TestEpicPromotions(t *testing.T) {
 	items, err := src.Fetch(t.Context())
 	if err != nil || len(items) != 1 || items[0].Title != "Example Game" || items[0].Games[0].IDs["epic"][0] != "item-space:catalog-item" {
 		t.Fatalf("unexpected Epic items: %+v, %v", items, err)
+	}
+}
+
+func TestEpicHolidayMysteryAndSlugs(t *testing.T) {
+	now := time.Date(2026, 12, 18, 17, 0, 0, 0, time.UTC)
+	promoStart := now.Add(-1 * time.Hour)
+	promoEnd := now.Add(7 * 24 * time.Hour)
+	activePromo := fmt.Sprintf(
+		`"promotionalOffers":[{"promotionalOffers":[{"startDate":%q,"endDate":%q,"discountSetting":{"discountType":"PERCENTAGE","discountPercentage":0}}]}]`,
+		promoStart.Format(time.RFC3339),
+		promoEnd.Format(time.RFC3339),
+	)
+
+	fixture := strings.Join([]string{
+		// Revealed holiday mystery offer: OTHERS, originalPrice 0, discountPrice 0, active 0% promo,
+		// valid double-hyphen productSlug, placeholder holidaysale-mysterygame urlSlug, empty mappings.
+		fmt.Sprintf(`{
+			"id":"holiday-revealed-1",
+			"title":"Some Game Deluxe Edition",
+			"offerType":"OTHERS",
+			"status":"ACTIVE",
+			"productSlug":"some-game--deluxe-edition",
+			"urlSlug":"holidaysale-mysterygame1-2026",
+			"namespace":"example-ns-1",
+			"categories":[{"path":"freegames/vaulted"},{"path":"freegames"},{"path":"games"},{"path":"applications"}],
+			"items":[{"id":"item-1","namespace":"example-ns-1"}],
+			"catalogNs":{"mappings":[]},
+			"offerMappings":[],
+			"price":{"totalPrice":{"originalPrice":0,"discountPrice":0}},
+			"promotions":{%s}
+		}`, activePromo),
+		// Unrevealed mystery placeholder: no promotionalOffers, empty productSlug.
+		`{
+			"id":"holiday-placeholder-2",
+			"title":"Mystery Game 2 - Holiday Sale 2026",
+			"offerType":"OTHERS",
+			"status":"ACTIVE",
+			"productSlug":"",
+			"urlSlug":"holidaysale-mysterygame2-2026",
+			"namespace":"example-ns-2",
+			"categories":[{"path":"freegames/vaulted"},{"path":"freegames"}],
+			"catalogNs":{"mappings":[]},
+			"offerMappings":[],
+			"price":{"totalPrice":{"originalPrice":0,"discountPrice":0}},
+			"promotions":{"promotionalOffers":[]}
+		}`,
+		// Active promo whose only slug is a holidaysale-mysterygame placeholder (case-insensitive) must be skipped.
+		fmt.Sprintf(`{
+			"id":"holiday-bad-slug-only",
+			"title":"Vault Title Without Real Slug",
+			"offerType":"OTHERS",
+			"status":"ACTIVE",
+			"productSlug":"",
+			"urlSlug":"HolidaySale-MysteryGame3-2026",
+			"namespace":"example-ns-3",
+			"categories":[{"path":"freegames"}],
+			"catalogNs":{"mappings":[]},
+			"offerMappings":[],
+			"price":{"totalPrice":{"originalPrice":0,"discountPrice":0}},
+			"promotions":{%s}
+		}`, activePromo),
+		// Permanently free-to-play game: originalPrice 0, discountPrice 0, no active 0% promotion.
+		`{
+			"id":"f2p-game",
+			"title":"Permanent Free Arena",
+			"offerType":"BASE_GAME",
+			"status":"ACTIVE",
+			"productSlug":"permanent-free-arena",
+			"urlSlug":"permanent-free-arena",
+			"namespace":"example-ns-4",
+			"categories":[{"path":"games"}],
+			"price":{"totalPrice":{"originalPrice":0,"discountPrice":0}},
+			"promotions":{"promotionalOffers":[]}
+		}`,
+		// Normal paid game with an active 0% promotion (mappings preferred over productSlug/urlSlug).
+		fmt.Sprintf(`{
+			"id":"paid-promo-1",
+			"title":"Normal Paid Adventure",
+			"offerType":"BASE_GAME",
+			"status":"ACTIVE",
+			"productSlug":"fallback-slug",
+			"urlSlug":"url-fallback-slug",
+			"namespace":"example-ns-5",
+			"categories":[{"path":"games"}],
+			"items":[{"id":"item-5","namespace":"example-ns-5"}],
+			"catalogNs":{"mappings":[{"pageSlug":"normal-paid-adventure"}]},
+			"price":{"totalPrice":{"originalPrice":1999,"discountPrice":0}},
+			"promotions":{%s}
+		}`, activePromo),
+	}, ",")
+
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = fmt.Fprintf(w, `{"data":{"Catalog":{"searchStore":{"elements":[%s]}}}}`, fixture)
+	}))
+	defer server.Close()
+
+	src := Epic(true)
+	src.endpoint, src.http.client, src.now = server.URL, server.Client(), func() time.Time { return now }
+	items, err := src.Fetch(t.Context())
+	if err != nil {
+		t.Fatalf("Fetch() error = %v", err)
+	}
+	if len(items) != 2 {
+		t.Fatalf("got %d items, want 2: %+v", len(items), items)
+	}
+
+	got0 := items[0]
+	wantHolidayURL := "https://store.epicgames.com/en-US/p/some-game--deluxe-edition"
+	if got0.Title != "Some Game Deluxe Edition" || got0.URL != wantHolidayURL || got0.DetailsURL != wantHolidayURL {
+		t.Fatalf("holiday item mismatch: %+v", got0)
+	}
+	if got0.Expires == nil || !got0.Expires.Equal(promoEnd) {
+		t.Fatalf("holiday item Expires = %v, want %v", got0.Expires, promoEnd)
+	}
+
+	got1 := items[1]
+	wantPaidURL := "https://store.epicgames.com/en-US/p/normal-paid-adventure"
+	if got1.Title != "Normal Paid Adventure" || got1.URL != wantPaidURL {
+		t.Fatalf("paid promo item mismatch: %+v", got1)
+	}
+	if got1.Expires == nil || !got1.Expires.Equal(promoEnd) {
+		t.Fatalf("paid promo item Expires = %v, want %v", got1.Expires, promoEnd)
 	}
 }
 
