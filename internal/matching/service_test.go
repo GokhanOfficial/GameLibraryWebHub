@@ -99,6 +99,10 @@ func (f *fakeIGDB) Games(_ context.Context, ids []int64) (map[int64]igdb.Game, e
 	return out, nil
 }
 
+func (*fakeIGDB) TimeToBeats(context.Context, []int64) (map[int64]igdb.TimeToBeat, error) {
+	return nil, nil
+}
+
 func steamRef(appid string) igdb.ExternalRef {
 	return igdb.ExternalRef{Source: igdb.SourceSteam, UID: appid}
 }

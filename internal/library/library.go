@@ -162,26 +162,37 @@ type StoreLink struct {
 	URL   string `json:"url"`
 }
 
+// TimeToBeat holds average IGDB completion estimates in seconds.
+type TimeToBeat struct {
+	Hastily    *int64 `json:"hastily"`
+	Normally   *int64 `json:"normally"`
+	Completely *int64 `json:"completely"`
+	Count      int64  `json:"count"`
+	Source     string `json:"source"`
+}
+
 // Detail is GameDetail: the card fields plus the extras. Owners shadows the
 // card's shorter owners list, as in docs/api.md.
 type Detail struct {
-	ID              int64         `json:"id"`
-	Title           string        `json:"title"`
-	SortTitle       string        `json:"sortTitle"`
-	CoverURL        *string       `json:"coverUrl"`
-	HeroURL         *string       `json:"heroUrl"`
-	Owners          []DetailOwner `json:"owners"`
-	Mine            bool          `json:"mine"`
-	MyStores        []string      `json:"myStores"`
-	PlaytimeMinutes *int64        `json:"playtimeMinutes"`
-	LastPlayedAt    *time.Time    `json:"lastPlayedAt"`
-	Genres          []string      `json:"genres"`
-	ReleaseYear     *int64        `json:"releaseYear"`
-	Summary         *string       `json:"summary"`
-	ReleaseDate     *string       `json:"releaseDate"`
-	Obscure         bool          `json:"obscure"`
-	StoreLinks      []StoreLink   `json:"storeLinks"`
-	HiddenByMe      bool          `json:"hiddenByMe"`
+	ID                int64         `json:"id"`
+	Title             string        `json:"title"`
+	SortTitle         string        `json:"sortTitle"`
+	CoverURL          *string       `json:"coverUrl"`
+	HeroURL           *string       `json:"heroUrl"`
+	Owners            []DetailOwner `json:"owners"`
+	Mine              bool          `json:"mine"`
+	MyStores          []string      `json:"myStores"`
+	PlaytimeMinutes   *int64        `json:"playtimeMinutes"`
+	MyPlaytimeMinutes *int64        `json:"myPlaytimeMinutes"`
+	LastPlayedAt      *time.Time    `json:"lastPlayedAt"`
+	Genres            []string      `json:"genres"`
+	ReleaseYear       *int64        `json:"releaseYear"`
+	Summary           *string       `json:"summary"`
+	ReleaseDate       *string       `json:"releaseDate"`
+	Obscure           bool          `json:"obscure"`
+	TimeToBeat        *TimeToBeat   `json:"timeToBeat"`
+	StoreLinks        []StoreLink   `json:"storeLinks"`
+	HiddenByMe        bool          `json:"hiddenByMe"`
 }
 
 // Service reads libraries.
@@ -724,6 +735,26 @@ func (s *Service) List(ctx context.Context, userID int64) ([]Summary, error) {
 	return out, nil
 }
 
+func gameTimeToBeat(g sqlc.Game) *TimeToBeat {
+	if !g.TtbCheckedAt.Valid || !g.TtbCount.Valid || g.TtbCount.Int64 <= 0 {
+		return nil
+	}
+	duration := func(v sql.NullInt64) *int64 {
+		if !v.Valid || v.Int64 <= 0 {
+			return nil
+		}
+		return &v.Int64
+	}
+	ttb := TimeToBeat{
+		Hastily: duration(g.TtbHastilyS), Normally: duration(g.TtbNormallyS), Completely: duration(g.TtbCompletelyS),
+		Count: g.TtbCount.Int64, Source: "igdb",
+	}
+	if ttb.Hastily == nil && ttb.Normally == nil && ttb.Completely == nil {
+		return nil
+	}
+	return &ttb
+}
+
 // Game returns one game as seen from a scope.
 func (s *Service) Game(ctx context.Context, userID int64, sc Scope, gameID int64) (*Detail, error) {
 	d, err := s.loadScopeMeta(ctx, userID, sc)
@@ -760,8 +791,14 @@ func (s *Service) Game(ctx context.Context, userID int64, sc Scope, gameID int64
 	}
 
 	a := newAgg()
+	var myPlaytime int64
+	var hasMyPlay bool
 	for _, r := range rows {
 		a.add(r, userID)
+		if r.user == userID && r.playtime.Valid {
+			myPlaytime += r.playtime.Int64
+			hasMyPlay = true
+		}
 	}
 	if !a.visible() {
 		return nil, ErrNotFound
@@ -774,7 +811,11 @@ func (s *Service) Game(ctx context.Context, userID int64, sc Scope, gameID int64
 		Genres: card.Genres, ReleaseYear: card.ReleaseYear,
 		Summary: card.Summary, ReleaseDate: card.ReleaseDate,
 		Obscure:    card.Obscure,
+		TimeToBeat: gameTimeToBeat(g),
 		StoreLinks: []StoreLink{}, Owners: []DetailOwner{},
+	}
+	if hasMyPlay {
+		det.MyPlaytimeMinutes = &myPlaytime
 	}
 	info := map[int64]sqlc.LibGroupMembersRow{}
 	for _, m := range d.members {

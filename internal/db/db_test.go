@@ -196,3 +196,42 @@ func TestMigration00008UpDown(t *testing.T) {
 		t.Fatalf("re-up 00008: %v", err)
 	}
 }
+
+func TestMigration00010UpDown(t *testing.T) {
+	ctx := context.Background()
+	conn := openTemp(t)
+	provider, err := goose.NewProvider(goose.DialectSQLite3, conn, migrations.FS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := provider.UpTo(ctx, 8); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := conn.ExecContext(ctx, `INSERT INTO games (id, title, sort_title, normalized_title, created_at) VALUES (1, 'Test', 'test', 'test', 0)`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := provider.UpTo(ctx, 10); err != nil {
+		t.Fatal(err)
+	}
+	version, err := provider.GetDBVersion(ctx)
+	if err != nil || version != 10 {
+		t.Fatalf("version = %d, %v; want 10", version, err)
+	}
+	var times [5]sql.NullInt64
+	const query = `SELECT ttb_hastily_s, ttb_normally_s, ttb_completely_s, ttb_count, ttb_checked_at FROM games WHERE id = 1`
+	if err := conn.QueryRowContext(ctx, query).Scan(&times[0], &times[1], &times[2], &times[3], &times[4]); err != nil || times != [5]sql.NullInt64{} {
+		t.Fatalf("time to beat defaults = %+v, %v; want all NULL", times, err)
+	}
+	if _, err := provider.Down(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := conn.QueryRowContext(ctx, query).Scan(&times[0], &times[1], &times[2], &times[3], &times[4]); err == nil {
+		t.Fatal("time to beat columns still exist after Down")
+	}
+	if _, err := provider.UpTo(ctx, 10); err != nil {
+		t.Fatal(err)
+	}
+	if err := conn.QueryRowContext(ctx, query).Scan(&times[0], &times[1], &times[2], &times[3], &times[4]); err != nil {
+		t.Fatalf("game missing after reapplying 00010: %v", err)
+	}
+}

@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -467,6 +468,134 @@ func TestGameDetailHonorsHiding(t *testing.T) {
 	}
 }
 
+func TestGameDetailMyPlaytimeMinutes(t *testing.T) {
+	w := newWorld(t)
+	groupScope := Scope{Group: true, GroupID: w.grp}
+	wantPtr := func(name string, got *int64, want *int64) {
+		t.Helper()
+		if want == nil {
+			if got != nil {
+				t.Errorf("%s: got %d, want nil", name, *got)
+			}
+			return
+		}
+		if got == nil || *got != *want {
+			t.Errorf("%s: got %v, want %d", name, got, *want)
+		}
+	}
+	i64 := func(v int64) *int64 { return &v }
+
+	// Personal scope: sums the caller's own accounts with reported playtime.
+	aSteam2 := w.account(w.alice, "steam", "alice-steam-2")
+	w.own(aSteam2, w.witcher, "steam", 120, 1_799_100_000)
+
+	dPersonal, err := w.svc.Game(w.ctx, w.alice, Scope{}, w.witcher)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantPtr("personal witcher PlaytimeMinutes", dPersonal.PlaytimeMinutes, i64(720))
+	wantPtr("personal witcher MyPlaytimeMinutes", dPersonal.MyPlaytimeMinutes, i64(720))
+
+	// Personal scope with no playtime reported -> null.
+	dPortal, err := w.svc.Game(w.ctx, w.alice, Scope{}, w.portal)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantPtr("personal portal MyPlaytimeMinutes", dPortal.MyPlaytimeMinutes, nil)
+
+	// Personal scope with explicit 0 playtime -> 0 (not null).
+	zeroGame := w.game("Zero Play")
+	w.own(w.aSteam, zeroGame, "steam", 0, nil)
+	dZero, err := w.svc.Game(w.ctx, w.alice, Scope{}, zeroGame)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantPtr("personal zero MyPlaytimeMinutes", dZero.MyPlaytimeMinutes, i64(0))
+
+	// Group scope: PlaytimeMinutes sums all visible owners; MyPlaytimeMinutes counts only the caller.
+	dGroupAlice, err := w.svc.Game(w.ctx, w.alice, groupScope, w.witcher)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantPtr("group alice witcher PlaytimeMinutes", dGroupAlice.PlaytimeMinutes, i64(1020))
+	wantPtr("group alice witcher MyPlaytimeMinutes", dGroupAlice.MyPlaytimeMinutes, i64(720))
+
+	dGroupBob, err := w.svc.Game(w.ctx, w.bob, groupScope, w.witcher)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantPtr("group bob witcher PlaytimeMinutes", dGroupBob.PlaytimeMinutes, i64(1020))
+	wantPtr("group bob witcher MyPlaytimeMinutes", dGroupBob.MyPlaytimeMinutes, i64(300))
+
+	// Group scope where the viewer does not own the game -> null, even when another member played it.
+	dGroupHades, err := w.svc.Game(w.ctx, w.alice, groupScope, w.hades)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantPtr("group alice hades PlaytimeMinutes", dGroupHades.PlaytimeMinutes, i64(50))
+	wantPtr("group alice hades MyPlaytimeMinutes", dGroupHades.MyPlaytimeMinutes, nil)
+
+	// Group scope where the viewer hid the game: hidden owner leaves Owners and PlaytimeMinutes,
+	// but their own MyPlaytimeMinutes is still filled.
+	w.hide(w.bob, w.witcher)
+	dHiddenBob, err := w.svc.Game(w.ctx, w.bob, groupScope, w.witcher)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !dHiddenBob.HiddenByMe || len(dHiddenBob.Owners) != 1 || dHiddenBob.Owners[0].UserID != w.alice {
+		t.Fatalf("bob hidden view unexpected owners: %+v", dHiddenBob)
+	}
+	wantPtr("group hidden bob PlaytimeMinutes", dHiddenBob.PlaytimeMinutes, i64(720))
+	wantPtr("group hidden bob MyPlaytimeMinutes", dHiddenBob.MyPlaytimeMinutes, i64(300))
+
+	dHiddenAlice, err := w.svc.Game(w.ctx, w.alice, groupScope, w.witcher)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantPtr("group hidden alice PlaytimeMinutes", dHiddenAlice.PlaytimeMinutes, i64(720))
+	wantPtr("group hidden alice MyPlaytimeMinutes", dHiddenAlice.MyPlaytimeMinutes, i64(720))
+
+	// Missing ownerships are ignored: partial missing drops only the missing account's playtime.
+	w.exec(`UPDATE ownerships SET missing_since = 5 WHERE account_id = ? AND product_id IN (SELECT id FROM store_products WHERE game_id = ?)`, aSteam2, w.witcher)
+	dPartialMissing, err := w.svc.Game(w.ctx, w.alice, groupScope, w.witcher)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantPtr("partial missing PlaytimeMinutes", dPartialMissing.PlaytimeMinutes, i64(600))
+	wantPtr("partial missing MyPlaytimeMinutes", dPartialMissing.MyPlaytimeMinutes, i64(600))
+
+	// All of the viewer's ownerships missing while another member owns the game visibly -> null.
+	w.exec(`UPDATE ownerships SET missing_since = 5 WHERE account_id = ? AND product_id IN (SELECT id FROM store_products WHERE game_id = ?)`, w.bSteam, w.witcher)
+	dAllMissingBob, err := w.svc.Game(w.ctx, w.bob, groupScope, w.witcher)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantPtr("all missing bob MyPlaytimeMinutes", dAllMissingBob.MyPlaytimeMinutes, nil)
+
+	// JSON key check: present as number when set and explicit null when unset.
+	for _, tc := range []struct {
+		name string
+		det  *Detail
+		want string
+	}{
+		{"set", dHiddenBob, "300"},
+		{"null", dPortal, "null"},
+	} {
+		raw, err := json.Marshal(tc.det)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var obj map[string]json.RawMessage
+		if err := json.Unmarshal(raw, &obj); err != nil {
+			t.Fatal(err)
+		}
+		got, ok := obj["myPlaytimeMinutes"]
+		if !ok || string(got) != tc.want {
+			t.Errorf("json %s myPlaytimeMinutes = %q (present=%v), want %s", tc.name, string(got), ok, tc.want)
+		}
+	}
+}
+
 func TestUnsafeLinksAreDropped(t *testing.T) {
 	w := newWorld(t)
 	w.exec(`UPDATE store_products SET launch_ref = 'javascript:alert(1)', store_url = 'http://insecure.example.com/x' WHERE game_id = ?`, w.portal)
@@ -773,5 +902,41 @@ func TestLargeLibraryPerformance(t *testing.T) {
 	list, _ := f.svc.List(f.ctx, baseUser)
 	if list[1].GameCount != snap.Summary.GameCount {
 		t.Errorf("list says %d games, snapshot %d", list[1].GameCount, snap.Summary.GameCount)
+	}
+}
+
+func TestGameDetailTimeToBeatJSON(t *testing.T) {
+	w := newWorld(t)
+	scope := Scope{Group: true, GroupID: w.grp}
+	for _, tc := range []struct {
+		name   string
+		values []any
+		want   string
+	}{
+		{name: "unchecked", values: []any{nil, nil, nil, nil, nil}, want: "null"},
+		{name: "no submissions", values: []any{3600, nil, nil, 0, 1}, want: "null"},
+		{name: "no positive durations", values: []any{0, -1, nil, 3, 1}, want: "null"},
+		{name: "partial data", values: []any{0, 7200, -1, 3, 1}, want: `{"hastily":null,"normally":7200,"completely":null,"count":3,"source":"igdb"}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if _, err := w.db.ExecContext(w.ctx, `UPDATE games SET ttb_hastily_s = ?, ttb_normally_s = ?, ttb_completely_s = ?, ttb_count = ?, ttb_checked_at = ? WHERE id = ?`, append(tc.values, w.witcher)...); err != nil {
+				t.Fatal(err)
+			}
+			d, err := w.svc.Game(w.ctx, w.alice, scope, w.witcher)
+			if err != nil {
+				t.Fatal(err)
+			}
+			raw, err := json.Marshal(d)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var fields map[string]json.RawMessage
+			if err := json.Unmarshal(raw, &fields); err != nil {
+				t.Fatal(err)
+			}
+			if got := string(fields["timeToBeat"]); got != tc.want {
+				t.Fatalf("timeToBeat = %s; want %s", got, tc.want)
+			}
+		})
 	}
 }

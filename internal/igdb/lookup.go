@@ -27,12 +27,14 @@ const (
 // Batch sizes. IGDB answers at most 500 rows per request.
 const (
 	uidBatch    = 50
-	gameBatch   = 100
 	maxUIDLen   = 128
 	pageLimit   = 500
 	imageIDMax  = 64
 	maxGenreLen = 64
 )
+
+// GameBatchSize is the number of game IDs sent per metadata request.
+const GameBatchSize = 100
 
 // ExternalRef is one store identity: an external_game_source id and the uid
 // IGDB stores for it.
@@ -318,22 +320,10 @@ func (c *Client) Games(ctx context.Context, ids []int64) (map[int64]Game, error)
 		return nil, ErrNotConfigured
 	}
 	out := make(map[int64]Game, len(ids))
-	uniq := make([]int64, 0, len(ids))
-	seen := map[int64]bool{}
-	for _, id := range ids {
-		if id > 0 && !seen[id] {
-			seen[id] = true
-			uniq = append(uniq, id)
-		}
-	}
-	for start := 0; start < len(uniq); start += gameBatch {
-		chunk := uniq[start:min(start+gameBatch, len(uniq))]
-		parts := make([]string, len(chunk))
-		for i, id := range chunk {
-			parts[i] = strconv.FormatInt(id, 10)
-		}
+	uniq, seen := uniqueGameIDs(ids)
+	for chunk := range slices.Chunk(uniq, GameBatchSize) {
 		body := fmt.Sprintf("fields name,slug,summary,genres.name,first_release_date,cover.image_id,artworks.image_id,artworks.width,artworks.height,screenshots.image_id,screenshots.width,screenshots.height,total_rating_count,aggregated_rating_count,hypes,age_ratings; where id = (%s); limit %d;",
-			strings.Join(parts, ","), pageLimit)
+			formatGameIDs(chunk), pageLimit)
 		data, err := c.query(ctx, "games", body)
 		if err != nil {
 			return nil, err
@@ -369,4 +359,26 @@ func (c *Client) Games(ctx context.Context, ids []int64) (map[int64]Game, error)
 		}
 	}
 	return out, nil
+}
+
+// uniqueGameIDs keeps positive IDs in request order and records membership.
+func uniqueGameIDs(ids []int64) ([]int64, map[int64]bool) {
+	uniq := make([]int64, 0, len(ids))
+	seen := make(map[int64]bool, len(ids))
+	for _, id := range ids {
+		if id > 0 && !seen[id] {
+			seen[id] = true
+			uniq = append(uniq, id)
+		}
+	}
+	return uniq, seen
+}
+
+// formatGameIDs emits only decimal integers and commas in Apicalypse filters.
+func formatGameIDs(ids []int64) string {
+	parts := make([]string, len(ids))
+	for i, id := range ids {
+		parts[i] = strconv.FormatInt(id, 10)
+	}
+	return strings.Join(parts, ",")
 }

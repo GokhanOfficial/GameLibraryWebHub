@@ -30,6 +30,11 @@ type Game struct {
 	IgdbCriticCount     sql.NullInt64
 	IgdbHypes           sql.NullInt64
 	IgdbAgeRatingsCount sql.NullInt64
+	TtbHastilyS         sql.NullInt64
+	TtbNormallyS        sql.NullInt64
+	TtbCompletelyS      sql.NullInt64
+	TtbCount            sql.NullInt64
+	TtbCheckedAt        sql.NullInt64
 }
 
 type GamesFt struct {

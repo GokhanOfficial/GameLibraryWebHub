@@ -3,6 +3,7 @@ import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useGameDetail, useSetHidden } from '@/api/queries'
 import type { GameCard, GameDetail as GameDetailData, Member, OwnerEntry, Store, User } from '@/api/types'
+import { TimeToBeat } from '@/components/detail/TimeToBeat'
 import { GameArt } from '@/components/game/GameArt'
 import { Avatar } from '@/components/member/Avatar'
 import { StoreGlyph } from '@/components/store/StoreGlyph'
@@ -80,6 +81,7 @@ export function GameDetail({ panelId, gameId, card, scope, me, members, still, a
                 <div className="sk-line w-4/5" />
               </div>
             )}
+            {detail && <TimeToBeat detail={detail} locale={locale} />}
             <Owners detail={detail} card={card} members={members} me={me} locale={locale} />
             {detail && detail.storeLinks.length > 0 && (
               <div className="links">

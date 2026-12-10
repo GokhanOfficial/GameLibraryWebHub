@@ -112,6 +112,24 @@ export const MOCK_GAMES: MockGame[] = [
   g(900003, 'Dollar Pixel Run', 2017, ['Action', 'Indie'], [[2, 'steam', 210]], 10000, 2, 'Obscure bargain-bin platformer.', true),
 ]
 
+/** [main story, main + extras, 100%, submissions] in hours; games not listed have no data. */
+export const MOCK_TIME_TO_BEAT: Record<number, [number | null, number | null, number | null, number]> = {
+  1145360: [22, 47, 95, 1240], // Hades: the viewer is past main + extras
+  413150: [52.5, 96, 170, 610],
+  367520: [27, 41, 64, 980],
+  1091500: [25, 62, 105, 1530],
+  292030: [51, 103, 174, 3120],
+  620: [8.4, 11, 18, 2210],
+  892970: [78, 112, 190, 240], // Valheim: the viewer is partway
+  1086940: [72, 112, 165, 870],
+  504230: [8.2, 13, 39, 760],
+  1245620: [56, 101, 134, 1480],
+  230410: [34, null, null, 52], // main story only
+  548430: [41, null, 210, 18],
+  900001: [0.75, 1.4, null, 3], // limited data, under an hour
+  900002: [0.6, null, null, 1],
+}
+
 const WORDS_A = ['Crimson', 'Silent', 'Neon', 'Hollow', 'Iron', 'Lost', 'Midnight', 'Rusty', 'Golden', 'Frozen', 'Wild', 'Broken', 'Last', 'Hidden', 'Electric', 'Ancient']
 const WORDS_B = ['Citadel', 'Odyssey', 'Frontier', 'Legacy', 'Tides', 'Protocol', 'Kingdom', 'Garden', 'Signal', 'Harbor', 'Reckoning', 'Tactics', 'Dungeon', 'Voyage', 'Drift', 'Arena']
 const GENRES = ['Action', 'RPG', 'Strategy', 'Puzzle', 'Platformer', 'Simulation', 'Racing', 'Horror', 'Co-op', 'Indie']

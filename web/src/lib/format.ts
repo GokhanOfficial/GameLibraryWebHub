@@ -7,6 +7,15 @@ export function formatPlaytime(minutes: number | null, t: TFunction, locale: str
   return t('time.hours', { count: hours, formatted: hours.toLocaleString(locale) })
 }
 
+/** A completion time: minutes under an hour, half hours under ten, whole hours above. */
+export function formatDuration(seconds: number, t: TFunction, locale: string): string {
+  const minutes = Math.max(1, Math.round(seconds / 60))
+  if (minutes < 60) return t('time.minutes', { count: minutes })
+  const exact = seconds / 3600
+  const hours = exact < 10 ? Math.round(exact * 2) / 2 : Math.round(exact)
+  return t('time.hours', { count: hours, formatted: hours.toLocaleString(locale) })
+}
+
 /** Calendar date, e.g. "Mar 4, 2026". */
 export function formatDate(iso: string | null, locale: string): string {
   if (!iso) return '—'

@@ -116,10 +116,11 @@ SET game_id      = sqlc.arg(target_id),
     matched_at   = sqlc.arg(matched_at)
 WHERE game_id = sqlc.arg(source_id) AND match_locked = 0;
 
--- IGDB games whose metadata, normalized IGDB title, or recognition counts were
--- never fetched.
+-- IGDB games with enrichment that was never fetched.
 -- name: MatchCountMetadataPending :one
-SELECT COUNT(*) FROM games WHERE igdb_id IS NOT NULL AND (metadata_updated_at IS NULL OR igdb_normalized_title IS NULL OR igdb_rating_count IS NULL);
+SELECT COUNT(*) FROM games WHERE igdb_id IS NOT NULL AND (
+    metadata_updated_at IS NULL OR igdb_normalized_title IS NULL OR igdb_rating_count IS NULL OR ttb_checked_at IS NULL
+);
 
 -- name: MatchGameProductCount :one
 SELECT COUNT(*) FROM store_products WHERE game_id = ?;
@@ -132,13 +133,37 @@ SELECT h.user_id, sqlc.arg(target_id), h.created_at FROM hidden_games h WHERE h.
 -- name: MatchDeleteGame :exec
 DELETE FROM games WHERE id = ?;
 
--- IGDB-backed games whose metadata is missing or stale, or that lack the
--- normalized IGDB name or recognition counts.
+-- IGDB-backed games due for metadata or completion-time updates.
 -- name: MatchListGamesNeedingMetadata :many
-SELECT id, igdb_id FROM games
-WHERE igdb_id IS NOT NULL AND (metadata_updated_at IS NULL OR metadata_updated_at < ? OR igdb_normalized_title IS NULL OR igdb_rating_count IS NULL)
+WITH candidates AS (
+    SELECT id, igdb_id, metadata_updated_at, ttb_checked_at,
+           CAST((metadata_updated_at IS NULL OR metadata_updated_at < sqlc.narg(cutoff)
+                 OR igdb_normalized_title IS NULL OR igdb_rating_count IS NULL) AS INTEGER) AS metadata_due
+    FROM games
+    WHERE igdb_id IS NOT NULL
+)
+SELECT id, igdb_id, metadata_due FROM candidates
+WHERE metadata_due OR ttb_checked_at IS NULL OR ttb_checked_at < sqlc.narg(cutoff)
 ORDER BY metadata_updated_at, id
-LIMIT ?;
+LIMIT sqlc.arg(batch_limit);
+
+-- name: MatchApplyTimeToBeat :exec
+UPDATE games
+SET ttb_hastily_s = sqlc.narg(hastily),
+    ttb_normally_s = sqlc.narg(normally),
+    ttb_completely_s = sqlc.narg(completely),
+    ttb_count = sqlc.narg(submission_count),
+    ttb_checked_at = sqlc.narg(checked_at)
+WHERE id = sqlc.arg(id) AND igdb_id = sqlc.narg(igdb_id)
+  AND (ttb_checked_at IS NULL OR ttb_checked_at <= sqlc.narg(checked_at));
+
+-- An empty batch records a successful check and preserves any cached times.
+-- name: MatchTouchTimeToBeat :exec
+UPDATE games
+SET ttb_count = COALESCE(ttb_count, 0),
+    ttb_checked_at = sqlc.narg(checked_at)
+WHERE id = sqlc.arg(id) AND igdb_id = sqlc.narg(igdb_id)
+  AND (ttb_checked_at IS NULL OR ttb_checked_at <= sqlc.narg(checked_at));
 
 -- IGDB values replace store summary/genres/release_date/cover, but never
 -- overwrite an existing hero banner: hero priority is SteamGridDB > store >
