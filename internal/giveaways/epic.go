@@ -40,7 +40,6 @@ type epicOffer struct {
 	KeyImages                                                     []struct{ Type, URL string }
 	Price                                                         struct {
 		TotalPrice struct {
-			OriginalPrice int64
 			DiscountPrice *int64
 		}
 	}
@@ -92,7 +91,7 @@ func (s *epicSource) Fetch(ctx context.Context) ([]Item, error) {
 func (o epicOffer) activeItem(now time.Time) (Item, bool) {
 	price := o.Price.TotalPrice
 	title := strings.ToLower(strings.TrimSpace(o.Title))
-	if price.OriginalPrice <= 0 || price.DiscountPrice == nil || *price.DiscountPrice != 0 ||
+	if price.DiscountPrice == nil || *price.DiscountPrice != 0 ||
 		o.Status == "INACTIVE" || strings.HasPrefix(title, "mystery game") || strings.HasPrefix(title, "mystery giveaway") ||
 		strings.HasSuffix(title, " demo") {
 		return Item{}, false
@@ -164,7 +163,10 @@ func (o epicOffer) claimURL() string {
 	}
 	slugs = append(slugs, o.ProductSlug, o.URLSlug)
 	for _, slug := range slugs {
-		if epicSlug.MatchString(slug) && !strings.HasPrefix(strings.ToLower(slug), "mystery-") {
+		lower := strings.ToLower(slug)
+		if epicSlug.MatchString(slug) &&
+			!strings.HasPrefix(lower, "mystery-") &&
+			!strings.HasPrefix(lower, "holidaysale-mysterygame") {
 			return "https://store.epicgames.com/en-US/p/" + slug
 		}
 	}
