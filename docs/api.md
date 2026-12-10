@@ -114,6 +114,14 @@ type GameDetail = GameCard & {
   owners: { userId: number; displayName: string; avatarHue: number; entries: OwnerEntry[] }[];
   storeLinks: { store: Store; url: string }[];
   hiddenByMe: boolean;
+  myPlaytimeMinutes: number | null; // the caller's own non-missing ownerships, any scope, hidden or not; null if none reports playtime
+  timeToBeat: {
+    hastily: number | null;         // average seconds to reach the credits
+    normally: number | null;        // average seconds with some extras
+    completely: number | null;      // average seconds for 100% completion
+    count: number;                  // total IGDB submissions
+    source: "igdb";
+  } | null;                         // unchecked, no submissions, or no positive duration
 };
 ```
 

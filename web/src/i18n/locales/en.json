@@ -136,7 +136,23 @@
     "hide": "Hide this game from my groups",
     "hideHint": "People in your groups will not see that you own this game.",
     "hideDisabled": "You can only hide games you own.",
-    "close": "Close"
+    "close": "Close",
+    "timeToBeat": {
+      "title": "Time to beat",
+      "main": "Main story",
+      "extras": "Main + extras",
+      "complete": "Completionist",
+      "noData": "No data",
+      "players_one": "IGDB · {{formatted}} player",
+      "players_other": "IGDB · {{formatted}} players",
+      "limited": "limited data",
+      "progressLabel": "Your progress",
+      "progressMain": "~{{percent}}% of the main story",
+      "progressExtras": "~{{percent}}% of main + extras",
+      "pastMain": "Past the main story length",
+      "pastExtras": "Past the main + extras length",
+      "searchHltb": "Search on HowLongToBeat"
+    }
   },
   "accounts": {
     "title": "Store accounts",

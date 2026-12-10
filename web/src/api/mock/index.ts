@@ -37,6 +37,7 @@ import {
   MOCK_GAMES,
   MOCK_GROUPS,
   MOCK_MEMBERS,
+  MOCK_TIME_TO_BEAT,
   type MockGame,
 } from './fixtures'
 
@@ -89,6 +90,19 @@ function storeUrl(store: Store, game: MockGame): string {
       return `https://www.gog.com/game/${slug.replace(/-/g, '_')}`
     case 'amazon':
       return 'https://gaming.amazon.com/'
+  }
+}
+
+function timeToBeatOf(id: number): GameDetail['timeToBeat'] {
+  const row = MOCK_TIME_TO_BEAT[id]
+  if (!row) return null
+  const [hastily, normally, completely] = row.slice(0, 3).map((h) => (h === null ? null : Math.round(h * 3600)))
+  return {
+    hastily: hastily ?? null,
+    normally: normally ?? null,
+    completely: completely ?? null,
+    count: row[3],
+    source: 'igdb',
   }
 }
 
@@ -433,14 +447,17 @@ export function installMockApi(): void {
               })),
           }
         })
+        const myPlayed = game.own.filter(([u, , minutes]) => u === ME_ID && minutes != null)
         const detail: GameDetail = {
           ...card,
           owners,
+          myPlaytimeMinutes: myPlayed.length ? myPlayed.reduce((t, o) => t + (o[2] ?? 0), 0) : null,
           storeLinks: STORES.filter((s) => game.own.some(([, st]) => st === s)).map((store) => ({
             store,
             url: storeUrl(store, game),
           })),
           hiddenByMe: hidden.has(game.id),
+          timeToBeat: timeToBeatOf(game.id),
         }
         return { json: detail }
       },

@@ -32,6 +32,10 @@ func (s stubIGDB) Games(_ context.Context, ids []int64) (map[int64]igdb.Game, er
 	return out, nil
 }
 
+func (stubIGDB) TimeToBeats(context.Context, []int64) (map[int64]igdb.TimeToBeat, error) {
+	return nil, nil
+}
+
 // proxiedSource decodes the source URL of a signed /img/<sig>/<payload>.<ext>.
 func proxiedSource(t *testing.T, u *string) string {
 	t.Helper()

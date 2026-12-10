@@ -1,0 +1,113 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package matching
+
+import (
+	"context"
+	"database/sql"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/GokhanOfficial/GeekGameLibrary/internal/igdb"
+)
+
+func TestMetadataPassBackfillsTimeToBeatAndPreservesItOnFailure(t *testing.T) {
+	h := newHarness(t)
+	ctx := context.Background()
+	status, response := http.StatusOK, `[{"game_id":10,"hastily":0,"normally":7200,"completely":-10,"count":4}]`
+	var requests []string
+	var mu sync.Mutex
+	setReply := func(code int, body string) {
+		mu.Lock()
+		defer mu.Unlock()
+		status, response = code, body
+	}
+	checkRequests := func(want string) {
+		t.Helper()
+		mu.Lock()
+		defer mu.Unlock()
+		if got := strings.Join(requests, ","); got != want {
+			t.Fatalf("requests = %q; want %q", got, want)
+		}
+		requests = nil
+	}
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST /token", func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"access_token":"fake-token","expires_in":3600}`))
+	})
+	mux.HandleFunc("POST /v4/{endpoint}", func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		endpoint := r.PathValue("endpoint")
+		requests = append(requests, endpoint)
+		if endpoint == "game_time_to_beats" {
+			w.WriteHeader(status)
+			_, _ = w.Write([]byte(response))
+			return
+		}
+		_, _ = w.Write([]byte("[]"))
+	})
+	server := httptest.NewServer(mux)
+	defer server.Close()
+	h.svc.igdb = igdb.New(igdb.Options{
+		ClientID: "fake-id", ClientSecret: "fake-secret", APIBase: server.URL + "/v4",
+		TokenURL: server.URL + "/token", Interval: time.Millisecond,
+	})
+
+	fresh := h.now.Unix()
+	if _, err := h.db.Exec(`INSERT INTO games (id, title, sort_title, normalized_title, created_at, igdb_id, metadata_updated_at, igdb_normalized_title, igdb_rating_count)
+		VALUES (1, 'One', 'one', 'one', 0, 10, ?, 'one', 1), (2, 'Two', 'two', 'two', 0, 20, ?, 'two', 1)`, fresh, fresh); err != nil {
+		t.Fatal(err)
+	}
+	check := func(id int64, wantNormally, wantCount, wantChecked, wantMeta int64) {
+		t.Helper()
+		var hastily, normally, completely, count, checked sql.NullInt64
+		var metadata int64
+		err := h.db.QueryRow(`SELECT ttb_hastily_s, ttb_normally_s, ttb_completely_s, ttb_count, ttb_checked_at, metadata_updated_at FROM games WHERE id = ?`, id).
+			Scan(&hastily, &normally, &completely, &count, &checked, &metadata)
+		if err != nil || hastily.Valid || completely.Valid || normally != (sql.NullInt64{Int64: wantNormally, Valid: wantNormally > 0}) ||
+			count != (sql.NullInt64{Int64: wantCount, Valid: true}) || checked != (sql.NullInt64{Int64: wantChecked, Valid: true}) || metadata != wantMeta {
+			t.Fatalf("game %d: %+v %+v %+v count=%+v checked=%+v metadata=%d, %v", id, hastily, normally, completely, count, checked, metadata, err)
+		}
+	}
+	if err := h.svc.Pass(ctx); err != nil {
+		t.Fatal(err)
+	}
+	checkRequests("game_time_to_beats")
+	check(1, 7200, 4, fresh, fresh)
+	check(2, 0, 0, fresh, fresh)
+
+	h.now = h.now.Add(MetadataMaxAge + time.Second)
+	setReply(http.StatusBadGateway, "")
+	if err := h.svc.Pass(ctx); err == nil {
+		t.Fatal("expected pass failure on time-to-beat HTTP error")
+	}
+	checkRequests("games,game_time_to_beats")
+	check(1, 7200, 4, fresh, fresh)
+	check(2, 0, 0, fresh, fresh)
+
+	setReply(http.StatusOK, "[]")
+	if err := h.svc.Pass(ctx); err != nil {
+		t.Fatal(err)
+	}
+	checkRequests("games,game_time_to_beats")
+	meta := h.now.Unix()
+	check(1, 7200, 4, meta, meta)
+	check(2, 0, 0, meta, meta)
+
+	if _, err := h.db.Exec(`UPDATE games SET ttb_checked_at = ? WHERE id = 1`, fresh); err != nil {
+		t.Fatal(err)
+	}
+	h.now = h.now.Add(time.Second)
+	setReply(http.StatusOK, `[{"game_id":10,"normally":10800,"count":5}]`)
+	if err := h.svc.Pass(ctx); err != nil {
+		t.Fatal(err)
+	}
+	checkRequests("game_time_to_beats")
+	check(1, 10800, 5, h.now.Unix(), meta)
+	check(2, 0, 0, meta, meta)
+}

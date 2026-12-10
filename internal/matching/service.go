@@ -37,6 +37,7 @@ type IGDB interface {
 	LookupExternal(ctx context.Context, refs []igdb.ExternalRef) (map[igdb.ExternalRef]int64, error)
 	LookupByTitles(ctx context.Context, titles []string, normalize func(string) string, allowSearch bool) (map[string]int64, error)
 	Games(ctx context.Context, ids []int64) (map[int64]igdb.Game, error)
+	TimeToBeats(ctx context.Context, ids []int64) (map[int64]igdb.TimeToBeat, error)
 }
 
 // Options configures a Service.
@@ -117,8 +118,8 @@ func (s *Service) Nudge() {
 
 // Run is the background job: it looks up every unlocked product IGDB has not
 // seen yet, re-checks products it did not know long ago, and refreshes stale
-// metadata. Progress lives in the database (igdb_checked_at,
-// metadata_updated_at), so a restart resumes where it stopped. Without
+// metadata and completion times. Progress lives in the database
+// (igdb_checked_at, metadata_updated_at, ttb_checked_at), so a restart resumes where it stopped. Without
 // credentials it logs one line and returns: title matching happens in
 // MatchUnmatched.
 func (s *Service) Run(ctx context.Context) {

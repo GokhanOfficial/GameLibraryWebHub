@@ -134,10 +134,25 @@ export type DetailOwner = {
   entries: OwnerEntry[]
 }
 
+/** Completion times from IGDB, in seconds. */
+export type TimeToBeat = {
+  /** Main story only. */
+  hastily: number | null
+  /** Main story and some extras. */
+  normally: number | null
+  /** 100% completion. */
+  completely: number | null
+  /** Number of player submissions behind the times. */
+  count: number
+  source: 'igdb'
+}
+
 export type GameDetail = Omit<GameCard, 'owners'> & {
   owners: DetailOwner[]
+  myPlaytimeMinutes: number | null
   storeLinks: { store: Store; url: string }[]
   hiddenByMe: boolean
+  timeToBeat: TimeToBeat | null
 }
 
 export type AccountStatus = 'ok' | 'warning' | 'needs_reauth' | 'error'

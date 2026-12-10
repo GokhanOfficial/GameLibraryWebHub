@@ -136,7 +136,23 @@
     "hide": "Bu oyunu gruplarımdan gizle",
     "hideHint": "Gruplarındaki kişiler bu oyunun sende olduğunu görmez.",
     "hideDisabled": "Yalnızca sende olan oyunları gizleyebilirsin.",
-    "close": "Kapat"
+    "close": "Kapat",
+    "timeToBeat": {
+      "title": "Bitirme süresi",
+      "main": "Ana hikâye",
+      "extras": "Ekstralarla",
+      "complete": "%100",
+      "noData": "Veri yok",
+      "players_one": "IGDB · {{formatted}} oyuncu",
+      "players_other": "IGDB · {{formatted}} oyuncu",
+      "limited": "az veri",
+      "progressLabel": "İlerlemen",
+      "progressMain": "Ana hikâyenin ~%{{percent}}'{{suffix}}",
+      "progressExtras": "Hikâye ve ekstraların ~%{{percent}}'{{suffix}}",
+      "pastMain": "Ana hikâye süresini geçtin",
+      "pastExtras": "Hikâye ve ekstralar süresini geçtin",
+      "searchHltb": "HowLongToBeat'te ara"
+    }
   },
   "accounts": {
     "title": "Mağaza hesapları",

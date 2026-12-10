@@ -83,6 +83,40 @@ func (q *Queries) MatchApplySteamGridDBBanner(ctx context.Context, arg MatchAppl
 	return err
 }
 
+const matchApplyTimeToBeat = `-- name: MatchApplyTimeToBeat :exec
+UPDATE games
+SET ttb_hastily_s = ?1,
+    ttb_normally_s = ?2,
+    ttb_completely_s = ?3,
+    ttb_count = ?4,
+    ttb_checked_at = ?5
+WHERE id = ?6 AND igdb_id = ?7
+  AND (ttb_checked_at IS NULL OR ttb_checked_at <= ?5)
+`
+
+type MatchApplyTimeToBeatParams struct {
+	Hastily         sql.NullInt64
+	Normally        sql.NullInt64
+	Completely      sql.NullInt64
+	SubmissionCount sql.NullInt64
+	CheckedAt       sql.NullInt64
+	ID              int64
+	IgdbID          sql.NullInt64
+}
+
+func (q *Queries) MatchApplyTimeToBeat(ctx context.Context, arg MatchApplyTimeToBeatParams) error {
+	_, err := q.db.ExecContext(ctx, matchApplyTimeToBeat,
+		arg.Hastily,
+		arg.Normally,
+		arg.Completely,
+		arg.SubmissionCount,
+		arg.CheckedAt,
+		arg.ID,
+		arg.IgdbID,
+	)
+	return err
+}
+
 const matchCopyHidden = `-- name: MatchCopyHidden :exec
 INSERT OR IGNORE INTO hidden_games (user_id, game_id, created_at)
 SELECT h.user_id, ?1, h.created_at FROM hidden_games h WHERE h.game_id = ?2
@@ -122,11 +156,12 @@ func (q *Queries) MatchCountIGDBPending(ctx context.Context) (int64, error) {
 }
 
 const matchCountMetadataPending = `-- name: MatchCountMetadataPending :one
-SELECT COUNT(*) FROM games WHERE igdb_id IS NOT NULL AND (metadata_updated_at IS NULL OR igdb_normalized_title IS NULL OR igdb_rating_count IS NULL)
+SELECT COUNT(*) FROM games WHERE igdb_id IS NOT NULL AND (
+    metadata_updated_at IS NULL OR igdb_normalized_title IS NULL OR igdb_rating_count IS NULL OR ttb_checked_at IS NULL
+)
 `
 
-// IGDB games whose metadata, normalized IGDB title, or recognition counts were
-// never fetched.
+// IGDB games with enrichment that was never fetched.
 func (q *Queries) MatchCountMetadataPending(ctx context.Context) (int64, error) {
 	row := q.db.QueryRowContext(ctx, matchCountMetadataPending)
 	var count int64
@@ -199,7 +234,7 @@ func (q *Queries) MatchFindGameByTitle(ctx context.Context, normalizedTitle stri
 }
 
 const matchGameByIGDB = `-- name: MatchGameByIGDB :one
-SELECT id, title, sort_title, normalized_title, igdb_id, summary, genres, release_date, cover_url, hero_url, logo_url, metadata_source, metadata_updated_at, created_at, hero_source, sgdb_checked_at, igdb_normalized_title, igdb_rating_count, igdb_critic_count, igdb_hypes, igdb_age_ratings_count FROM games WHERE igdb_id = ?
+SELECT id, title, sort_title, normalized_title, igdb_id, summary, genres, release_date, cover_url, hero_url, logo_url, metadata_source, metadata_updated_at, created_at, hero_source, sgdb_checked_at, igdb_normalized_title, igdb_rating_count, igdb_critic_count, igdb_hypes, igdb_age_ratings_count, ttb_hastily_s, ttb_normally_s, ttb_completely_s, ttb_count, ttb_checked_at FROM games WHERE igdb_id = ?
 `
 
 func (q *Queries) MatchGameByIGDB(ctx context.Context, igdbID sql.NullInt64) (Game, error) {
@@ -227,6 +262,11 @@ func (q *Queries) MatchGameByIGDB(ctx context.Context, igdbID sql.NullInt64) (Ga
 		&i.IgdbCriticCount,
 		&i.IgdbHypes,
 		&i.IgdbAgeRatingsCount,
+		&i.TtbHastilyS,
+		&i.TtbNormallyS,
+		&i.TtbCompletelyS,
+		&i.TtbCount,
+		&i.TtbCheckedAt,
 	)
 	return i, err
 }
@@ -243,7 +283,7 @@ func (q *Queries) MatchGameProductCount(ctx context.Context, gameID sql.NullInt6
 }
 
 const matchGetGame = `-- name: MatchGetGame :one
-SELECT id, title, sort_title, normalized_title, igdb_id, summary, genres, release_date, cover_url, hero_url, logo_url, metadata_source, metadata_updated_at, created_at, hero_source, sgdb_checked_at, igdb_normalized_title, igdb_rating_count, igdb_critic_count, igdb_hypes, igdb_age_ratings_count FROM games WHERE id = ?
+SELECT id, title, sort_title, normalized_title, igdb_id, summary, genres, release_date, cover_url, hero_url, logo_url, metadata_source, metadata_updated_at, created_at, hero_source, sgdb_checked_at, igdb_normalized_title, igdb_rating_count, igdb_critic_count, igdb_hypes, igdb_age_ratings_count, ttb_hastily_s, ttb_normally_s, ttb_completely_s, ttb_count, ttb_checked_at FROM games WHERE id = ?
 `
 
 func (q *Queries) MatchGetGame(ctx context.Context, id int64) (Game, error) {
@@ -271,6 +311,11 @@ func (q *Queries) MatchGetGame(ctx context.Context, id int64) (Game, error) {
 		&i.IgdbCriticCount,
 		&i.IgdbHypes,
 		&i.IgdbAgeRatingsCount,
+		&i.TtbHastilyS,
+		&i.TtbNormallyS,
+		&i.TtbCompletelyS,
+		&i.TtbCount,
+		&i.TtbCheckedAt,
 	)
 	return i, err
 }
@@ -414,26 +459,33 @@ func (q *Queries) MatchListGamesNeedingBanners(ctx context.Context, arg MatchLis
 }
 
 const matchListGamesNeedingMetadata = `-- name: MatchListGamesNeedingMetadata :many
-SELECT id, igdb_id FROM games
-WHERE igdb_id IS NOT NULL AND (metadata_updated_at IS NULL OR metadata_updated_at < ? OR igdb_normalized_title IS NULL OR igdb_rating_count IS NULL)
+WITH candidates AS (
+    SELECT id, igdb_id, metadata_updated_at, ttb_checked_at,
+           CAST((metadata_updated_at IS NULL OR metadata_updated_at < ?1
+                 OR igdb_normalized_title IS NULL OR igdb_rating_count IS NULL) AS INTEGER) AS metadata_due
+    FROM games
+    WHERE igdb_id IS NOT NULL
+)
+SELECT id, igdb_id, metadata_due FROM candidates
+WHERE metadata_due OR ttb_checked_at IS NULL OR ttb_checked_at < ?1
 ORDER BY metadata_updated_at, id
-LIMIT ?
+LIMIT ?2
 `
 
 type MatchListGamesNeedingMetadataParams struct {
-	MetadataUpdatedAt sql.NullInt64
-	Limit             int64
+	Cutoff     sql.NullInt64
+	BatchLimit int64
 }
 
 type MatchListGamesNeedingMetadataRow struct {
-	ID     int64
-	IgdbID sql.NullInt64
+	ID          int64
+	IgdbID      sql.NullInt64
+	MetadataDue int64
 }
 
-// IGDB-backed games whose metadata is missing or stale, or that lack the
-// normalized IGDB name or recognition counts.
+// IGDB-backed games due for metadata or completion-time updates.
 func (q *Queries) MatchListGamesNeedingMetadata(ctx context.Context, arg MatchListGamesNeedingMetadataParams) ([]MatchListGamesNeedingMetadataRow, error) {
-	rows, err := q.db.QueryContext(ctx, matchListGamesNeedingMetadata, arg.MetadataUpdatedAt, arg.Limit)
+	rows, err := q.db.QueryContext(ctx, matchListGamesNeedingMetadata, arg.Cutoff, arg.BatchLimit)
 	if err != nil {
 		return nil, err
 	}
@@ -441,7 +493,7 @@ func (q *Queries) MatchListGamesNeedingMetadata(ctx context.Context, arg MatchLi
 	var items []MatchListGamesNeedingMetadataRow
 	for rows.Next() {
 		var i MatchListGamesNeedingMetadataRow
-		if err := rows.Scan(&i.ID, &i.IgdbID); err != nil {
+		if err := rows.Scan(&i.ID, &i.IgdbID, &i.MetadataDue); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -906,5 +958,25 @@ type MatchTouchGameMetadataParams struct {
 // A game IGDB no longer knows is retried later, not in a loop.
 func (q *Queries) MatchTouchGameMetadata(ctx context.Context, arg MatchTouchGameMetadataParams) error {
 	_, err := q.db.ExecContext(ctx, matchTouchGameMetadata, arg.MetadataUpdatedAt, arg.ID)
+	return err
+}
+
+const matchTouchTimeToBeat = `-- name: MatchTouchTimeToBeat :exec
+UPDATE games
+SET ttb_count = COALESCE(ttb_count, 0),
+    ttb_checked_at = ?1
+WHERE id = ?2 AND igdb_id = ?3
+  AND (ttb_checked_at IS NULL OR ttb_checked_at <= ?1)
+`
+
+type MatchTouchTimeToBeatParams struct {
+	CheckedAt sql.NullInt64
+	ID        int64
+	IgdbID    sql.NullInt64
+}
+
+// An empty batch records a successful check and preserves any cached times.
+func (q *Queries) MatchTouchTimeToBeat(ctx context.Context, arg MatchTouchTimeToBeatParams) error {
+	_, err := q.db.ExecContext(ctx, matchTouchTimeToBeat, arg.CheckedAt, arg.ID, arg.IgdbID)
 	return err
 }
