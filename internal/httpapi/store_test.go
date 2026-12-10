@@ -24,7 +24,9 @@ import (
 	"github.com/GokhanOfficial/GeekGameLibrary/internal/db"
 	"github.com/GokhanOfficial/GeekGameLibrary/internal/db/sqlc"
 	"github.com/GokhanOfficial/GeekGameLibrary/internal/devseed"
+	"github.com/GokhanOfficial/GeekGameLibrary/internal/giveaways"
 	"github.com/GokhanOfficial/GeekGameLibrary/internal/imgproxy"
+	"github.com/GokhanOfficial/GeekGameLibrary/internal/itad"
 	"github.com/GokhanOfficial/GeekGameLibrary/internal/library"
 	"github.com/GokhanOfficial/GeekGameLibrary/internal/matching"
 	"github.com/GokhanOfficial/GeekGameLibrary/internal/stores"
@@ -65,6 +67,11 @@ type storeEnv struct {
 
 func newStoreEnv(t *testing.T) *storeEnv {
 	t.Helper()
+	return newStoreEnvWithITAD(t, nil)
+}
+
+func newStoreEnvWithITAD(t *testing.T, client *itad.Client) *storeEnv {
+	t.Helper()
 	ctx := context.Background()
 	conn, err := db.Open(ctx, t.TempDir())
 	if err != nil {
@@ -90,16 +97,18 @@ func newStoreEnv(t *testing.T) *storeEnv {
 	t.Cleanup(syncSvc.Wait)
 	signer := imgproxy.NewSigner(keys.ImageSigning)
 	authSvc := auth.NewService(auth.ServiceDeps{DB: conn, Hasher: hasher, Limiter: auth.NewLoginLimiter(auth.DefaultLimiterConfig), Log: log})
+	lib := library.New(conn, signer, nil)
 	srv := httptest.NewServer(NewHandler(Deps{
 		DB: conn, Log: log, BaseURL: "", Auth: authSvc,
 		Sessions: auth.NewSessions(conn, keys.CSRF, auth.SessionOptions{Log: log}),
 		ClientIP: auth.NewClientIP(nil, false),
 		Store: StoreDeps{
-			Library:  library.New(conn, signer, nil),
-			Accounts: accounts.New(accounts.Options{DB: conn, Registry: reg, Sync: syncSvc, Sealer: sealer, BaseURL: "https://ggl.example.com", Log: log}),
-			Sync:     syncSvc,
-			Matching: matching.NewService(matching.Options{DB: conn, Signer: signer, Log: log}),
-			Images:   imgproxy.NewHandler(imgproxy.Options{Signer: signer, Log: log}),
+			Library:   lib,
+			Giveaways: giveaways.New(giveaways.Options{DB: conn, Client: client, Library: lib, Signer: signer, Log: log}),
+			Accounts:  accounts.New(accounts.Options{DB: conn, Registry: reg, Sync: syncSvc, Sealer: sealer, BaseURL: "https://ggl.example.com", Log: log}),
+			Sync:      syncSvc,
+			Matching:  matching.NewService(matching.Options{DB: conn, Signer: signer, Log: log}),
+			Images:    imgproxy.NewHandler(imgproxy.Options{Signer: signer, Log: log}),
 		},
 	}))
 	t.Cleanup(srv.Close)

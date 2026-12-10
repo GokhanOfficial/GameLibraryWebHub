@@ -1,4 +1,4 @@
-import { Link, useSearch } from '@tanstack/react-router'
+import { Link, useRouterState, useSearch } from '@tanstack/react-router'
 import { Moon, Plus, Sun } from 'lucide-react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -10,6 +10,7 @@ import { cssVars, railInitials, railLabel } from '@/lib/members'
 import { usePreferences } from '@/lib/preferences'
 import { useIsDark } from '@/lib/theme'
 import { AccountsPopover } from './AccountsPopover'
+import { FreeRailLink } from './FreeRailLink'
 import { UserMenu } from './UserMenu'
 
 type Props = { user: User; libraries: LibrarySummary[]; activeScope: string | null }
@@ -22,7 +23,9 @@ export function Rail({ user, libraries, activeScope }: Props) {
   const [creating, setCreating] = useState(false)
   // Switching library keeps the search text, store chips, sort and view.
   const search = useSearch({ strict: false })
-  const carry = { q: search.q, stores: search.stores, sort: search.sort, view: search.view }
+  // The free games search is its own and does not follow into a library.
+  const onFree = useRouterState({ select: (s) => s.location.pathname === '/free' })
+  const carry = onFree ? {} : { q: search.q, stores: search.stores, sort: search.sort, view: search.view }
 
   return (
     <nav className="rail" aria-label={t('rail.libraries')}>
@@ -62,6 +65,7 @@ export function Rail({ user, libraries, activeScope }: Props) {
             {t('rail.new')}
           </span>
         </button>
+        <FreeRailLink />
       </div>
       <span className="grow" />
       <AccountsPopover />

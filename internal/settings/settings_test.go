@@ -4,6 +4,7 @@ package settings
 
 import (
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -97,6 +98,25 @@ func TestSecretsAreNeverReturned(t *testing.T) {
 	}
 	if all["igdb.client_id"].Value != "public-id" {
 		t.Fatalf("client id = %+v", all["igdb.client_id"])
+	}
+}
+
+func TestITADKeyStatus(t *testing.T) {
+	for _, key := range []string{"", rand.Text()} {
+		s := newSvc(t, map[string]string{config.EnvITADAPIKey: key})
+		all, err := s.All(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		entry := all[KeyITADAPIKey]
+		status, ok := entry.Value.(map[string]bool)
+		wantSource := SourceDefault
+		if key != "" {
+			wantSource = SourceEnv
+		}
+		if !ok || status["set"] != (key != "") || !entry.Locked || entry.Source != wantSource {
+			t.Fatal("expected a locked, redacted ITAD key status")
+		}
 	}
 }
 
@@ -244,5 +264,21 @@ func TestIntervalRangeMatchesConfig(t *testing.T) {
 		if _, err := patch(t, s, `{"sync.interval":"`+bad+`"}`); !errorsAs(err, &ve) {
 			t.Fatalf("%q accepted", bad)
 		}
+	}
+}
+
+func TestGiveawaySourcesStatusIsLocked(t *testing.T) {
+	s := newSvcWith(t, Options{Fixed: map[string]Fixed{
+		KeyGiveawaySources: {Value: "", Source: SourceFile},
+	}})
+	all, err := s.All(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := all[KeyGiveawaySources]; got.Value != "" || got.Source != SourceFile || !got.Locked {
+		t.Fatalf("giveaway.sources = %+v", got)
+	}
+	if _, err := patch(t, s, `{"giveaway.sources":"epic"}`); err == nil {
+		t.Fatal("enabled giveaway sources accepted a panel override")
 	}
 }

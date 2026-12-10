@@ -7,15 +7,18 @@ import (
 	"database/sql"
 	"fmt"
 	"log/slog"
+	"slices"
 	stdsync "sync"
 	"time"
 
 	"github.com/GokhanOfficial/GeekGameLibrary/internal/accounts"
 	"github.com/GokhanOfficial/GeekGameLibrary/internal/config"
 	"github.com/GokhanOfficial/GeekGameLibrary/internal/crypto"
+	"github.com/GokhanOfficial/GeekGameLibrary/internal/giveaways"
 	"github.com/GokhanOfficial/GeekGameLibrary/internal/httpapi"
 	"github.com/GokhanOfficial/GeekGameLibrary/internal/igdb"
 	"github.com/GokhanOfficial/GeekGameLibrary/internal/imgproxy"
+	"github.com/GokhanOfficial/GeekGameLibrary/internal/itad"
 	"github.com/GokhanOfficial/GeekGameLibrary/internal/library"
 	"github.com/GokhanOfficial/GeekGameLibrary/internal/matching"
 	"github.com/GokhanOfficial/GeekGameLibrary/internal/settings"
@@ -48,6 +51,18 @@ func newStoreServices(conn *sql.DB, cfg config.Config, keys crypto.Keys, set *se
 	signer := imgproxy.NewSigner(keys.ImageSigning)
 	igdbClient := igdb.New(igdb.Options{ClientID: cfg.IGDBClientID, ClientSecret: cfg.IGDBClientSecret})
 	sgdbClient := steamgriddb.New(steamgriddb.Options{APIKey: cfg.SteamGridDBAPIKey})
+	lib := library.New(conn, signer, nil)
+	enabled := cfg.EnabledGiveawaySources()
+	var itadClient *itad.Client
+	if slices.Contains(enabled, "itad") {
+		itadClient = itad.New(itad.Options{APIKey: cfg.ITADAPIKey})
+	}
+	deals := giveaways.New(giveaways.Options{DB: conn, Client: itadClient, Library: lib, Signer: signer, Log: log,
+		Sources: []giveaways.Source{
+			giveaways.Epic(slices.Contains(enabled, "epic")),
+			giveaways.AmazonLuna(slices.Contains(enabled, "amazon_luna")),
+		},
+	})
 	matcher := matching.NewService(matching.Options{DB: conn, IGDB: igdbClient, SteamGridDB: sgdbClient, Signer: signer, Log: log})
 
 	// The interval is read from the settings service at every scheduling
@@ -67,11 +82,12 @@ func newStoreServices(conn *sql.DB, cfg config.Config, keys crypto.Keys, set *se
 		sync:     syncSvc,
 		matching: matcher,
 		deps: httpapi.StoreDeps{
-			Library:  library.New(conn, signer, nil),
-			Accounts: accounts.New(accounts.Options{DB: conn, Registry: registry, Sync: syncSvc, Sealer: sealer, BaseURL: cfg.BaseURL, Log: log}),
-			Sync:     syncSvc,
-			Matching: matcher,
-			Images:   imgproxy.NewHandler(imgproxy.Options{Signer: signer, Log: log}),
+			Library:   lib,
+			Giveaways: deals,
+			Accounts:  accounts.New(accounts.Options{DB: conn, Registry: registry, Sync: syncSvc, Sealer: sealer, BaseURL: cfg.BaseURL, Log: log}),
+			Sync:      syncSvc,
+			Matching:  matcher,
+			Images:    imgproxy.NewHandler(imgproxy.Options{Signer: signer, Log: log}),
 		},
 	}, nil
 }
@@ -81,4 +97,7 @@ func newStoreServices(conn *sql.DB, cfg config.Config, keys crypto.Keys, set *se
 func (s storeServices) start(ctx context.Context, bg *stdsync.WaitGroup) {
 	bg.Go(func() { s.sync.Run(ctx, time.Minute) })
 	bg.Go(func() { s.matching.Run(ctx) })
+	if s.deps.Giveaways.Configured() {
+		bg.Go(func() { s.deps.Giveaways.Run(ctx) })
+	}
 }

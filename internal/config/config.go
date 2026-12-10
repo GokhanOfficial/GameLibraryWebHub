@@ -15,6 +15,7 @@ import (
 	"net/netip"
 	"net/url"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -52,6 +53,9 @@ const (
 	// EnvSteamGridDBAPIKey is the optional SteamGridDB v2 API key used to
 	// fetch horizontal game banners (secret: env only).
 	EnvSteamGridDBAPIKey = "GGL_STEAMGRIDDB_API_KEY" //nolint:gosec // G101: variable name, not a credential
+	// EnvITADAPIKey enables IsThereAnyDeal giveaways (secret: env only).
+	EnvITADAPIKey      = "GGL_ITAD_API_KEY" //nolint:gosec // G101: variable name, not a credential
+	EnvGiveawaySources = "GGL_GIVEAWAY_SOURCES"
 	// EnvSyncInterval is how often each store account syncs, e.g. "12h".
 	EnvSyncInterval = "GGL_SYNC_INTERVAL"
 	// OIDC configuration. Setting any of Issuer, ClientID or ClientSecret
@@ -76,6 +80,7 @@ const (
 	SettingTrustedProxies = "trusted_proxies"
 	// SettingTrustCFConnectingIP is the CF-Connecting-IP opt-in.
 	SettingTrustCFConnectingIP = "trust_cf_connecting_ip"
+	SettingGiveawaySources     = "giveaway_sources"
 	// SettingSyncInterval is the per-account sync period.
 	SettingSyncInterval = "sync_interval"
 	// OIDC settings. ClientSecret is environment-only and has no file key.
@@ -98,6 +103,8 @@ const (
 
 // MasterKeyLen is the required decoded length of the master key in bytes.
 const MasterKeyLen = 32
+
+const DefaultGiveawaySources = "itad,epic,amazon_luna"
 
 // Source says where a configuration value came from.
 type Source string
@@ -155,11 +162,15 @@ type Config struct {
 	// SteamGridDBAPIKey is the optional SteamGridDB v2 API key for horizontal
 	// banners. It is a secret and is never printed or logged.
 	SteamGridDBAPIKey string
+	// ITADAPIKey is the optional IsThereAnyDeal API key for giveaways.
+	ITADAPIKey      string
+	GiveawaySources []string
 	// SyncInterval is the period between automatic syncs of one account.
 	SyncInterval time.Duration
 	// OIDC holds optional OpenID Connect settings.
 	OIDC OIDCConfig
 
+	giveawaySourcesRaw  string
 	trustedProxiesRaw   string
 	trustCFRaw          string
 	syncIntervalRaw     string
@@ -207,6 +218,7 @@ type fileConfig struct {
 	TrustedProxies *string `yaml:"trusted_proxies"`
 	// TrustCFConnectingIP is a YAML bool or string; parsed like the environment.
 	TrustCFConnectingIP *string `yaml:"trust_cf_connecting_ip"`
+	GiveawaySources     *string `yaml:"giveaway_sources"`
 	SyncInterval        *string `yaml:"sync_interval"`
 	OIDCIssuer          *string `yaml:"oidc_issuer"`
 	OIDCClientID        *string `yaml:"oidc_client_id"`
@@ -221,10 +233,11 @@ type fileConfig struct {
 // not override the config file or the default.
 func Load(getenv func(string) string, opts Options) (Config, error) {
 	cfg := Config{
-		DataDir:   "/data",
-		Listen:    ":8080",
-		LogFormat: "text",
-		sources:   map[string]Source{},
+		DataDir:            "/data",
+		Listen:             ":8080",
+		LogFormat:          "text",
+		giveawaySourcesRaw: DefaultGiveawaySources,
+		sources:            map[string]Source{},
 	}
 
 	if path := strings.TrimSpace(getenv(EnvConfig)); path != "" {
@@ -244,6 +257,7 @@ func Load(getenv func(string) string, opts Options) (Config, error) {
 	apply(EnvBaseURL, SettingBaseURL, &cfg.BaseURL)
 	apply(EnvLogFormat, SettingLogFormat, &cfg.LogFormat)
 	apply(EnvTrustedProxies, SettingTrustedProxies, &cfg.trustedProxiesRaw)
+	apply(EnvGiveawaySources, SettingGiveawaySources, &cfg.giveawaySourcesRaw)
 	apply(EnvSyncInterval, SettingSyncInterval, &cfg.syncIntervalRaw)
 	apply(EnvTrustCFConnectingIP, SettingTrustCFConnectingIP, &cfg.trustCFRaw)
 	apply(EnvOIDCIssuer, SettingOIDCIssuer, &cfg.OIDC.Issuer)
@@ -258,6 +272,7 @@ func Load(getenv func(string) string, opts Options) (Config, error) {
 	cfg.IGDBClientID = strings.TrimSpace(getenv(EnvIGDBClientID))
 	cfg.IGDBClientSecret = strings.TrimSpace(getenv(EnvIGDBClientSecret))
 	cfg.SteamGridDBAPIKey = strings.TrimSpace(getenv(EnvSteamGridDBAPIKey))
+	cfg.ITADAPIKey = strings.TrimSpace(getenv(EnvITADAPIKey))
 
 	if err := cfg.validate(); err != nil {
 		return Config{}, err
@@ -271,6 +286,9 @@ func Load(getenv func(string) string, opts Options) (Config, error) {
 		return Config{}, err
 	}
 	if cfg.SyncInterval, err = parseSyncInterval(cfg.syncIntervalRaw); err != nil {
+		return Config{}, err
+	}
+	if cfg.GiveawaySources, err = parseGiveawaySources(cfg.giveawaySourcesRaw); err != nil {
 		return Config{}, err
 	}
 	if err := cfg.parseOIDC(); err != nil {
@@ -311,6 +329,7 @@ func (c *Config) applyFile(path string) error {
 	set(SettingBaseURL, fc.BaseURL, &c.BaseURL)
 	set(SettingLogFormat, fc.LogFormat, &c.LogFormat)
 	set(SettingTrustedProxies, fc.TrustedProxies, &c.trustedProxiesRaw)
+	set(SettingGiveawaySources, fc.GiveawaySources, &c.giveawaySourcesRaw)
 	set(SettingSyncInterval, fc.SyncInterval, &c.syncIntervalRaw)
 	set(SettingTrustCFConnectingIP, fc.TrustCFConnectingIP, &c.trustCFRaw)
 	set(SettingOIDCIssuer, fc.OIDCIssuer, &c.OIDC.Issuer)
@@ -486,4 +505,31 @@ func parseOIDCScopes(raw string) []string {
 func (c Config) String() string {
 	return fmt.Sprintf("Config{DataDir:%q Listen:%q BaseURL:%q LogFormat:%q TrustedProxies:%v OIDCEnabled:%t MasterKey:[redacted]}",
 		c.DataDir, c.Listen, c.BaseURL, c.LogFormat, c.TrustedProxies, c.OIDC.Enabled)
+}
+
+// EnabledGiveawaySources omits ITAD when an operator key is unavailable.
+func (c Config) EnabledGiveawaySources() []string {
+	var enabled []string
+	for _, source := range c.GiveawaySources {
+		if source != "itad" || c.ITADAPIKey != "" {
+			enabled = append(enabled, source)
+		}
+	}
+	return enabled
+}
+
+func parseGiveawaySources(raw string) ([]string, error) {
+	var sources []string
+	for entry := range strings.SplitSeq(raw, ",") {
+		name := strings.TrimSpace(entry)
+		switch name {
+		case "itad", "epic", "amazon_luna":
+			if !slices.Contains(sources, name) {
+				sources = append(sources, name)
+			}
+		default:
+			return nil, fmt.Errorf("%s: unknown giveaway source %q (allowed: %s)", EnvGiveawaySources, name, DefaultGiveawaySources)
+		}
+	}
+	return sources, nil
 }

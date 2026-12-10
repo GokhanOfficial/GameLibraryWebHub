@@ -38,11 +38,13 @@ const (
 
 // Setting keys.
 const (
+	KeyGiveawaySources   = "giveaway.sources"
 	KeySyncInterval      = "sync.interval"
 	KeySteamAPIKey       = "steam.api_key" //nolint:gosec // G101: a key name, not a credential
 	KeyIGDBClientID      = "igdb.client_id"
 	KeyIGDBClientSecret  = "igdb.client_secret"  //nolint:gosec // G101: a key name, not a credential
 	KeySteamGridDBAPIKey = "steamgriddb.api_key" //nolint:gosec // G101: a key name, not a credential
+	KeyITADAPIKey        = "itad.api_key"        //nolint:gosec // G101: a key name, not a credential
 )
 
 type kind int
@@ -70,6 +72,8 @@ var registry = []def{
 	{key: KeyIGDBClientID, kind: kindString, env: "GGL_IGDB_CLIENT_ID"},
 	{key: KeyIGDBClientSecret, kind: kindSecret, env: "GGL_IGDB_CLIENT_SECRET"},
 	{key: KeySteamGridDBAPIKey, kind: kindSecret, env: config.EnvSteamGridDBAPIKey},
+	{key: KeyITADAPIKey, kind: kindSecret, env: config.EnvITADAPIKey},
+	{key: KeyGiveawaySources, kind: kindString, def: "epic,amazon_luna"},
 }
 
 func lookup(key string) (def, bool) {
@@ -102,7 +106,7 @@ type Service struct {
 type Fixed struct {
 	// Value is the value as the operator wrote it.
 	Value string
-	// Source is SourceEnv or SourceFile.
+	// Source is SourceEnv, SourceFile or SourceDefault for read-only defaults.
 	Source string
 }
 
@@ -134,7 +138,7 @@ func New(db *sql.DB, o Options) (*Service, error) {
 		if !ok {
 			return nil, fmt.Errorf("settings: %q is not a known setting", key)
 		}
-		if f.Source != SourceEnv && f.Source != SourceFile {
+		if f.Source != SourceEnv && f.Source != SourceFile && (f.Source != SourceDefault || d.editable) {
 			return nil, fmt.Errorf("settings: %s: unknown source %q", key, f.Source)
 		}
 		if err := validateValue(d, f.Value); err != nil {
@@ -203,7 +207,7 @@ func storedOK(m map[string]string, k string) bool { _, ok := m[k]; return ok }
 
 func (s *Service) entry(d def, dbValue string, hasDB bool) Entry {
 	value, source := d.def, SourceDefault
-	if f, fixed := s.fixed[d.key]; fixed && f.Value != "" {
+	if f, fixed := s.fixed[d.key]; fixed {
 		value, source = f.Value, f.Source
 	} else if d.editable && hasDB {
 		value, source = dbValue, SourceDB
@@ -212,6 +216,8 @@ func (s *Service) entry(d def, dbValue string, hasDB bool) Entry {
 	switch {
 	case d.kind == kindSecret:
 		e.Value = map[string]bool{"set": source == SourceEnv}
+	case d.key == KeyGiveawaySources:
+		e.Value = value
 	case value == "":
 		e.Value = nil
 	default:

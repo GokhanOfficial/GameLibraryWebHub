@@ -115,6 +115,8 @@ var DefaultAllowedHosts = []string{
 	// SteamGridDB
 	"cdn2.steamgriddb.com",
 	"cdn.steamgriddb.com",
+	// IsThereAnyDeal
+	"assets.isthereanydeal.com",
 }
 
 // hostAllowed matches host against the allowlist patterns.

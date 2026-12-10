@@ -46,7 +46,10 @@
     "switchToLight": "Switch to light theme",
     "switchToDark": "Switch to dark theme",
     "new": "New",
-    "newGroup": "Create a group"
+    "newGroup": "Create a group",
+    "free": "Free",
+    "freeCount_one": "Free games, {{count}} you don't own",
+    "freeCount_other": "Free games, {{count}} you don't own"
   },
   "user": {
     "menu": "Profile: {{name}}",
@@ -794,8 +797,17 @@
             "label": "SteamGridDB API key",
             "desc": "Optional key used to fetch high-quality horizontal game banners (920×430 / 460×215) before falling back to store artwork."
           }
+        },
+        "itad": {
+          "api_key": {
+            "label": "IsThereAnyDeal API key",
+            "desc": "Optional key that adds IsThereAnyDeal to the free games sources."
+          }
         }
-      }
+      },
+      "refreshGiveaways": "Refresh free games",
+      "giveawaysQueued": "Free games refresh queued.",
+      "giveawaysNotQueued": "A refresh is already waiting, or free games are not enabled."
     },
     "sync": {
       "title": "Sync overview",
@@ -857,6 +869,115 @@
         "confirm_other": "Merge {{count}} games"
       },
       "merged": "Merged into “{{target}}”."
+    }
+  },
+  "free": {
+    "title": "Free games",
+    "summary": "{{active}} active · {{unowned}} you don't own",
+    "summaryAllMine": "{{active}} active · you own them all",
+    "lead": "Claim before the timer runs out and it is yours to keep. After the next sync the card changes to “You own it”.",
+    "loading": "Loading free games",
+    "error": "Free games could not be loaded.",
+    "filter": {
+      "all": "All",
+      "missing": "Not owned",
+      "mine": "Owned"
+    },
+    "storeMenu": "Store: {{value}}",
+    "allStores": "All",
+    "ownersMenu": "Owners: {{value}}",
+    "left": {
+      "minutes_one": "{{count}} min left",
+      "minutes_other": "{{count}} min left",
+      "hours_one": "{{count}} h left",
+      "hours_other": "{{count}} h left",
+      "days_one": "{{count}} day left",
+      "days_other": "{{count}} days left"
+    },
+    "within": {
+      "minutes_one": "in {{count}} minute",
+      "minutes_other": "in {{count}} minutes",
+      "hours_one": "in {{count}} hour",
+      "hours_other": "in {{count}} hours",
+      "days_one": "in {{count}} day",
+      "days_other": "in {{count}} days"
+    },
+    "type": {
+      "game": "Game",
+      "dlc": "DLC",
+      "package": "Bundle"
+    },
+    "items_one": "{{count}} item",
+    "items_other": "{{count}} items",
+    "drmFree": "DRM-free",
+    "own": {
+      "mine": "You own it",
+      "none": "You don't own it",
+      "nobody": "Nobody in the group has it",
+      "nobodyShort": "Nobody has it",
+      "partial": "You own {{owned}} of {{total}}",
+      "one": "{{name}} owns it",
+      "two": "{{first}} and {{second}} own it",
+      "more_one": "{{first}}, {{second}} and {{count}} other own it",
+      "more_other": "{{first}}, {{second}} and {{count}} others own it",
+      "plain": "Owned by {{names}}"
+    },
+    "claim": {
+      "steam": "Claim on Steam",
+      "epic": "Claim on Epic",
+      "gog": "Claim on GOG",
+      "amazon": "Claim on Amazon",
+      "prime": "Claim on Prime Gaming",
+      "other": "Claim on {{shop}}",
+      "none": "Claim"
+    },
+    "at": {
+      "steam": "on Steam",
+      "epic": "on Epic",
+      "gog": "on GOG",
+      "amazon": "on Amazon",
+      "prime": "on Prime Gaming",
+      "other": "on {{shop}}"
+    },
+    "redeem": {
+      "steam": "Redeemed on Steam",
+      "epic": "Redeemed on Epic",
+      "gog": "Redeemed on GOG",
+      "amazon": "Redeemed on Amazon"
+    },
+    "requires": {
+      "prime": "Prime required"
+    },
+    "owned": "Already in your library",
+    "ctaLabel": "{{label}}: {{title}} (opens in a new tab)",
+    "contents": "Contents",
+    "attribution": "Data from <a>IsThereAnyDeal</a>.",
+    "toast": {
+      "claimed": "Claimed it? Sync your library.",
+      "sync": "Sync now",
+      "started": "Sync started.",
+      "reconnect": "Reconnect this store account on the Accounts page first."
+    },
+    "off": {
+      "title": "Free games are not enabled on this instance",
+      "admin": "Every giveaway source is turned off. Enable one with GGL_GIVEAWAY_SOURCES (itad also needs GGL_ITAD_API_KEY) and restart.",
+      "user": "Ask the person who runs this server if you want them.",
+      "docs": "Deployment docs"
+    },
+    "empty": {
+      "title": "No free games right now",
+      "text": "New ones will show up here.",
+      "pending": "The list has not been fetched yet. Check back in a little while."
+    },
+    "allMine": "You already own every active giveaway",
+    "showAll": "Show all",
+    "noMatch": "No free games match these filters",
+    "teaser": {
+      "title_one": "{{count}} free game is waiting for you",
+      "title_other": "{{count}} free games are waiting for you",
+      "ends": "{{title}} {{at}} ends {{within}}",
+      "noEnd": "{{title}} is free {{at}}",
+      "seeAll": "See all"
     }
   }
 }

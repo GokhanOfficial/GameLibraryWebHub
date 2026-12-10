@@ -8,6 +8,7 @@ import (
 	"strconv"
 
 	"github.com/GokhanOfficial/GeekGameLibrary/internal/accounts"
+	"github.com/GokhanOfficial/GeekGameLibrary/internal/giveaways"
 	"github.com/GokhanOfficial/GeekGameLibrary/internal/library"
 	"github.com/GokhanOfficial/GeekGameLibrary/internal/matching"
 	syncsvc "github.com/GokhanOfficial/GeekGameLibrary/internal/sync"
@@ -17,9 +18,10 @@ import (
 // image proxy endpoints. A zero value leaves those routes unregistered, which
 // keeps handler tests for other areas small.
 type StoreDeps struct {
-	Library  *library.Service
-	Accounts *accounts.Service
-	Sync     *syncsvc.Service
+	Library   *library.Service
+	Giveaways *giveaways.Service
+	Accounts  *accounts.Service
+	Sync      *syncsvc.Service
 	// Matching powers the admin catalog (search, merge, split).
 	Matching *matching.Service
 	// Images serves /img/; nil answers 404.
@@ -30,6 +32,9 @@ type StoreDeps struct {
 func registerStoreRoutes(api *http.ServeMux, d StoreDeps, log *slog.Logger) {
 	if d.Library != nil {
 		(&libraryAPI{svc: d.Library, log: log}).register(api)
+	}
+	if d.Giveaways != nil {
+		(&giveawayAPI{svc: d.Giveaways, log: log}).register(api)
 	}
 	if d.Accounts != nil {
 		(&accountsAPI{svc: d.Accounts, sync: d.Sync, log: log}).register(api)

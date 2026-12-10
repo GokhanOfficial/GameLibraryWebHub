@@ -4,6 +4,8 @@ services:
   ggl:
     image: ghcr.io/gokhanofficial/geekgamelibrary:0.1
     restart: unless-stopped
+    # Giveaway sources default to itad,epic,amazon_luna. Set GGL_GIVEAWAY_SOURCES
+    # in .env to select sources. ITAD also requires GGL_ITAD_API_KEY.
     env_file: .env
     volumes:
       - ggl-data:/data

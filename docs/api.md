@@ -135,6 +135,54 @@ All are optional; an empty value counts as unset. An invalid value is `400 inval
 
 Offsets are not a snapshot: a sync between two requests can shift them, so a client appending pages should drop ids it already has.
 
+## Giveaways
+
+`GET /api/v1/giveaways?scope=me|group-{id}&mature=0|1` requires a session. Scope defaults to `me`. Unknown scopes and groups the caller cannot access return `404 not_found`, including when giveaways are unconfigured. Mature giveaways are excluded by default. An invalid `mature` value returns `400 invalid_query`.
+
+```ts
+type GiveawaySource = "itad" | "epic" | "amazon_luna";
+
+type GiveawayList = {
+  configured: boolean;
+  updatedAt: number | null;
+  unownedCount: number;
+  sources: { id: GiveawaySource; enabled: boolean; updatedAt: number | null; ok: boolean }[];
+  giveaways: {
+    id: number;
+    source: GiveawaySource;
+    redeemStore: Store | null;
+    requires: "prime" | null;
+    title: string;
+    shop: { id: number | null; name: string; store: Store | null } | null;
+    url: string;
+    detailsUrl: string;
+    mature: boolean;
+    publishedAt: number;
+    expiresAt: number | null;
+    note: string | null;
+    games: {
+      itadId: string | null;
+      title: string;
+      type: "game" | "dlc" | "package" | null;
+      drmFree: boolean;
+      boxart: string | null;
+      banner: string | null;
+      gameId: number | null;
+      ownedByMe: boolean;
+      owners: { userId: number; displayName: string; avatarHue: number }[];
+    }[];
+  }[];
+};
+```
+
+All giveaway timestamps are UTC Unix seconds. `configured` is true when at least one source is enabled. `updatedAt` is the most recent successful non-empty refresh. With all sources disabled, it is null and the list is empty. `sources` always contains the three known source IDs. Each source's `updatedAt` is its last successful non-empty refresh, if any. `ok` is true when that source is enabled and its last refresh applied a non-empty snapshot. Failed and empty refreshes preserve the last applied rows. Active giveaways are ordered by earliest expiry, with no expiry last, then by newest publication.
+
+The giveaway `id` is an opaque local integer. `shop.store` identifies the shop hosting the promotion and `redeemStore` identifies where the game can be redeemed. Luna uses `shop: {id: null, name: "Prime Gaming", store: "amazon"}` and `requires: "prime"`. ITAD supplies `games[].itadId`. For Epic and Luna that field is null.
+
+`unownedCount` counts de-duplicated giveaways with at least one game the caller does not own, including games without a local match. `ownedByMe` counts the viewer's non-missing ownership even when they hid that game from groups. `owners` lists visible owners in the requested library scope after filtering out missing ownerships, disabled members and games each owner hid from group views. Artwork fields hold signed image proxy paths.
+
+Show credit to **IsThereAnyDeal** when the results contain an ITAD giveaway. `detailsUrl` opens the source's page, and the HTTPS claim `url` preserves ITAD affiliate tags.
+
 ## Store accounts
 
 | Method | Path | Notes |
@@ -236,6 +284,7 @@ All admin routes need the admin role (`403 forbidden` otherwise).
 | GET | `/admin/invites` | `{invites}`; `?kind=instance` (default, as before), `group` or `all`; other values `400 invite_kind_invalid`. Group invites show their group |
 | POST | `/admin/invites` | instance invite `{maxUses, expiresInHours}`; 201 `{url, invite}` once |
 | DELETE | `/admin/invites/{id}` | revokes any invite, instance or group; idempotent; 204; unknown id `404 not_found` |
+| POST | `/admin/giveaways/refresh` | CSRF required. Returns `200 {configured, queued}` immediately. `queued` is false when all sources are disabled, a manual request is pending, or the five-minute manual cooldown is active. |
 | GET | `/admin/settings` | `{[key]: {value, locked, source}}`; `source` is `env`, `file`, `db` or `default` |
 | PATCH | `/admin/settings` | `{[key]: value \| null}`; null resets to the default; unknown key `unknown_setting` 400, invalid value `setting_invalid` 400, env-set or env-only key `setting_locked` 409; all-or-nothing |
 
@@ -247,7 +296,7 @@ type AdminUser = {
 };
 ```
 
-Settings keys: `sync.interval` (duration string such as `"12h"`, 15m to 720h, editable, set by `GGL_SYNC_INTERVAL` or the `sync_interval` config file key), `igdb.client_id` (env only), `steam.api_key` and `igdb.client_secret` (secrets, env only; value is `{"set": boolean}`, never the secret). Precedence is environment > config file > admin panel > default, so a key set by the environment or the file reports that `source` and is `locked`, and PATCH returns `setting_locked` for it. Env-only keys always report `env` and are `locked`. A panel change to `sync.interval` applies to the next scheduled sync without a restart.
+Settings keys: `giveaway.sources` (locked comma-separated string of enabled source IDs, empty when all are disabled), `sync.interval` (duration string such as `"12h"`, 15m to 720h, editable, set by `GGL_SYNC_INTERVAL` or the `sync_interval` config file key), `igdb.client_id` (env only), `steam.api_key`, `igdb.client_secret`, `steamgriddb.api_key` and `itad.api_key` (secrets, env only; value is `{"set": boolean}`, never the secret). Precedence is environment > config file > admin panel > default, so a key set by the environment or the file reports that `source` and is `locked`, and PATCH returns `setting_locked` for it. Env-only keys are always locked and report `env` when set or `default` when unset. A panel change to `sync.interval` applies to the next scheduled sync without a restart.
 
 Sync and catalog routes:
 

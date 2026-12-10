@@ -463,6 +463,7 @@ export function communityRoutes(deps: Deps): Route[] {
     'igdb.client_id': { value: 'example-client-id', locked: true, source: 'env' },
     'igdb.client_secret': { value: { set: true }, locked: true, source: 'env' },
     'steam.api_key': { value: { set: false }, locked: true, source: 'default' },
+    'itad.api_key': { value: { set: flag !== 'itadoff' }, locked: true, source: flag === 'itadoff' ? 'default' : 'env' },
   }
 
   const adminRoutes: Route[] = [
