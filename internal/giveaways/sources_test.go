@@ -166,6 +166,73 @@ func TestEpicHolidayMysteryAndSlugs(t *testing.T) {
 	}
 }
 
+func TestEpicDropsSharedMysteryPlaceholderItemID(t *testing.T) {
+	now := time.Date(2026, 12, 18, 17, 0, 0, 0, time.UTC)
+	activePromo := fmt.Sprintf(
+		`"promotionalOffers":[{"promotionalOffers":[{"startDate":%q,"endDate":%q,"discountSetting":{"discountType":"PERCENTAGE","discountPercentage":0}}]}]`,
+		now.Add(-time.Hour).Format(time.RFC3339),
+		now.Add(24*time.Hour).Format(time.RFC3339),
+	)
+	fixture := strings.Join([]string{
+		fmt.Sprintf(`{
+			"id":"holiday-revealed-1",
+			"title":"Example Pirates Deluxe Edition",
+			"offerType":"OTHERS",
+			"status":"ACTIVE",
+			"productSlug":"example-pirates--deluxe-edition",
+			"urlSlug":"holidaysale-mysterygame1-2026",
+			"namespace":"vault-ns",
+			"categories":[{"path":"freegames/vaulted"},{"path":"freegames"},{"path":"games"}],
+			"items":[{"id":"vault-placeholder","namespace":"vault-ns"}],
+			"price":{"totalPrice":{"originalPrice":0,"discountPrice":0}},
+			"promotions":{%s}
+		}`, activePromo),
+		`{
+			"id":"holiday-placeholder-2",
+			"title":"Mystery Game 2 - Holiday Sale 2026",
+			"offerType":"OTHERS",
+			"status":"ACTIVE",
+			"productSlug":"",
+			"urlSlug":"holidaysale-mysterygame2-2026",
+			"namespace":"vault-ns",
+			"categories":[{"path":"freegames/vaulted"},{"path":"freegames"}],
+			"items":[{"id":"vault-placeholder","namespace":"vault-ns"}],
+			"price":{"totalPrice":{"originalPrice":0,"discountPrice":0}},
+			"promotions":{"promotionalOffers":[]}
+		}`,
+		fmt.Sprintf(`{
+			"id":"normal-offer",
+			"title":"Regular Free Game",
+			"offerType":"BASE_GAME",
+			"status":"ACTIVE",
+			"productSlug":"regular-free-game",
+			"namespace":"regular-ns",
+			"categories":[{"path":"games"}],
+			"items":[{"id":"regular-item","namespace":"regular-ns"}],
+			"price":{"totalPrice":{"originalPrice":1999,"discountPrice":0}},
+			"promotions":{%s}
+		}`, activePromo),
+	}, ",")
+
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = fmt.Fprintf(w, `{"data":{"Catalog":{"searchStore":{"elements":[%s]}}}}`, fixture)
+	}))
+	defer server.Close()
+
+	src := Epic(true)
+	src.endpoint, src.http.client, src.now = server.URL, server.Client(), func() time.Time { return now }
+	items, err := src.Fetch(t.Context())
+	if err != nil || len(items) != 2 {
+		t.Fatalf("Fetch() = %+v, %v", items, err)
+	}
+	if len(items[0].Games[0].IDs[sourceEpic]) != 0 {
+		t.Fatalf("shared mystery placeholder ID was kept: %+v", items[0].Games[0].IDs)
+	}
+	if ids := items[1].Games[0].IDs[sourceEpic]; len(ids) != 1 || ids[0] != "regular-ns:regular-item" {
+		t.Fatalf("regular offer IDs = %+v", ids)
+	}
+}
+
 func TestEpicItemID(t *testing.T) {
 	for _, tc := range []struct{ offer, namespace, item, want string }{
 		{"sandbox", "item-space", "item", "item-space:item"},

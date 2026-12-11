@@ -115,7 +115,12 @@ func resolveItemGame(ctx context.Context, q *sqlc.Queries, source, store string,
 		if errors.Is(err, errAmbiguousProduct) {
 			return sql.NullInt64{}, nil
 		}
-		return matched, err
+		if err != nil || matched.Valid {
+			return matched, err
+		}
+		// Edition promos and vaulted holiday mystery offers often carry an offer
+		// or placeholder catalog item that differs from the owned library item.
+		return resolveTitle(ctx, q, sourceEpic, game.Title)
 	case sourceLuna:
 		title := matching.Normalize(game.Title)
 		if store == "" || title == "" {
@@ -126,6 +131,34 @@ func resolveItemGame(ctx context.Context, q *sqlc.Queries, source, store string,
 	default:
 		return sql.NullInt64{}, nil
 	}
+}
+
+func resolveTitle(ctx context.Context, q *sqlc.Queries, store, rawTitle string) (sql.NullInt64, error) {
+	title := matching.Normalize(rawTitle)
+	if title == "" {
+		return sql.NullInt64{}, nil
+	}
+	if store != "" {
+		games, err := q.GiveawayGamesByStoreTitle(ctx, sqlc.GiveawayGamesByStoreTitleParams{Store: store, NormalizedTitle: title})
+		if err != nil || len(games) > 0 {
+			return uniqueGame(games, err)
+		}
+	}
+	games, err := q.GiveawayGamesByTitle(ctx, title)
+	return uniqueGame(games, err)
+}
+
+func resolveStoredGame(ctx context.Context, q *sqlc.Queries, source, store string, game sqlc.GiveawayGame) (sql.NullInt64, error) {
+	if game.GameID.Valid {
+		return game.GameID, nil
+	}
+	var ids productIDs
+	if game.StoreIds != "" {
+		if err := json.Unmarshal([]byte(game.StoreIds), &ids); err != nil {
+			return sql.NullInt64{}, err
+		}
+	}
+	return resolveItemGame(ctx, q, source, store, ItemGame{Title: game.Title, IDs: ids})
 }
 
 func resolveGame(ctx context.Context, q *sqlc.Queries, ids productIDs, title string) (sql.NullInt64, error) {

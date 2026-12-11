@@ -79,20 +79,55 @@ func (s *epicSource) Fetch(ctx context.Context) ([]Item, error) {
 		return nil, errCatalog
 	}
 	now := s.now()
+	// Epic's holiday mystery vault reuses one placeholder catalog item across
+	// unrevealed and revealed mystery offers. Drop any item ID shared with an
+	// unrevealed mystery placeholder so dedup and ownership fall back to title.
+	placeholders := map[string]bool{}
+	for _, offer := range reply.Data.Catalog.SearchStore.Elements {
+		if isEpicMysteryTitle(offer.Title) {
+			for _, item := range offer.Items {
+				if id := epicItemID(offer.Namespace, item.Namespace, item.ID); id != "" {
+					placeholders[id] = true
+				}
+			}
+		}
+	}
 	var items []Item
 	for _, offer := range reply.Data.Catalog.SearchStore.Elements {
-		if item, ok := offer.activeItem(now); ok {
+		if item, ok := offer.activeItem(now, placeholders); ok {
 			items = append(items, item)
 		}
 	}
 	return items, nil
 }
 
-func (o epicOffer) activeItem(now time.Time) (Item, bool) {
+func isEpicMysteryTitle(raw string) bool {
+	title := strings.ToLower(strings.TrimSpace(raw))
+	return strings.HasPrefix(title, "mystery game") || strings.HasPrefix(title, "mystery giveaway")
+}
+
+func isEpicMysterySlug(slug string) bool {
+	lower := strings.ToLower(slug)
+	return strings.HasPrefix(lower, "mystery-") || strings.HasPrefix(lower, "holidaysale-mysterygame")
+}
+
+func (o epicOffer) isVaultedMystery() bool {
+	if isEpicMysterySlug(o.URLSlug) || isEpicMysterySlug(o.ProductSlug) {
+		return true
+	}
+	for _, category := range o.Categories {
+		if strings.EqualFold(strings.TrimSpace(category.Path), "freegames/vaulted") {
+			return true
+		}
+	}
+	return false
+}
+
+func (o epicOffer) activeItem(now time.Time, placeholders map[string]bool) (Item, bool) {
 	price := o.Price.TotalPrice
 	title := strings.ToLower(strings.TrimSpace(o.Title))
 	if price.DiscountPrice == nil || *price.DiscountPrice != 0 ||
-		o.Status == "INACTIVE" || strings.HasPrefix(title, "mystery game") || strings.HasPrefix(title, "mystery giveaway") ||
+		o.Status == "INACTIVE" || isEpicMysteryTitle(o.Title) ||
 		strings.HasSuffix(title, " demo") {
 		return Item{}, false
 	}
@@ -126,9 +161,10 @@ func (o epicOffer) activeItem(now time.Time) (Item, bool) {
 	if claim == "" {
 		return Item{}, false
 	}
+	vaulted := o.isVaultedMystery()
 	game := ItemGame{Title: o.Title, Type: gameType(), IDs: productIDs{}}
 	for _, item := range o.Items {
-		if id := epicItemID(o.Namespace, item.Namespace, item.ID); id != "" && !slices.Contains(game.IDs[sourceEpic], id) {
+		if id := epicItemID(o.Namespace, item.Namespace, item.ID); id != "" && (!vaulted || !placeholders[id]) && !slices.Contains(game.IDs[sourceEpic], id) {
 			game.IDs[sourceEpic] = append(game.IDs[sourceEpic], id)
 		}
 	}
@@ -163,10 +199,7 @@ func (o epicOffer) claimURL() string {
 	}
 	slugs = append(slugs, o.ProductSlug, o.URLSlug)
 	for _, slug := range slugs {
-		lower := strings.ToLower(slug)
-		if epicSlug.MatchString(slug) &&
-			!strings.HasPrefix(lower, "mystery-") &&
-			!strings.HasPrefix(lower, "holidaysale-mysterygame") {
+		if epicSlug.MatchString(slug) && !isEpicMysterySlug(slug) {
 			return "https://store.epicgames.com/en-US/p/" + slug
 		}
 	}

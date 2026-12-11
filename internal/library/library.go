@@ -138,6 +138,7 @@ type RecentAddition struct {
 	HeroURL  *string   `json:"heroUrl"`
 	CoverURL *string   `json:"coverUrl"`
 	UserID   int64     `json:"userId"`
+	UserIDs  []int64   `json:"userIds"`
 	Store    string    `json:"store"`
 	AddedAt  time.Time `json:"addedAt"`
 }
@@ -615,27 +616,36 @@ func (s *Service) Recent(ctx context.Context, userID int64, sc Scope, hideObscur
 	for i, st := range stores.All {
 		rank[string(st)] = i
 	}
-	best := map[int64]addition{}
+	type gameUser struct{ game, user int64 }
+	perUser := map[gameUser]addition{}
 	for _, r := range d.rows {
 		if r.hidden || r.firstSeen <= 0 {
 			continue
 		}
 		n := addition{game: r.game, user: r.user, at: r.firstSeen, store: r.store, postImport: r.firstSeen > imported[r.account]}
-		old, ok := best[r.game]
-		if !ok || cmp.Or(compareAdditions(n, old), cmp.Compare(n.user, old.user), cmp.Compare(rank[n.store], rank[old.store])) < 0 {
-			best[r.game] = n
+		key := gameUser{r.game, r.user}
+		old, ok := perUser[key]
+		if !ok || cmp.Or(compareAdditions(n, old), cmp.Compare(rank[n.store], rank[old.store])) < 0 {
+			perUser[key] = n
 		}
 	}
 	var byID map[int64]sqlc.Game
-	if hideObscure && len(best) > 0 {
+	if hideObscure && len(perUser) > 0 {
 		if byID, err = s.scopeGames(ctx, userID, sc); err != nil {
 			return nil, err
 		}
 		aggs, now := aggregate(d.rows, userID), s.now().UTC()
-		maps.DeleteFunc(best, func(id int64, _ addition) bool {
-			g, ok := byID[id]
-			return ok && isObscure(g, aggs[id], now)
+		maps.DeleteFunc(perUser, func(k gameUser, _ addition) bool {
+			g, ok := byID[k.game]
+			return ok && isObscure(g, aggs[k.game], now)
 		})
+	}
+	best := map[int64]addition{}
+	for _, n := range perUser {
+		old, ok := best[n.game]
+		if !ok || cmp.Or(compareAdditions(n, old), cmp.Compare(n.user, old.user), cmp.Compare(rank[n.store], rank[old.store])) < 0 {
+			best[n.game] = n
+		}
 	}
 	adds := slices.SortedFunc(maps.Values(best), func(a, b addition) int {
 		return cmp.Or(compareAdditions(a, b), cmp.Compare(b.game, a.game))
@@ -646,6 +656,28 @@ func (s *Service) Recent(ctx context.Context, userID int64, sc Scope, hideObscur
 	out := make([]RecentAddition, 0, len(adds))
 	if len(adds) == 0 {
 		return out, nil
+	}
+	wantGames := make(map[int64]struct{}, len(adds))
+	for _, a := range adds {
+		if a.postImport {
+			wantGames[a.game] = struct{}{}
+		}
+	}
+	var postRows []addition
+	postByGame := make(map[int64][]addition, len(wantGames))
+	if len(wantGames) > 0 {
+		for _, n := range perUser {
+			if !n.postImport {
+				continue
+			}
+			postRows = append(postRows, n)
+			if _, ok := wantGames[n.game]; ok {
+				postByGame[n.game] = append(postByGame[n.game], n)
+			}
+		}
+		slices.SortFunc(postRows, func(a, b addition) int {
+			return cmp.Compare(b.at, a.at)
+		})
 	}
 	if byID == nil {
 		ids := make([]int64, len(adds))
@@ -668,10 +700,41 @@ func (s *Service) Recent(ctx context.Context, userID int64, sc Scope, hideObscur
 		}
 		out = append(out, RecentAddition{
 			GameID: g.ID, Title: g.Title, HeroURL: s.img(g.HeroUrl), CoverURL: s.img(g.CoverUrl),
-			UserID: a.user, Store: a.store, AddedAt: time.Unix(a.at, 0).UTC(),
+			UserID: a.user, UserIDs: consecutiveUsers(a, postRows, postByGame[a.game]), Store: a.store, AddedAt: time.Unix(a.at, 0).UTC(),
 		})
 	}
 	return out, nil
+}
+
+// consecutiveUsers returns the distinct users who added a.game consecutively
+// with no other visible post-import game strictly between their addition and
+// a.at, ordered newest first (tie-breaking by user id, so result[0] == a.user).
+func consecutiveUsers(a addition, postRows, gameRows []addition) []int64 {
+	if !a.postImport || len(gameRows) <= 1 {
+		return []int64{a.user}
+	}
+	start := sort.Search(len(postRows), func(i int) bool { return postRows[i].at < a.at })
+	var barrier int64
+	for _, r := range postRows[start:] {
+		if r.game != a.game {
+			barrier = r.at
+			break
+		}
+	}
+	var group []addition
+	for _, r := range gameRows {
+		if r.at >= barrier {
+			group = append(group, r)
+		}
+	}
+	slices.SortFunc(group, func(x, y addition) int {
+		return cmp.Or(compareAdditions(x, y), cmp.Compare(x.user, y.user))
+	})
+	ids := make([]int64, len(group))
+	for i, r := range group {
+		ids[i] = r.user
+	}
+	return ids
 }
 
 // List returns the library switcher: the personal library first, then the
