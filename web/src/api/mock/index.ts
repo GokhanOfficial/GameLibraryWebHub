@@ -373,6 +373,7 @@ export function installMockApi(): void {
               heroUrl: game.art ? `${CDN}/${game.id}/library_hero.jpg` : null,
               coverUrl: game.art ? `${CDN}/${game.id}/library_600x900.jpg` : null,
               userId,
+              userIds: [userId],
               store: game.own.find(([u]) => u === userId)?.[1] ?? 'steam',
               // The mock has no import history; reuse the activity age.
               addedAt: new Date(now - game.lastHours * HOUR).toISOString(),

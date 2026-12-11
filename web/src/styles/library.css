@@ -140,12 +140,26 @@
 .rp .av {
   --s: 22px;
 }
+.rp .rp-avs {
+  display: flex;
+  align-items: center;
+  flex: none;
+}
+.rp .rp-avs .av + .av {
+  margin-left: -6px;
+  box-shadow: 0 0 0 2px var(--bg);
+}
+.rp .rp-avs .av.rest {
+  background: var(--surface-2);
+  color: var(--ink);
+  font-size: 10px;
+}
 .rp .cap-l.by {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
   row-gap: 0;
 }
-.rp .cap-l.by .av {
+.rp .cap-l.by .rp-avs {
   grid-row: span 2;
 }
 .rp .cap-l.by b,

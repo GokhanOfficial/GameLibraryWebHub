@@ -98,7 +98,8 @@ type LibraryPage = {
 type RecentAddition = {
   gameId: number; title: string;
   heroUrl: string | null; coverUrl: string | null;
-  userId: number; store: Store;     // the ownership shown for this game
+  userId: number; store: Store;     // the most recent ownership shown for this game
+  userIds: number[];                // members who added it consecutively with no other game in between (newest first; userIds[0] === userId)
   addedAt: string;                  // when a sync first saw that ownership (UTC)
 };
 

@@ -115,6 +115,7 @@ export type RecentAddition = {
   heroUrl: string | null
   coverUrl: string | null
   userId: number
+  userIds: number[]
   store: Store
   addedAt: string
 }

@@ -157,3 +157,108 @@ func TestDedupPrefersLunaOverITAD(t *testing.T) {
 		t.Fatalf("deduplicate = %+v, %v", got, err)
 	}
 }
+
+func TestEpicTitleFallbackAndReadTimeResolution(t *testing.T) {
+	conn, err := db.Open(t.Context(), t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	if _, err := db.Migrate(t.Context(), conn); err != nil {
+		t.Fatal(err)
+	}
+	mustExec(t, conn, "INSERT INTO users (id, username, display_name, password_hash, role, password_changed_at, created_at) VALUES (1,'alice','Alice','unused','user',1,1),(2,'bob','Bob','unused','user',1,1)")
+	mustExec(t, conn, "INSERT INTO groups (id, name, created_by, created_at) VALUES (1,'Friends',1,1)")
+	mustExec(t, conn, "INSERT INTO group_members (group_id, user_id, role, joined_at) VALUES (1,1,'owner',1),(1,2,'member',2)")
+	mustExec(t, conn, "INSERT INTO store_accounts (id, user_id, store, external_id, display_name, next_sync_at, created_at) VALUES (1,1,'epic','e-1','Alice',1,1),(2,2,'epic','e-2','Bob',1,1),(3,1,'steam','s-1','Alice',1,1)")
+
+	now := time.Date(2026, 12, 11, 4, 0, 0, 0, time.UTC)
+	expires := now.Add(6 * 24 * time.Hour)
+	epic := testSource{sourceEpic, func(context.Context) ([]Item, error) {
+		return []Item{
+			{
+				ExternalID:  "vault-offer-1",
+				Title:       "Example Pirates Deluxe Edition",
+				ShopName:    "Epic Games Store",
+				ShopStore:   sourceEpic,
+				RedeemStore: sourceEpic,
+				URL:         "https://example.com/epic/pirates",
+				DetailsURL:  "https://example.com/epic/pirates",
+				Published:   now.Add(-time.Hour),
+				Expires:     &expires,
+				Games: []ItemGame{{
+					Title: "Example Pirates Deluxe Edition",
+					IDs:   productIDs{sourceEpic: {"vault-ns:placeholder-item"}},
+				}},
+			},
+			{
+				ExternalID:  "cross-store-offer",
+				Title:       "Cross Store Adventure Deluxe Edition",
+				ShopName:    "Epic Games Store",
+				ShopStore:   sourceEpic,
+				RedeemStore: sourceEpic,
+				URL:         "https://example.com/epic/cross",
+				DetailsURL:  "https://example.com/epic/cross",
+				Published:   now.Add(-time.Hour),
+				Expires:     &expires,
+				Games: []ItemGame{{
+					Title: "Cross Store Adventure Deluxe Edition",
+					IDs:   productIDs{sourceEpic: {"other-ns:other-item"}},
+				}},
+			},
+		}, nil
+	}}
+	signer := imgproxy.NewSigner(bytes.Repeat([]byte{1}, 32))
+	svc := New(Options{DB: conn, Sources: []Source{epic}, Library: library.New(conn, signer, nil), Signer: signer, Now: func() time.Time { return now }})
+	scope := library.Scope{Group: true, GroupID: 1}
+
+	// Refresh before anyone owns the games: stored game_id is NULL.
+	if err := svc.refresh(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	before, err := svc.List(t.Context(), 1, scope, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if before.UnownedCount != 2 || before.Giveaways[0].Games[0].OwnedByMe || len(before.Giveaways[0].Games[0].Owners) != 0 {
+		t.Fatalf("before sync = %+v", before)
+	}
+
+	// Both members claim and sync the Epic game (base title with trademark symbol,
+	// different catalog item ID than the vaulted promo offer). Also add a second
+	// unmerged Steam game with the same normalized title to ensure Epic store-scoped
+	// title matching picks the Epic game instead of treating it as ambiguous.
+	mustExec(t, conn, "INSERT INTO games (id,title,sort_title,normalized_title,created_at) VALUES (20,'EXAMPLE PIRATES™','EXAMPLE PIRATES™','example pirates',1),(21,'Example Pirates Steam','Example Pirates Steam','example pirates',1),(22,'Cross Store Adventure','Cross Store Adventure','cross store adventure',1)")
+	mustExec(t, conn, "INSERT INTO store_products (id,store,store_product_id,title,game_id,created_at,updated_at) VALUES (100,'epic','real-ns:real-item','EXAMPLE PIRATES™',20,1,1),(101,'steam','999','Example Pirates Steam',21,1,1),(102,'steam','1000','Cross Store Adventure',22,1,1)")
+	mustExec(t, conn, "INSERT INTO ownerships (account_id,product_id,first_seen_at,last_seen_at) VALUES (1,100,10,10),(2,100,11,11),(3,102,10,10)")
+
+	// Without another giveaway refresh, List must resolve the newly synced games immediately.
+	after, err := svc.List(t.Context(), 1, scope, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if after.UnownedCount != 0 {
+		t.Fatalf("after sync UnownedCount = %d, want 0: %+v", after.UnownedCount, after.Giveaways)
+	}
+	pirates := after.Giveaways[0].Games[0]
+	if pirates.GameID == nil || *pirates.GameID != 20 || !pirates.OwnedByMe || len(pirates.Owners) != 2 {
+		t.Fatalf("pirates = %+v", pirates)
+	}
+	cross := after.Giveaways[1].Games[0]
+	if cross.GameID == nil || *cross.GameID != 22 || !cross.OwnedByMe || len(cross.Owners) != 1 {
+		t.Fatalf("cross-store = %+v", cross)
+	}
+
+	// Ambiguous Epic titles (two Epic games with the same normalized title) stay unmatched.
+	mustExec(t, conn, "INSERT INTO store_products (id,store,store_product_id,title,game_id,created_at,updated_at) VALUES (103,'epic','other-real:item','Example Pirates Duplicate',21,1,1)")
+	if err := svc.refresh(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	ambig, err := svc.List(t.Context(), 1, scope, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ambig.Giveaways[0].Games[0].GameID != nil || ambig.UnownedCount != 1 {
+		t.Fatalf("ambiguous Epic title should not match: %+v", ambig.Giveaways[0].Games[0])
+	}
+}

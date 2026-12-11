@@ -70,6 +70,9 @@ func (s *Service) List(ctx context.Context, userID int64, scope library.Scope, m
 	if err != nil {
 		return out, err
 	}
+	if err := s.resolveMissingGames(ctx, rows, games); err != nil {
+		return out, err
+	}
 	gameIDs := make(map[int64]struct{})
 	for _, game := range games {
 		if game.GameID.Valid {
@@ -157,6 +160,41 @@ func (s *Service) snapshot(ctx context.Context, mature bool, out *Response) ([]s
 	}
 	games, err := q.GiveawayListGames(ctx, ids)
 	return rows, games, err
+}
+
+// resolveMissingGames resolves stored giveaway games that had no local match
+// when the snapshot was written (for example after a user claims a giveaway and
+// syncs their library before the next hourly giveaway refresh).
+func (s *Service) resolveMissingGames(ctx context.Context, rows []sqlc.Giveaway, games []sqlc.GiveawayGame) error {
+	var missing bool
+	for _, game := range games {
+		if !game.GameID.Valid {
+			missing = true
+			break
+		}
+	}
+	if !missing {
+		return nil
+	}
+	byID := make(map[int64]sqlc.Giveaway, len(rows))
+	for _, row := range rows {
+		byID[row.ID] = row
+	}
+	for i := range games {
+		if games[i].GameID.Valid {
+			continue
+		}
+		row, ok := byID[games[i].GiveawayID]
+		if !ok {
+			continue
+		}
+		matched, err := resolveStoredGame(ctx, s.q, row.Source, row.RedeemStore.String, games[i])
+		if err != nil {
+			return err
+		}
+		games[i].GameID = matched
+	}
+	return nil
 }
 
 func intPtr(n sql.NullInt64) *int64 {

@@ -801,6 +801,98 @@ func TestRecentDedupe(t *testing.T) {
 		t.Fatalf("recent %s", brief(r))
 	}
 	wantRecent(t, r[:3], entry("Newer", bob, "steam", 70), entry("Post", alice, "steam", 50), entry("Tie", alice, "steam", 40))
+	if !eqInts(r[0].UserIDs, []int64{bob, alice}) {
+		t.Errorf("Newer userIds = %v, want [%d %d]", r[0].UserIDs, bob, alice)
+	}
+	if !eqInts(r[1].UserIDs, []int64{alice}) {
+		t.Errorf("Post userIds = %v, want [%d] (initial import must not merge)", r[1].UserIDs, alice)
+	}
+	if !eqInts(r[2].UserIDs, []int64{alice, bob}) {
+		t.Errorf("Tie userIds = %v, want [%d %d]", r[2].UserIDs, alice, bob)
+	}
+}
+
+func TestRecentConsecutiveGrouping(t *testing.T) {
+	f := newFx(t)
+	alice, bob, carol := f.user("alice"), f.user("bob"), f.user("carol")
+	scope := Scope{Group: true, GroupID: f.group("g", alice, bob, carol)}
+	aEpic := f.account(alice, "epic", "a")
+	bEpic := f.account(bob, "epic", "b")
+	cEpic := f.account(carol, "epic", "c")
+	// Initial imports at t=10 so later rows are post-import.
+	for i, acct := range []int64{aEpic, bEpic, cEpic} {
+		f.addedAt(acct, f.game(fmt.Sprintf("Initial %d", i)), "epic", 10)
+	}
+
+	// Case 1: Alice and Bob add Shared consecutively (t=100, t=110) with no game between.
+	prev := f.game("Earlier")
+	shared := f.game("Shared")
+	f.addedAt(aEpic, prev, "epic", 80)
+	f.addedAt(aEpic, shared, "epic", 100)
+	f.addedAt(bEpic, shared, "epic", 110)
+
+	// Case 2: Split has Another game strictly between Alice (t=200) and Bob (t=220),
+	// then Carol adds Split consecutively (t=230). Only Carol and Bob group.
+	split := f.game("Split")
+	between := f.game("Between")
+	f.addedAt(aEpic, split, "epic", 200)
+	f.addedAt(aEpic, between, "epic", 210)
+	f.addedAt(bEpic, split, "epic", 220)
+	f.addedAt(cEpic, split, "epic", 230)
+
+	// Case 3: Batch sync at the same second does not break grouping across the boundary.
+	// Alice gets BatchA + BatchOther at t=300; Bob gets BatchA at t=310.
+	batchA := f.game("BatchA")
+	batchOther := f.game("BatchOther")
+	f.addedAt(aEpic, batchA, "epic", 300)
+	f.addedAt(aEpic, batchOther, "epic", 300)
+	f.addedAt(bEpic, batchA, "epic", 310)
+
+	// Case 4: Obscure intervening game breaks grouping when shown, but not when hideObscure=true.
+	obsTarget := f.game("ObsTarget")
+	obsBetween := f.game("ObsBetween")
+	f.exec(`UPDATE games SET igdb_id = 999, igdb_rating_count = 0, igdb_critic_count = 0, igdb_hypes = 0, igdb_age_ratings_count = 0 WHERE id = ?`, obsBetween)
+	f.addedAt(aEpic, obsTarget, "epic", 400)
+	f.addedAt(aEpic, obsBetween, "epic", 410)
+	f.addedAt(bEpic, obsTarget, "epic", 420)
+
+	byTitle := func(list []RecentAddition) map[string]RecentAddition {
+		m := make(map[string]RecentAddition, len(list))
+		for _, item := range list {
+			m[item.Title] = item
+		}
+		return m
+	}
+
+	all := byTitle(f.recent(alice, scope))
+	if !eqInts(all["Shared"].UserIDs, []int64{bob, alice}) {
+		t.Errorf("Shared userIds = %v, want [%d %d]", all["Shared"].UserIDs, bob, alice)
+	}
+	if !eqInts(all["Split"].UserIDs, []int64{carol, bob}) {
+		t.Errorf("Split userIds = %v, want [%d %d]", all["Split"].UserIDs, carol, bob)
+	}
+	if !eqInts(all["BatchA"].UserIDs, []int64{bob, alice}) {
+		t.Errorf("BatchA userIds = %v, want [%d %d]", all["BatchA"].UserIDs, bob, alice)
+	}
+	if !eqInts(all["ObsTarget"].UserIDs, []int64{bob}) {
+		t.Errorf("ObsTarget (obscure visible) userIds = %v, want [%d]", all["ObsTarget"].UserIDs, bob)
+	}
+
+	hidden, err := f.svc.Recent(f.ctx, alice, scope, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	noObs := byTitle(hidden)
+	if !eqInts(noObs["ObsTarget"].UserIDs, []int64{bob, alice}) {
+		t.Errorf("ObsTarget (obscure hidden) userIds = %v, want [%d %d]", noObs["ObsTarget"].UserIDs, bob, alice)
+	}
+
+	// Hiding Shared by Alice removes Alice from the grouped recent entry.
+	f.hide(alice, shared)
+	afterHide := byTitle(f.recent(bob, scope))
+	if !eqInts(afterHide["Shared"].UserIDs, []int64{bob}) {
+		t.Errorf("Shared after hide userIds = %v, want [%d]", afterHide["Shared"].UserIDs, bob)
+	}
 }
 
 func TestRecentVisibility(t *testing.T) {
